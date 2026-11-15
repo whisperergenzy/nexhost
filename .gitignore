@@ -39,3 +39,6 @@ storage/*.pid
 # Runtime - never push
 storage/*.pid
 storage/snapshots/
+
+# Tests / runtime - never push
+storage/installer-tests/

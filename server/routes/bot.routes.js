@@ -14,6 +14,7 @@ router.use(authenticate);
 
 router.post("/", botController.createBot);
 router.post("/:id/upload", uploadLimiter, uploadBotFile, botController.uploadBotFiles);
+router.post("/:id/github", uploadLimiter, botController.importGitHubRepository);
 
 router.post("/:id/start", processController.start);
 router.post("/:id/stop", processController.stop);

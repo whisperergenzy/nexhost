@@ -1523,12 +1523,48 @@ async function loadDetails() {
                 `/bots/${encodeURIComponent(activeBotId)}/deployments`
             );
 
-            target.innerHTML = result.deployments.length
+            target.innerHTML = `
+                <form id="github-import-form" class="github-import-form">
+                    <h3>Deploy from GitHub</h3>
+                    <label for="github-repo-url">Repository URL</label>
+                    <input id="github-repo-url" type="url"
+                        placeholder="https://github.com/owner/repository"
+                        required>
+                    <label for="github-branch">Branch</label>
+                    <input id="github-branch" type="text"
+                        value="main" placeholder="main" required>
+                    <label for="github-token">Access token (private repositories)</label>
+                    <input id="github-token" type="password"
+                        placeholder="Optional GitHub token"
+                        autocomplete="off">
+                    <button type="submit" class="primary-btn">
+                        Import Repository
+                    </button>
+    <div id="github-import-progress" class="github-import-progress hidden"
+         role="status" aria-live="polite">
+        <div class="github-progress-track">
+            <div class="github-progress-bar"></div>
+        </div>
+        <p id="github-progress-label">Preparing import...</p>
+    </div>
+</form>
+            ` + (result.deployments.length
                 ? result.deployments.map(deployment => `
                     <div class="deployment-row">
                         <div>
                             <strong>Version ${escapeHTML(deployment.version)}</strong>
                             <div class="bot-meta">${escapeHTML(deployment.created_at)}</div>
+                            ${deployment.source_type === "git" ? `
+                                <div class="bot-meta">
+                                    GitHub: ${escapeHTML(deployment.repo_url || "")}
+                                </div>
+                                <div class="bot-meta">
+                                    Branch: ${escapeHTML(deployment.branch || "")}
+                                </div>
+                                <div class="bot-meta">
+                                    Commit: ${escapeHTML(deployment.commit_sha || "")}
+                                </div>
+                            ` : ""}
                         </div>
                         ${statusBadge(deployment.status)}
                         <button class="small-btn" data-action="rollback"
@@ -1538,7 +1574,7 @@ async function loadDetails() {
                         </button>
                     </div>
                 `).join("")
-                : `<p class="muted">No deployments found.</p>`;
+                : `<p class="muted">No deployments found.</p>`);
         } else if (detailMode === "config") {
             await loadBotConfig();
         } else if (detailMode === "files") {
@@ -1791,6 +1827,47 @@ document.addEventListener("submit", async event => {
             await loadDetails();
         } catch (error) {
             notify(error.message);
+        }
+    }
+
+    if (event.target.id === "github-import-form") {
+        event.preventDefault();
+
+        const repoUrl = $("#github-repo-url").value.trim();
+        const branch = $("#github-branch").value.trim();
+        const tokenValue = $("#github-token").value.trim();
+        const button = event.target.querySelector('button[type="submit"]');
+    const progress = $("#github-import-progress");
+    const progressLabel = $("#github-progress-label");
+
+        button.disabled = true;
+        button.textContent = "Importing...";
+    progress.classList.remove("hidden");
+    progressLabel.textContent =
+        "Downloading and extracting repository. Please wait...";
+
+        try {
+            const result = await api(
+                `/bots/${encodeURIComponent(activeBotId)}/github`,
+                {
+                    method: "POST",
+                    body: JSON.stringify({
+                        repoUrl,
+                        branch,
+                        token: tokenValue
+                    })
+                }
+            );
+
+            notify(
+                `GitHub import successful. Version ${result.deployment.version} deployed.`
+            );
+            await loadDetails();
+        } catch (error) {
+            notify(error.message);
+            progress.classList.add("hidden");
+                    button.disabled = false;
+            button.textContent = "Import Repository";
         }
     }
 });

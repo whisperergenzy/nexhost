@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const { db } = require("../../database/db");
 const botConfigService = require("../services/bot-config.service");
 const deploymentService = require("../services/deployment.service");
+const { downloadGitHubRepository } = require("../services/github-import.service");
 
 const botFields = `
     id,
@@ -409,6 +410,7 @@ module.exports = {
     updateBot,
     deleteBot,
     uploadBotFiles,
+    importGitHubRepository,
     listDeployments,
     rollbackDeployment,
     getBotConfig,
@@ -512,6 +514,110 @@ async function uploadBotFiles(req, res) {
     }
 }
 
+
+
+async function importGitHubRepository(req, res) {
+    let deployment;
+
+    try {
+        const bot = db.prepare(`
+            SELECT id, owner_id, name, runtime, entry_file, status
+            FROM bots
+            WHERE id = ? AND owner_id = ?
+        `).get(req.params.id, req.user.id);
+
+        if (!bot) {
+            return res.status(404).json({
+                success: false,
+                message: "Bot not found."
+            });
+        }
+
+        if (bot.status === "running") {
+            return res.status(409).json({
+                success: false,
+                message: "Stop the bot before importing a repository."
+            });
+        }
+
+        const { repoUrl, branch = "main", token = "" } = req.body || {};
+
+        if (typeof repoUrl !== "string" || !repoUrl.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "GitHub repository URL is required."
+            });
+        }
+
+        const imported = await downloadGitHubRepository(
+            repoUrl.trim(),
+            branch,
+            token
+        );
+
+        deployment = deploymentService.createGitDeployment(
+            bot.id,
+            imported.buffer,
+            {
+                repoUrl: imported.repoUrl,
+                branch: imported.branch,
+                commitSha: imported.commitSha
+            }
+        );
+
+        const { uploadBotArchive } = require("../services/bot-upload.service");
+
+        const result = await uploadBotArchive(
+            bot,
+            imported.buffer,
+            deployment,
+            { stripRoot: true }
+        );
+
+        db.prepare(`
+            UPDATE deployments
+            SET status = 'stopped',
+                finished_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+        `).run(deployment.id);
+
+        db.prepare(`
+            UPDATE bots
+            SET updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND owner_id = ?
+        `).run(bot.id, req.user.id);
+
+        return res.json({
+            success: true,
+            message: "GitHub repository imported and snapshot saved.",
+            deployment: {
+                ...deployment,
+                status: "stopped",
+                repoUrl: imported.repoUrl,
+                branch: imported.branch,
+                commitSha: imported.commitSha,
+                files: result.files,
+                extractedBytes: result.extractedBytes
+            }
+        });
+
+    } catch (error) {
+        if (deployment) {
+            try {
+                deploymentService.markDeploymentFailed(deployment.id, error);
+            } catch (markError) {
+                console.error("[GITHUB DEPLOYMENT FAILURE]", markError.message);
+            }
+        }
+
+        console.error("[GITHUB IMPORT]", error.message);
+
+        return res.status(400).json({
+            success: false,
+            message: error.message || "Unable to import GitHub repository."
+        });
+    }
+}
 
 function listDeployments(req, res) {
     try {
@@ -635,7 +741,7 @@ async function rollbackDeployment(req, res) {
 
         const { restoreBotArchive } = require("../services/bot-upload.service");
 
-        const result = await restoreBotArchive(bot, archive);
+        const result = await restoreBotArchive(bot, archive, { stripRoot: original.source_type === "git" });
 
         db.prepare(`
             UPDATE deployments

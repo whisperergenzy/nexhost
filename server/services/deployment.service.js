@@ -5,7 +5,8 @@ function createDeployment(botId, options = {}) {
     const {
         sourceType = "upload",
         archiveHash,
-        rollbackOf = null
+        rollbackOf = null,
+        gitSource = null
     } = options;
 
     if (!archiveHash || !/^[a-f0-9]{64}$/.test(archiveHash)) {
@@ -44,6 +45,21 @@ function createDeployment(botId, options = {}) {
             rollbackOf
         );
 
+        if (sourceType === "git") {
+            if (
+                !gitSource ||
+                typeof gitSource.repoUrl !== "string" ||
+                typeof gitSource.branch !== "string" ||
+                !/^[a-f0-9]{40,64}$/i.test(gitSource.commitSha || "")
+            ) {
+                throw new Error("Invalid Git deployment metadata.");
+            }
+
+            db.prepare(
+                "INSERT INTO deployment_git_sources (deployment_id, repo_url, branch, commit_sha) VALUES (?, ?, ?, ?)"
+            ).run(id, gitSource.repoUrl, gitSource.branch, gitSource.commitSha);
+        }
+
         db.exec("COMMIT");
 
         return {
@@ -71,6 +87,19 @@ function createUploadDeployment(botId, buffer) {
     return createDeployment(botId, {
         sourceType: "upload",
         archiveHash
+    });
+}
+
+function createGitDeployment(botId, buffer, metadata) {
+    const archiveHash = crypto
+        .createHash("sha256")
+        .update(buffer)
+        .digest("hex");
+
+    return createDeployment(botId, {
+        sourceType: "git",
+        archiveHash,
+        gitSource: metadata
     });
 }
 
@@ -119,15 +148,21 @@ function listDeployments(botId) {
             started_at,
             finished_at,
             error_message,
-            created_at
+            deployments.created_at,
+            git_source.repo_url,
+            git_source.branch,
+            git_source.commit_sha
         FROM deployments
-        WHERE bot_id = ?
+        LEFT JOIN deployment_git_sources AS git_source
+            ON git_source.deployment_id = deployments.id
+        WHERE deployments.bot_id = ?
         ORDER BY version DESC
     `).all(botId);
 }
 
 module.exports = {
     createUploadDeployment,
+    createGitDeployment,
     createRollbackDeployment,
     markDeploymentFailed,
     listDeployments

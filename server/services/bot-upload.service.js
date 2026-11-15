@@ -14,7 +14,7 @@ const MAX_TOTAL_SIZE = 100 * 1024 * 1024;
 const MAX_PATH_DEPTH = 15;
 const MAX_COMPRESSION_RATIO = 100;
 
-function extractZip(buffer, destination) {
+function extractZip(buffer, destination, options = {}) {
     return new Promise((resolve, reject) => {
         yauzl.fromBuffer(buffer, {
             lazyEntries: true,
@@ -27,6 +27,7 @@ function extractZip(buffer, destination) {
             let settled = false;
 
             const entries = new Map();
+    let stripRootName = null;
 
             function fail(err) {
                 if (settled) return;
@@ -122,7 +123,19 @@ function extractZip(buffer, destination) {
                         throw new Error("Unsafe archive path detected.");
                     }
 
-                    const relativePath = segments.join("/");
+                    let relativePath = segments.join("/");
+
+                    if (options.stripRoot) {
+                        if (stripRootName === null) {
+                            stripRootName = segments[0];
+                        }
+
+                        if (segments[0] !== stripRootName) {
+                            throw new Error("ZIP contains multiple root directories.");
+                        }
+
+                        relativePath = segments.slice(1).join("/");
+                    }
 
                     const target = path.resolve(destination, relativePath);
                     const relative = path.relative(destination, target);
@@ -159,6 +172,19 @@ function extractZip(buffer, destination) {
                         entry.uncompressedSize !== 0
                     ) {
                         throw new Error("Invalid directory size.");
+                    }
+
+                    if (options.stripRoot && !relativePath) {
+                        if (!isDirectory) {
+                            throw new Error("GitHub ZIP contains a file outside its root directory.");
+                        }
+
+                        if (entry.isEncrypted()) {
+                            throw new Error("Encrypted ZIP entries are not supported.");
+                        }
+
+                        zipfile.readEntry();
+                        return;
                     }
 
                     registerEntry(relativePath, isDirectory);
@@ -239,21 +265,21 @@ function extractZip(buffer, destination) {
     });
 }
 
-async function uploadBotArchive(bot, buffer, deployment) {
+
+async function uploadBotArchive(bot, buffer, deployment, options = {}) {
     if (!Buffer.isBuffer(buffer) || buffer.length < 4) {
         throw new Error("Invalid ZIP archive.");
     }
 
-    if (
-        buffer[0] !== 0x50 ||
-        buffer[1] !== 0x4B
-    ) {
+    if (buffer[0] !== 0x50 || buffer[1] !== 0x4B) {
         throw new Error("Uploaded file is not a valid ZIP archive.");
     }
 
-    await fs.promises.mkdir(BOTS_DIR, {
-        recursive: true
-    });
+    if (!bot || !/^[0-9a-f-]{36}$/i.test(bot.id || "")) {
+        throw new Error("Invalid bot ID.");
+    }
+
+    await fs.promises.mkdir(BOTS_DIR, { recursive: true });
 
     const staging = path.join(
         BOTS_DIR,
@@ -270,9 +296,12 @@ async function uploadBotArchive(bot, buffer, deployment) {
     await fs.promises.mkdir(staging);
 
     let backupCreated = false;
+    let targetPromoted = false;
+    let snapshotPath = null;
+    let snapshotCreated = false;
 
     try {
-        const result = await extractZip(buffer, staging);
+        const result = await extractZip(buffer, staging, options);
 
         const entryPath = path.resolve(staging, bot.entry_file);
         const entryRelative = path.relative(staging, entryPath);
@@ -284,7 +313,9 @@ async function uploadBotArchive(bot, buffer, deployment) {
             throw new Error("Invalid bot entry file path.");
         }
 
-        const entryStat = await fs.promises.stat(entryPath).catch(() => null);
+        const entryStat = await fs.promises
+            .stat(entryPath)
+            .catch(() => null);
 
         if (!entryStat || !entryStat.isFile()) {
             throw new Error(
@@ -309,12 +340,6 @@ async function uploadBotArchive(bot, buffer, deployment) {
             throw new Error("Archive hash does not match deployment record.");
         }
 
-        if (!/^[0-9a-f-]{36}$/i.test(bot.id || "")) {
-            throw new Error("Invalid bot ID for snapshot storage.");
-        }
-
-        const dependencyResult = await installDependencies(staging);
-
         const snapshotDirectory = path.join(SNAPSHOTS_DIR, bot.id);
 
         await fs.promises.mkdir(snapshotDirectory, {
@@ -322,7 +347,7 @@ async function uploadBotArchive(bot, buffer, deployment) {
             mode: 0o700
         });
 
-        const snapshotPath = path.join(
+        snapshotPath = path.join(
             snapshotDirectory,
             deployment.id + ".zip"
         );
@@ -332,27 +357,26 @@ async function uploadBotArchive(bot, buffer, deployment) {
             mode: 0o600
         });
 
+        snapshotCreated = true;
+
         if (fs.existsSync(target)) {
             await fs.promises.rename(target, backup);
             backupCreated = true;
         }
 
-        try {
-            await fs.promises.rename(staging, target);
-        } catch (error) {
-            if (backupCreated) {
-                await fs.promises.rename(backup, target);
-                backupCreated = false;
-            }
+        await fs.promises.rename(staging, target);
+        targetPromoted = true;
 
-            throw error;
-        }
+        // Install dependencies at the permanent deployment path.
+        const dependencyResult = await installDependencies(target);
 
+        // The new deployment is ready. The old backup is no longer needed.
         if (backupCreated) {
             await fs.promises.rm(backup, {
                 recursive: true,
                 force: true
-            });
+            }).catch(() => {});
+            backupCreated = false;
         }
 
         return {
@@ -370,15 +394,29 @@ async function uploadBotArchive(bot, buffer, deployment) {
             force: true
         }).catch(() => {});
 
+        // Remove the failed deployment before restoring the previous one.
+        if (targetPromoted) {
+            await fs.promises.rm(target, {
+                recursive: true,
+                force: true
+            }).catch(() => {});
+        }
+
         if (backupCreated && !fs.existsSync(target)) {
             await fs.promises.rename(backup, target).catch(() => {});
+        }
+
+        if (snapshotCreated && snapshotPath) {
+            await fs.promises.rm(snapshotPath, {
+                force: true
+            }).catch(() => {});
         }
 
         throw error;
     }
 }
 
-async function restoreBotArchive(bot, buffer) {
+async function restoreBotArchive(bot, buffer, options = {}) {
     if (!Buffer.isBuffer(buffer) || buffer.length < 4) {
         throw new Error("Invalid snapshot archive.");
     }
@@ -394,10 +432,12 @@ async function restoreBotArchive(bot, buffer) {
     await fs.promises.mkdir(BOTS_DIR, { recursive: true });
 
     const target = path.join(BOTS_DIR, bot.id);
+
     const staging = path.join(
         BOTS_DIR,
         ".restore-staging-" + crypto.randomUUID()
     );
+
     const backup = path.join(
         BOTS_DIR,
         ".restore-backup-" + crypto.randomUUID()
@@ -406,9 +446,10 @@ async function restoreBotArchive(bot, buffer) {
     await fs.promises.mkdir(staging);
 
     let backupCreated = false;
+    let targetPromoted = false;
 
     try {
-        const result = await extractZip(buffer, staging);
+        const result = await extractZip(buffer, staging, options);
 
         const entryPath = path.resolve(staging, bot.entry_file);
         const entryRelative = path.relative(staging, entryPath);
@@ -430,29 +471,22 @@ async function restoreBotArchive(bot, buffer) {
             );
         }
 
-        const dependencyResult = await installDependencies(staging);
-
         if (fs.existsSync(target)) {
             await fs.promises.rename(target, backup);
             backupCreated = true;
         }
 
-        try {
-            await fs.promises.rename(staging, target);
-        } catch (error) {
-            if (backupCreated) {
-                await fs.promises.rename(backup, target);
-                backupCreated = false;
-            }
+        await fs.promises.rename(staging, target);
+        targetPromoted = true;
 
-            throw error;
-        }
+        // Reinstall dependencies at the permanent restored path.
+        const dependencyResult = await installDependencies(target);
 
         if (backupCreated) {
             await fs.promises.rm(backup, {
                 recursive: true,
                 force: true
-            });
+            }).catch(() => {});
             backupCreated = false;
         }
 
@@ -468,6 +502,13 @@ async function restoreBotArchive(bot, buffer) {
             recursive: true,
             force: true
         }).catch(() => {});
+
+        if (targetPromoted) {
+            await fs.promises.rm(target, {
+                recursive: true,
+                force: true
+            }).catch(() => {});
+        }
 
         if (backupCreated && !fs.existsSync(target)) {
             await fs.promises.rename(backup, target).catch(() => {});

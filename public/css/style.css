@@ -2108,3 +2108,85 @@ html {
     tab-size: 4;
 }
 
+
+#fm-editor {
+    background: #1e2430 !important;
+    color: #f1f5f9 !important;
+    caret-color: #a5b4fc;
+    border: 1px solid #64748b;
+    opacity: 1;
+}
+
+.fm-editor-toolbar strong {
+    color: #1e293b;
+}
+
+
+.github-import-form {
+    display: grid;
+    gap: 10px;
+    padding: 18px;
+    margin-bottom: 20px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+.github-import-form h3 {
+    margin: 0 0 5px;
+}
+
+.github-import-form label {
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.github-import-form input {
+    width: 100%;
+    min-width: 0;
+    padding: 11px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--background);
+    color: var(--text);
+}
+
+.github-import-form button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+
+/* GitHub import progress indicator */
+.github-import-progress {
+    margin-top: 8px;
+}
+
+.github-progress-track {
+    height: 8px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--border);
+}
+
+.github-progress-bar {
+    width: 35%;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    animation: github-progress 1.2s ease-in-out infinite;
+}
+
+.github-import-progress p {
+    margin: 9px 0 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+@keyframes github-progress {
+    0% {
+        transform: translateX(-120%);
+    }
+    100% {
+        transform: translateX(320%);
+    }
+}

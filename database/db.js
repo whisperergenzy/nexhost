@@ -253,6 +253,30 @@ if (!botConfigMigration) {
     }
 }
 
+
+ // GIT_DEPLOYMENT_METADATA_MIGRATION
+const gitMetadataMigration = db.prepare(
+    "SELECT version FROM schema_migrations WHERE version = 8"
+).get();
+
+if (!gitMetadataMigration) {
+    db.exec("BEGIN IMMEDIATE");
+
+    try {
+        db.exec("CREATE TABLE IF NOT EXISTS deployment_git_sources (deployment_id TEXT PRIMARY KEY, repo_url TEXT NOT NULL, branch TEXT NOT NULL, commit_sha TEXT NOT NULL, FOREIGN KEY(deployment_id) REFERENCES deployments(id) ON DELETE CASCADE)");
+
+        db.prepare(
+            "INSERT OR IGNORE INTO schema_migrations(version) VALUES (8)"
+        ).run();
+
+        db.exec("COMMIT");
+        console.log("[DATABASE] Migration 8 applied: Git deployment metadata.");
+    } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+    }
+}
+
 console.log("[DATABASE] SQLite initialized successfully.");
 
 function closeDatabase() {
