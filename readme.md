@@ -4,7 +4,17 @@ Universal Node.js Bot Hosting Platform.
 
 ## Current status
 
-This repository is a working, early-stage bot hosting application with a Node.js/Express backend, SQLite-based persistence, and a static frontend dashboard. The project is actively structured around bot lifecycle management: registration, authentication, source upload, deployment tracking, and process control.
+NEXHOST is currently in active development as a local-first, self-hosted bot hosting platform. The repository contains a working Express API, SQLite-backed persistence, bot lifecycle management, archive upload processing, user/session authentication, and a static web dashboard. The overall architecture is oriented around managing bot runtime behavior on a single host, rather than a multi-tenant production cloud deployment.
+
+The project is best described as a functional MVP / early beta for bot hosting orchestration. Core features are in place and the application boots with startup recovery logic for stale bot instances, but production hardening, automated testing, distributed deployment support, and broader operational tooling are still in progress.
+
+Repository composition:
+
+- JavaScript: 75.3%
+- CSS: 12.6%
+- HTML: 12.1%
+
+## What is included
 
 The codebase currently includes:
 
@@ -15,6 +25,7 @@ The codebase currently includes:
 - Runtime management for starting, stopping, restarting, and monitoring bot processes
 - Static web UI served from the `public/` directory
 - SQLite database integration for persistent metadata
+- Startup recovery routines to restore stale bot state after restarts
 
 ## Tech stack
 
@@ -120,14 +131,14 @@ npm start
 
 ## Runtime notes
 
-- The application is currently configured to launch on `127.0.0.1` on the configured port.
-- The server initializes session cleanup and stale bot recovery when starting.
-- The app is designed for local development and service hosting workflows rather than a production-ready multi-tenant deployment stack.
-- There is no test suite configured yet; the current `test` script is still a placeholder.
+- The application is configured to run on `127.0.0.1` on the selected port.
+- The server initializes session cleanup and stale bot recovery on startup.
+- The app is designed for local development and self-hosted workflow experimentation rather than a hardened multi-tenant cloud deployment.
+- The current test script is still a placeholder and no dedicated automated test suite is configured yet.
 
 ## Repository status summary
 
-This project is best described as an operational MVP / early prototype for a Node.js bot hosting platform. The foundations for user auth, bot management, uploads, and runtime orchestration are present, but further hardening, production configuration, observability, testing, and deployment automation would be needed before broad production use.
+This repository is active and operational as a self-hosted Node.js bot hosting prototype. It is suitable for local development, experimentation, and single-instance hosting workflows, but it is not yet a production-grade platform with full scale, resilience, and operational hardening.
 
 ## License
 
