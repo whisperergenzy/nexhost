@@ -12,7 +12,7 @@ manager.recoverStaleBots();
 
 const PORT = process.env.PORT || 3000;
 
-const server = app.listen(PORT, "127.0.0.1", () => {
+const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`
 ╔══════════════════════════════════╗
 ║          NEXHOST v0.3.0          ║
