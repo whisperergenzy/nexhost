@@ -1,5 +1,6 @@
 const crypto = require("node:crypto");
 const { db } = require("../../database/db");
+const { sendSupportTicketEmails } = require("../services/email.service");
 
 const categories = [
     "technical",
@@ -11,7 +12,7 @@ const categories = [
 
 const priorities = ["low", "normal", "high", "urgent"];
 
-function createTicket(req, res) {
+async function createTicket(req, res) {
     try {
         const { subject, message, category, priority } = req.body || {};
 
@@ -49,6 +50,30 @@ function createTicket(req, res) {
             req.user.id,
             message.trim()
         );
+
+        const user = db.prepare(
+            "SELECT email FROM users WHERE id = ?"
+        ).get(req.user.id);
+
+        if (user && user.email) {
+            try {
+                await sendSupportTicketEmails({
+                    id,
+                    subject: subject.trim(),
+                    message: message.trim(),
+                    category,
+                    priority,
+                    userEmail: user.email
+                });
+
+                console.log(`[SUPPORT] Ticket emails sent: ${id}`);
+            } catch (emailError) {
+                console.error(
+                    `[SUPPORT EMAIL] Ticket ${id}:`,
+                    emailError.message
+                );
+            }
+        }
 
         return res.status(201).json({
             success: true,

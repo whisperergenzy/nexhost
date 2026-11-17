@@ -82,10 +82,19 @@ async function showDashboard() {
             ownerNav.classList.toggle("hidden", currentUser.role !== "admin");
         }
 
-        $("#page-title").textContent = "Overview";
-
         renderAccount();
         loadBots();
+
+        const savedView = localStorage.getItem("nexhost_current_view");
+        const allowedViews = ["overview", "bots", "deployments", "account", "settings", "help", "owner"];
+
+        const initialView =
+            allowedViews.includes(savedView) &&
+            (savedView !== "owner" || currentUser.role === "admin")
+                ? savedView
+                : "overview";
+
+        switchView(initialView);
     } catch (error) {
         console.error("[ACCOUNT]", error);
         logout(false);
@@ -515,11 +524,20 @@ function resetSettings() {
 }
 
 function switchView(view) {
+    const allowedViews = ["overview", "bots", "deployments", "account", "settings", "help", "owner"];
+
+    if (!allowedViews.includes(view)) view = "overview";
+    if (view === "owner" && currentUser?.role !== "admin") view = "overview";
+
+    const targetView = $(`#view-${view}`);
+    if (!targetView) view = "overview";
+
     document.querySelectorAll(".view").forEach(section => {
         section.classList.add("hidden");
     });
 
     $(`#view-${view}`).classList.remove("hidden");
+    localStorage.setItem("nexhost_current_view", view);
 
     document.querySelectorAll(".nav-item").forEach(button => {
         button.classList.toggle("active", button.dataset.view === view);
@@ -550,8 +568,6 @@ function switchView(view) {
 
 /* NEXHOST SUPPORT TICKETS */
 
-let activeSupportTicketId = null;
-
 function supportStatusBadge(status) {
     const labels = {
         open: "Open",
@@ -579,76 +595,18 @@ async function loadSupportTickets() {
         }
 
         container.innerHTML = tickets.map(ticket => `
-            <button type="button" class="support-ticket-item"
-                data-action="support-open"
-                data-id="${escapeHTML(ticket.id)}">
+            <div class="support-ticket-item">
                 <span>
                     <strong>${escapeHTML(ticket.subject)}</strong>
-                    <small>${escapeHTML(ticket.category)} · ${escapeHTML(ticket.priority)}</small>
+                    <small>${escapeHTML(ticket.category)} · Priority: ${escapeHTML(ticket.priority)}</small>
+                    <small>Last updated: ${escapeHTML(ticket.updated_at || ticket.created_at || "")}</small>
                 </span>
                 ${supportStatusBadge(ticket.status)}
-            </button>
+            </div>
         `).join("");
     } catch (error) {
         container.innerHTML = `<p class="error-text">${escapeHTML(error.message)}</p>`;
     }
-}
-
-async function openSupportTicket(id) {
-    activeSupportTicketId = id;
-
-    const conversation = $("#support-conversation");
-    conversation.classList.remove("hidden");
-    $("#support-messages").innerHTML = '<p class="muted">Loading conversation...</p>';
-
-    try {
-        const result = await api(`/support/${encodeURIComponent(id)}`);
-        const ticket = result.ticket;
-        if (!ticket) throw new Error("Ticket information was not returned.");
-
-        $("#support-conversation-title").textContent = ticket.subject;
-        $("#support-ticket-details").innerHTML = `
-            <div class="support-ticket-meta">
-                ${supportStatusBadge(ticket.status)}
-                <span>${escapeHTML(ticket.category)}</span>
-                <span>Priority: ${escapeHTML(ticket.priority)}</span>
-            </div>
-        `;
-
-        const messages = ticket.messages || result.messages || [];
-
-        $("#support-messages").innerHTML = messages.length
-            ? messages.map(message => `
-                <article class="support-message">
-                    <div class="support-message-heading">
-                        <strong>${escapeHTML(message.sender_email || message.sender_role || "User")}</strong>
-                        <small>${escapeHTML(message.created_at || "")}</small>
-                    </div>
-                    <p>${escapeHTML(message.message)}</p>
-                </article>
-            `).join("")
-            : '<p class="muted">No messages yet.</p>';
-
-        const isAdmin = currentUser && currentUser.role === "admin";
-        $("#support-admin-controls").classList.toggle("hidden", !isAdmin);
-        $("#support-status-select").value = ticket.status;
-
-        const replyForm = $("#support-reply-form");
-        const replyButton = replyForm.querySelector("button[type='submit']");
-        replyButton.disabled = ticket.status === "closed";
-        $("#support-reply").disabled = ticket.status === "closed";
-
-        conversation.scrollIntoView({ behavior: "smooth", block: "start" });
-    } catch (error) {
-        $("#support-messages").innerHTML =
-            `<p class="error-text">${escapeHTML(error.message)}</p>`;
-    }
-}
-
-function closeSupportConversation() {
-    activeSupportTicketId = null;
-    $("#support-conversation").classList.add("hidden");
-    $("#support-reply-form").reset();
 }
 
 async function submitSupportTicket(event) {
@@ -656,6 +614,7 @@ async function submitSupportTicket(event) {
 
     const feedback = $("#support-form-feedback");
     const button = event.currentTarget.querySelector("button[type='submit']");
+
     button.disabled = true;
     feedback.textContent = "Submitting ticket...";
 
@@ -672,65 +631,13 @@ async function submitSupportTicket(event) {
 
         event.currentTarget.reset();
         feedback.textContent = result.message || "Support ticket submitted successfully.";
+
         await loadSupportTickets();
-
-        if (result.ticket && result.ticket.id) {
-            await openSupportTicket(result.ticket.id);
-        } else if (result.ticketId || result.id) {
-            await openSupportTicket(result.ticketId || result.id);
-        }
-
         notify("Support ticket submitted.");
     } catch (error) {
         feedback.textContent = error.message;
     } finally {
         button.disabled = false;
-    }
-}
-
-async function submitSupportReply(event) {
-    event.preventDefault();
-    if (!activeSupportTicketId) return;
-
-    const button = event.currentTarget.querySelector("button[type='submit']");
-    const message = $("#support-reply").value.trim();
-    if (!message) return;
-
-    button.disabled = true;
-
-    try {
-        await api(`/support/${encodeURIComponent(activeSupportTicketId)}/replies`, {
-            method: "POST",
-            body: JSON.stringify({ message })
-        });
-
-        $("#support-reply").value = "";
-        await openSupportTicket(activeSupportTicketId);
-        await loadSupportTickets();
-        notify("Reply sent successfully.");
-    } catch (error) {
-        notify(error.message);
-    } finally {
-        button.disabled = false;
-    }
-}
-
-async function updateSupportTicketStatus() {
-    if (!activeSupportTicketId) return;
-
-    try {
-        await api(`/support/${encodeURIComponent(activeSupportTicketId)}/status`, {
-            method: "PATCH",
-            body: JSON.stringify({
-                status: $("#support-status-select").value
-            })
-        });
-
-        await openSupportTicket(activeSupportTicketId);
-        await loadSupportTickets();
-        notify("Ticket status updated.");
-    } catch (error) {
-        notify(error.message);
     }
 }
 
@@ -1777,12 +1684,9 @@ document.addEventListener("click", event => {
 
             if (input) input.click();
             else notify("Unable to open the ZIP file selector.");
-        } else if (action.dataset.action === "support-open") {
-            openSupportTicket(id);
-        } else if (action.dataset.action === "support-back") {
-            closeSupportConversation();
-        } else if (action.dataset.action === "support-status") {
-            updateSupportTicketStatus();
+
+
+
         }
     }
 });
@@ -1900,7 +1804,6 @@ document.querySelectorAll("[data-auth-back]").forEach(button => {
 
 $("#create-bot-form").addEventListener("submit", createBot);
 $("#support-ticket-form").addEventListener("submit", submitSupportTicket);
-$("#support-reply-form").addEventListener("submit", submitSupportReply);
 $("#refresh-support-tickets").addEventListener("click", loadSupportTickets);
 
 $("#new-bot-btn").addEventListener("click", () => {
@@ -2025,9 +1928,15 @@ async function loadOwnerDashboard() {
                     <td>${supportStatusBadge(ticket.status)}</td>
                     <td>${Number(ticket.message_count) || 0}</td>
                     <td>
-                        <button class="secondary-btn owner-open-btn"
-                            data-owner-ticket="${escapeHTML(ticket.id)}">
-                            Open
+                        <select data-owner-status aria-label="Ticket status">
+                            <option value="open" ${ticket.status === "open" ? "selected" : ""}>Open</option>
+                            <option value="in_progress" ${ticket.status === "in_progress" ? "selected" : ""}>In Progress</option>
+                            <option value="resolved" ${ticket.status === "resolved" ? "selected" : ""}>Resolved</option>
+                            <option value="closed" ${ticket.status === "closed" ? "selected" : ""}>Closed</option>
+                        </select>
+                        <button class="secondary-btn"
+                            data-owner-update="${escapeHTML(ticket.id)}">
+                            Save
                         </button>
                     </td>
                 </tr>
@@ -2045,6 +1954,20 @@ async function loadOwnerDashboard() {
     }
 }
 
+async function updateOwnerTicketStatus(ticketId, status) {
+    try {
+        await api(`/support/${encodeURIComponent(ticketId)}/status`, {
+            method: "PATCH",
+            body: JSON.stringify({ status })
+        });
+
+        notify("Ticket status updated.");
+        await loadOwnerDashboard();
+    } catch (error) {
+        notify(error.message);
+    }
+}
+
 document.addEventListener("click", event => {
     const refresh = event.target.closest("[data-owner-refresh]");
 
@@ -2053,13 +1976,15 @@ document.addEventListener("click", event => {
         return;
     }
 
-    const ticketButton = event.target.closest("[data-owner-ticket]");
+    const updateButton = event.target.closest("[data-owner-update]");
 
-    if (ticketButton) {
-        const ticketId = ticketButton.dataset.ownerTicket;
+    if (updateButton) {
+        const row = updateButton.closest("tr");
+        const status = row?.querySelector("[data-owner-status]")?.value;
 
-        switchView("help");
-        openSupportTicket(ticketId);
+        if (status) {
+            updateOwnerTicketStatus(updateButton.dataset.ownerUpdate, status);
+        }
     }
 });
 

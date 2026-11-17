@@ -5,10 +5,17 @@ const { cleanupExpiredSessions } = require("./services/auth.service");
 const { closeDatabase } = require("../database/db");
 const app = require("./app");
 const manager = require("./services/process-manager");
+const {
+    startSupportEmailListener,
+    stopSupportEmailListener
+} = require("./services/support-email-listener");
+
 
 cleanupExpiredSessions();
 
 manager.recoverStaleBots();
+
+startSupportEmailListener();
 
 const PORT = process.env.PORT || 3000;
 
@@ -37,6 +44,12 @@ async function shutdown(signal) {
 
     if (typeof server.closeAllConnections === "function") {
         server.closeAllConnections();
+    }
+
+    try {
+        await stopSupportEmailListener();
+    } catch (error) {
+        console.error("[NEXHOST] Support email shutdown error:", error);
     }
 
     try {

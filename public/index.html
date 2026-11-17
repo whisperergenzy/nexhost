@@ -464,7 +464,7 @@
                     <div class="owner-heading">
                         <div>
                             <h3>Recent Support Tickets</h3>
-                            <p class="muted">Review customer requests and respond to conversations.</p>
+                            <p class="muted">Review customer requests and manage ticket statuses. Send replies through Gmail.</p>
                         </div>
                     </div>
 
@@ -624,7 +624,7 @@
                 <div class="panel help-content" id="help-contact">
                     <span class="eyebrow">NEXHOST SUPPORT CENTER</span>
                     <h2>Contact Support</h2>
-                    <p>Submit a support ticket and communicate with the NEXHOST support team.</p>
+                    <p>Submit a support ticket. All support communication and replies are handled through email.</p>
 
                     <div class="support-layout">
                         <div class="support-form-panel">
@@ -665,45 +665,13 @@
                             <div class="support-list-heading">
                                 <div>
                                     <h3>My Tickets</h3>
-                                    <p class="muted">Track your support requests.</p>
+                                    <p class="muted">Track your ticket status here. Check your email for replies and updates.</p>
                                 </div>
                                 <button type="button" class="secondary-btn" id="refresh-support-tickets">Refresh</button>
                             </div>
                             <div id="support-ticket-list">
                                 <p class="muted">Your tickets will appear here.</p>
                             </div>
-                        </div>
-                    </div>
-
-                    <div class="support-conversation hidden" id="support-conversation">
-                        <div class="support-list-heading">
-                            <div>
-                                <span class="eyebrow">TICKET CONVERSATION</span>
-                                <h3 id="support-conversation-title">Ticket</h3>
-                            </div>
-                            <button type="button" class="secondary-btn" data-action="support-back">Back to Tickets</button>
-                        </div>
-
-                        <div id="support-ticket-details"></div>
-                        <div id="support-messages" class="support-messages"></div>
-
-                        <form id="support-reply-form">
-                            <label for="support-reply">Your Reply</label>
-                            <textarea id="support-reply" required minlength="1"
-                                maxlength="5000" rows="4"
-                                placeholder="Write your reply..."></textarea>
-                            <button class="primary-btn" type="submit">Send Reply</button>
-                        </form>
-
-                        <div id="support-admin-controls" class="hidden">
-                            <label for="support-status-select">Ticket Status</label>
-                            <select id="support-status-select">
-                                <option value="open">Open</option>
-                                <option value="in_progress">In Progress</option>
-                                <option value="resolved">Resolved</option>
-                                <option value="closed">Closed</option>
-                            </select>
-                            <button type="button" class="secondary-btn" data-action="support-status">Update Status</button>
                         </div>
                     </div>
                 </div>

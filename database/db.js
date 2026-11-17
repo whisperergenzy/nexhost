@@ -277,6 +277,46 @@ if (!gitMetadataMigration) {
     }
 }
 
+
+// SUPPORT_EMAIL_MIGRATION
+const supportEmailMigration = db.prepare(
+    "SELECT version FROM schema_migrations WHERE version = 9"
+).get();
+
+if (!supportEmailMigration) {
+    db.exec("BEGIN IMMEDIATE");
+
+    try {
+        db.exec(`
+            CREATE TABLE IF NOT EXISTS support_email_events (
+                id TEXT PRIMARY KEY,
+                message_id TEXT NOT NULL UNIQUE,
+                mailbox TEXT NOT NULL,
+                uid_validity TEXT NOT NULL,
+                uid INTEGER NOT NULL,
+                ticket_id TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(ticket_id) REFERENCES support_tickets(id)
+                    ON DELETE CASCADE,
+                UNIQUE(mailbox, uid_validity, uid)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_support_email_events_ticket
+            ON support_email_events(ticket_id);
+        `);
+
+        db.prepare(
+            "INSERT OR IGNORE INTO schema_migrations(version) VALUES (9)"
+        ).run();
+
+        db.exec("COMMIT");
+        console.log("[DATABASE] Migration 9 applied: support email tracking.");
+    } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+    }
+}
+
 console.log("[DATABASE] SQLite initialized successfully.");
 
 function closeDatabase() {

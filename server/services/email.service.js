@@ -150,7 +150,129 @@ async function sendPasswordResetEmail(email, token) {
     return true;
 }
 
+
+function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
+}
+
+async function sendSupportTicketEmails(ticket) {
+    const config = getEmailConfig();
+    const transporter = createTransporter(config);
+
+    const supportEmail = process.env.SUPPORT_EMAIL || process.env.IMAP_USER;
+
+    if (!supportEmail) {
+        throw new Error("Support email address is not configured.");
+    }
+
+    const reference = `[NEXHOST-TICKET:${ticket.id}]`;
+    const subject = `${reference} ${ticket.subject}`;
+    const safeMessage = escapeHtml(ticket.message).replace(/\n/g, "<br>");
+
+    await transporter.sendMail({
+        from: config.from,
+        to: supportEmail,
+        replyTo: supportEmail,
+        subject: `New Support Ticket: ${subject}`,
+        text: [
+            "A new NEXHOST support ticket has been submitted.",
+            "",
+            `Ticket ID: ${ticket.id}`,
+            `Customer: ${ticket.userEmail}`,
+            `Category: ${ticket.category}`,
+            `Priority: ${ticket.priority}`,
+            "",
+            ticket.message,
+            "",
+            "Reply to this customer using your support mailbox.",
+            `Ticket reference: ${reference}`
+        ].join("\n"),
+        html: `
+            <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px">
+                <h2>New NEXHOST Support Ticket</h2>
+                <p><strong>Ticket:</strong> ${escapeHtml(ticket.id)}</p>
+                <p><strong>Customer:</strong> ${escapeHtml(ticket.userEmail)}</p>
+                <p><strong>Category:</strong> ${escapeHtml(ticket.category)}</p>
+                <p><strong>Priority:</strong> ${escapeHtml(ticket.priority)}</p>
+                <hr>
+                <p>${safeMessage}</p>
+                <p style="color:#777;font-size:12px">${escapeHtml(reference)}</p>
+            </div>
+        `
+    });
+
+    await transporter.sendMail({
+        from: config.from,
+        to: ticket.userEmail,
+        replyTo: supportEmail,
+        subject: `Support Request Received: ${subject}`,
+        text: [
+            "Hello,",
+            "",
+            "We have received your NEXHOST support request.",
+            "",
+            `Subject: ${ticket.subject}`,
+            `Ticket reference: ${reference}`,
+            "",
+            "Our support team will respond by email.",
+            "",
+            "You can reply directly to this email to continue the conversation.",
+            "",
+            "NEXHOST Support"
+        ].join("\n"),
+        html: `
+            <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px">
+                <h2>Support Request Received</h2>
+                <p>Hello,</p>
+                <p>We have received your NEXHOST support request.</p>
+                <p><strong>Subject:</strong> ${escapeHtml(ticket.subject)}</p>
+                <p><strong>Ticket reference:</strong> ${escapeHtml(reference)}</p>
+                <p>Our support team will respond by email.</p>
+                <p>You can reply directly to this email to continue the conversation.</p>
+                <hr>
+                <p style="color:#777">NEXHOST Support</p>
+            </div>
+        `
+    });
+
+    return true;
+}
+
+
+async function sendSupportReplyNotification(ticket, senderEmail, message) {
+    const config = getEmailConfig();
+    const transporter = createTransporter(config);
+    const supportEmail = process.env.SUPPORT_EMAIL || process.env.IMAP_USER;
+
+    const reference = `[NEXHOST-TICKET:${ticket.id}]`;
+
+    await transporter.sendMail({
+        from: config.from,
+        to: supportEmail,
+        replyTo: senderEmail,
+        subject: `Customer Reply: ${reference} ${ticket.subject}`,
+        text: [
+            "A customer has replied to a NEXHOST support ticket.",
+            "",
+            `Ticket: ${ticket.id}`,
+            `Customer: ${senderEmail}`,
+            "",
+            message,
+            "",
+            `Reference: ${reference}`
+        ].join("\n")
+    });
+}
+
 module.exports = {
     sendVerificationEmail,
-    sendPasswordResetEmail
+    sendPasswordResetEmail,
+    sendSupportTicketEmails,
+    sendSupportReplyNotification
 };
