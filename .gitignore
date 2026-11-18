@@ -42,3 +42,11 @@ storage/snapshots/
 
 # Tests / runtime - never push
 storage/installer-tests/
+
+# Environment files - keep only the example template
+.env*
+!.env.example
+
+# Runtime and test artifacts
+storage/*.pid
+storage/test-*.zip
