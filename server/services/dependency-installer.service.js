@@ -1,130 +1,290 @@
-const { spawn, spawnSync } = require("node:child_process");
+const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const crypto = require("node:crypto");
 
-const TIMEOUT = 5 * 60 * 1000;
+const BOTS_DIR = path.resolve(__dirname, "../../storage/bots");
 
-function findPython() {
-    const candidates = [
-        process.env.PYTHON,
-        "python3",
-        "python"
-    ].filter(Boolean);
+const BUILD_TIMEOUT = 5 * 60 * 1000;
+const DOCKER_TIMEOUT = 15000;
+const OUTPUT_LIMIT = 8000;
 
-    for (const candidate of candidates) {
-        const result = spawnSync(candidate, ["--version"], {
-            encoding: "utf8",
-            timeout: 10000,
-            env: process.env
-        });
+const NODE_IMAGE =
+    process.env.NEXHOST_NODE_BUILDER_IMAGE || "node:22-alpine";
 
-        if (!result.error && result.status === 0) {
-            return candidate;
-        }
+const PYTHON_IMAGE =
+    process.env.NEXHOST_PYTHON_BUILDER_IMAGE || "python:3.12-alpine";
+
+function validateImage(image) {
+    if (
+        typeof image !== "string" ||
+        !/^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,200}$/.test(image)
+    ) {
+        throw new Error("Invalid builder image configuration.");
     }
 
-    throw new Error(
-        "Python dependencies were detected, but Python 3 is unavailable."
-    );
+    return image;
 }
 
-function run(command, args, directory, label) {
+function getBuilderIdentity() {
+    if (
+        typeof process.getuid !== "function" ||
+        typeof process.getgid !== "function"
+    ) {
+        throw new Error("Builder requires a Linux service account.");
+    }
+
+    const uid = process.getuid();
+    const gid = process.getgid();
+
+    if (
+        !Number.isSafeInteger(uid) ||
+        !Number.isSafeInteger(gid) ||
+        uid <= 0 ||
+        gid <= 0
+    ) {
+        throw new Error("Builder must run as a non-root service account.");
+    }
+
+    return `${uid}:${gid}`;
+}
+
+async function validateBotDirectory(directory) {
+    if (!directory || typeof directory !== "string") {
+        throw new Error("Invalid dependency installation directory.");
+    }
+
+    const rootStat = await fs.promises.lstat(BOTS_DIR).catch(() => null);
+
+    if (!rootStat || !rootStat.isDirectory() || rootStat.isSymbolicLink()) {
+        throw new Error("Bot storage directory is unavailable or unsafe.");
+    }
+
+    const root = await fs.promises.realpath(BOTS_DIR);
+    const absolute = path.resolve(directory);
+
+    if (path.dirname(absolute) !== root) {
+        throw new Error("Dependency installation is restricted to bot storage.");
+    }
+
+    if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(path.basename(absolute))) {
+        throw new Error("Invalid bot storage directory name.");
+    }
+
+    const stat = await fs.promises.lstat(absolute).catch(() => null);
+
+    if (!stat || !stat.isDirectory() || stat.isSymbolicLink()) {
+        throw new Error("Bot directory is unavailable or unsafe.");
+    }
+
+    const realDirectory = await fs.promises.realpath(absolute);
+
+    if (realDirectory !== absolute) {
+        throw new Error("Bot directory resolves outside its assigned path.");
+    }
+
+    return realDirectory;
+}
+
+function runDocker(args, label, timeout = BUILD_TIMEOUT) {
     return new Promise((resolve, reject) => {
         let settled = false;
+        let timedOut = false;
+        let output = "";
         let timer;
-        let outputSize = 0;
+        let killTimer;
 
-        const finish = (error, result) => {
-            if (settled) return;
-
-            settled = true;
-            clearTimeout(timer);
-
-            if (error) reject(error);
-            else resolve(result);
-        };
-
-        const child = spawn(command, args, {
-            cwd: directory,
+        const child = spawn("docker", args, {
             shell: false,
             windowsHide: true,
             env: process.env,
             stdio: ["ignore", "pipe", "pipe"]
         });
 
-        const capture = chunk => {
-            outputSize += chunk.length;
-        };
+        function capture(chunk) {
+            output += chunk.toString();
+
+            if (output.length > OUTPUT_LIMIT) {
+                output = output.slice(-OUTPUT_LIMIT);
+            }
+        }
+
+        function finish(error) {
+            if (settled) return;
+
+            settled = true;
+            clearTimeout(timer);
+            clearTimeout(killTimer);
+
+            if (error) {
+                reject(error);
+            } else {
+                resolve({
+                    command: label,
+                    outputBytes: Buffer.byteLength(output)
+                });
+            }
+        }
 
         child.stdout.on("data", capture);
         child.stderr.on("data", capture);
 
-        timer = setTimeout(() => {
-            child.kill("SIGTERM");
-
-            setTimeout(() => {
-                if (child.exitCode === null) {
-                    child.kill("SIGKILL");
-                }
-            }, 5000).unref();
-
-            finish(new Error(`${label} timed out.`));
-        }, TIMEOUT);
-
-        child.once("error", () => {
-            finish(new Error(`Could not start ${label}.`));
+        child.once("error", error => {
+            finish(new Error(
+                `Could not execute Docker for ${label}: ${error.message}`
+            ));
         });
 
         child.once("close", (code, signal) => {
-            if (code === 0) {
-                finish(null, {
-                    command: label,
-                    outputBytes: outputSize
-                });
-            } else {
-                finish(new Error(
-                    `${label} failed (${signal || code}).`
-                ));
+            if (timedOut) {
+                finish(new Error(`${label} timed out.`));
+                return;
             }
+
+            if (code !== 0) {
+                const detail = output.trim().slice(-2000);
+
+                finish(new Error(
+                    `${label} failed (${signal || code}).` +
+                    (detail ? ` ${detail}` : "")
+                ));
+                return;
+            }
+
+            finish(null);
         });
+
+        timer = setTimeout(() => {
+            timedOut = true;
+            child.kill("SIGTERM");
+
+            killTimer = setTimeout(() => {
+                if (child.exitCode === null) {
+                    child.kill("SIGKILL");
+                }
+            }, 2000);
+
+            killTimer.unref();
+        }, timeout);
     });
+}
+
+async function cleanupBuilder(container, network) {
+    if (container) {
+        await runDocker(
+            ["rm", "-f", container],
+            "Builder container cleanup",
+            DOCKER_TIMEOUT
+        ).catch(error => {
+            console.error("[BUILDER CLEANUP]", error.message);
+        });
+    }
+
+    if (network) {
+        await runDocker(
+            ["network", "rm", network],
+            "Builder network cleanup",
+            DOCKER_TIMEOUT
+        ).catch(error => {
+            console.error("[BUILDER NETWORK CLEANUP]", error.message);
+        });
+    }
+}
+
+async function runBuilder(directory, image, command, label) {
+    const identity = getBuilderIdentity();
+    const id = crypto.randomUUID();
+
+    const container = `nexhost-build-${id}`;
+    const network = `nexhost-build-net-${id}`;
+    const botId = path.basename(directory);
+
+    try {
+        await runDocker([
+            "network",
+            "create",
+            "--driver", "bridge",
+            "--opt", "com.docker.network.bridge.enable_icc=false",
+            "--label", "com.nexhost.managed=true",
+            "--label", "com.nexhost.role=builder",
+            "--label", `com.nexhost.bot-id=${botId}`,
+            network
+        ], "Builder network creation", DOCKER_TIMEOUT);
+
+        const args = [
+            "run",
+            "--pull=missing",
+            "--name", container,
+            "--label", "com.nexhost.managed=true",
+            "--label", "com.nexhost.role=builder",
+            "--label", `com.nexhost.bot-id=${botId}`,
+            "--network", network,
+            "--user", identity,
+            "--memory", "512m",
+            "--memory-swap", "512m",
+            "--cpus", "1",
+            "--pids-limit", "128",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m,mode=1777",
+            "--mount", `type=bind,source=${directory},target=/app`,
+            "--workdir", "/app",
+            "--env", "HOME=/tmp",
+            "--env", "TMPDIR=/tmp",
+            "--env", "npm_config_cache=/tmp/npm-cache",
+            "--env", "PIP_CACHE_DIR=/tmp/pip-cache",
+            "--entrypoint", "sh",
+            image,
+            "-c",
+            command
+        ];
+
+        return await runDocker(args, label, BUILD_TIMEOUT);
+
+    } finally {
+        await cleanupBuilder(container, network);
+    }
 }
 
 async function installNodeDependencies(directory) {
     const packageFile = path.join(directory, "package.json");
 
-    if (!fs.existsSync(packageFile)) {
+    const packageStat = await fs.promises.lstat(packageFile)
+        .catch(() => null);
+
+    if (!packageStat) {
         return {
             detected: false,
             installed: false
         };
     }
 
+    if (!packageStat.isFile() || packageStat.isSymbolicLink()) {
+        throw new Error("Invalid package.json file.");
+    }
+
     const lockFile = path.join(directory, "package-lock.json");
 
-    const useLock = fs.existsSync(lockFile);
+    const lockStat = await fs.promises.lstat(lockFile)
+        .catch(() => null);
 
-    const args = useLock
-        ? [
-            "ci",
-            "--omit=dev",
-            "--no-audit",
-            "--no-fund",
-            "--ignore-scripts"
-        ]
-        : [
-            "install",
-            "--omit=dev",
-            "--no-audit",
-            "--no-fund",
-            "--ignore-scripts"
-        ];
+    if (lockStat && (!lockStat.isFile() || lockStat.isSymbolicLink())) {
+        throw new Error("Invalid package-lock.json file.");
+    }
 
-    const result = await run(
-        "npm",
-        args,
+    const installCommand = lockStat
+        ? "npm ci --omit=dev --no-audit --no-fund --ignore-scripts"
+        : "npm install --omit=dev --no-audit --no-fund --ignore-scripts";
+
+    const command =
+        "rm -rf /app/node_modules && " + installCommand;
+
+    const result = await runBuilder(
         directory,
-        useLock ? "npm ci" : "npm install"
+        validateImage(NODE_IMAGE),
+        command,
+        lockStat ? "npm ci" : "npm install"
     );
 
     return {
@@ -135,59 +295,38 @@ async function installNodeDependencies(directory) {
 }
 
 async function installPythonDependencies(directory) {
-    const requirementsFile = path.join(
-        directory,
-        "requirements.txt"
-    );
+    const requirementsFile = path.join(directory, "requirements.txt");
 
-    if (!fs.existsSync(requirementsFile)) {
+    const requirementsStat = await fs.promises.lstat(requirementsFile)
+        .catch(() => null);
+
+    if (!requirementsStat) {
         return {
             detected: false,
             installed: false
         };
     }
 
-    const systemPython = findPython();
-
-    const venvDirectory = path.join(directory, ".venv");
-    const venvPython = path.join(
-        venvDirectory,
-        "bin",
-        "python"
-    );
-
-    if (!fs.existsSync(venvPython)) {
-        await run(
-            systemPython,
-            [
-                "-m",
-                "venv",
-                "--without-pip",
-                venvDirectory
-            ],
-            directory,
-            "Python virtual environment creation"
-        );
+    if (
+        !requirementsStat.isFile() ||
+        requirementsStat.isSymbolicLink()
+    ) {
+        throw new Error("Invalid requirements.txt file.");
     }
 
-    if (!fs.existsSync(venvPython)) {
-        throw new Error(
-            "Python virtual environment was not created successfully."
-        );
-    }
+    const command = [
+        "rm -rf /app/.venv",
+        "python -m venv /app/.venv",
+        "/app/.venv/bin/python -m pip install",
+        "--disable-pip-version-check",
+        "--no-cache-dir",
+        "-r /app/requirements.txt"
+    ].join(" && ");
 
-    const result = await run(
-        systemPython,
-        [
-            "-m",
-            "pip",
-            "--python",
-            venvPython,
-            "install",
-            "-r",
-            requirementsFile
-        ],
+    const result = await runBuilder(
         directory,
+        validateImage(PYTHON_IMAGE),
+        command,
         "Python dependency installation"
     );
 
@@ -195,32 +334,18 @@ async function installPythonDependencies(directory) {
         detected: true,
         installed: true,
         environment: ".venv",
-        python: venvPython,
         ...result
     };
 }
 
 async function installDependencies(directory) {
-    if (!directory || typeof directory !== "string") {
-        throw new Error("Invalid dependency installation directory.");
-    }
-
-    const absoluteDirectory = path.resolve(directory);
-
-    const stat = await fs.promises.stat(absoluteDirectory)
-        .catch(() => null);
-
-    if (!stat || !stat.isDirectory()) {
-        throw new Error("Bot directory does not exist.");
-    }
+    const absoluteDirectory = await validateBotDirectory(directory);
 
     const node = await installNodeDependencies(absoluteDirectory);
     const python = await installPythonDependencies(absoluteDirectory);
 
-    const installed = node.installed || python.installed;
-
     return {
-        installed,
+        installed: node.installed || python.installed,
         node,
         python
     };

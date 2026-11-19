@@ -203,10 +203,7 @@ async function submitAuth(event) {
     } catch (error) {
         $("#auth-error").textContent = error.message;
 
-        if (
-            error.message.includes("awaiting verification") ||
-            error.message.includes("verify your email address")
-        ) {
+        if (error.message.includes("verify your email address")) {
             pendingVerificationEmail = email;
 
             $("#verify-email-description").textContent =

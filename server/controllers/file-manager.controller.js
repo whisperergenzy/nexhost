@@ -31,8 +31,7 @@ function respondError(res, error) {
         "Binary file cannot be edited.",
         "File is not valid UTF-8 text.",
         "File exceeds the 1 MB editor limit.",
-        "File exceeds the 1 MB editor limit.",
-        "File exceeds the 1 MB editor limit."
+        "File exceeds the 20 MB download limit."
     ];
 
     const status = error.code === "ENOENT" ? 404

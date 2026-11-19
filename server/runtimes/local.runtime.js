@@ -384,7 +384,6 @@ async function startBot(botId, ownerId) {
 
 async function stopBot(botId, ownerId) {
     const bot = getOwnedBot(botId, ownerId);
-
     if (!bot) throw new Error("Bot not found.");
 
     const record = processes.get(botId);
@@ -392,24 +391,85 @@ async function stopBot(botId, ownerId) {
     if (!record) {
         updateStatus(botId, "stopped");
         updateLatestDeployment(botId, "stopped", { finished: true });
+        return { botId, status: "stopped" };
+    }
 
+    const child = record.child;
+
+    if (
+        record.finalized ||
+        child.exitCode !== null ||
+        child.signalCode !== null
+    ) {
         return { botId, status: "stopped" };
     }
 
     record.stopping = true;
-    record.child.kill("SIGTERM");
 
-    await new Promise(resolve => {
-        const timeout = setTimeout(() => {
-            if (processes.get(botId) === record) {
-                record.child.kill("SIGKILL");
-            }
+    await new Promise((resolve, reject) => {
+        let settled = false;
+        let forceTimer;
+        let failureTimer;
+
+        function cleanup() {
+            clearTimeout(forceTimer);
+            clearTimeout(failureTimer);
+            child.removeListener("exit", onExit);
+            child.removeListener("error", onError);
+        }
+
+        function finish() {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            resolve();
+        }
+
+        function onExit() {
+            finish();
+        }
+
+        function onError() {
+            if (record.finalized) finish();
+        }
+
+        child.once("exit", onExit);
+        child.once("error", onError);
+
+        if (
+            record.finalized ||
+            child.exitCode !== null ||
+            child.signalCode !== null
+        ) {
+            finish();
+            return;
+        }
+
+        forceTimer = setTimeout(() => {
+            if (settled) return;
+
+            try {
+                child.kill("SIGKILL");
+            } catch {}
+
+            failureTimer = setTimeout(() => {
+                if (
+                    record.finalized ||
+                    child.exitCode !== null ||
+                    child.signalCode !== null
+                ) {
+                    finish();
+                } else {
+                    settled = true;
+                    cleanup();
+                    reject(new Error("Unable to confirm bot process termination."));
+                }
+            }, 2000);
         }, 5000);
 
-        record.child.once("exit", () => {
-            clearTimeout(timeout);
-            resolve();
-        });
+        try {
+            child.kill("SIGTERM");
+        } catch {}
     });
 
     return { botId, status: "stopped" };

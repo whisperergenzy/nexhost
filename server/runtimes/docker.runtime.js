@@ -1,4 +1,4 @@
-const { spawnSync } = require("node:child_process");
+const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { db } = require("../../database/db");
@@ -58,24 +58,69 @@ function containerName(botId) {
 }
 
 function docker(args, options = {}) {
-    const result = spawnSync("docker", args, {
-        encoding: "utf8",
-        timeout: options.timeout || 30000,
-        maxBuffer: options.maxBuffer || 2 * 1024 * 1024,
-        windowsHide: true
+    return new Promise((resolve, reject) => {
+        const timeout = options.timeout || 30000;
+        const maxBuffer = options.maxBuffer || 2 * 1024 * 1024;
+
+        let stdout = "";
+        let stderr = "";
+        let settled = false;
+        let timedOut = false;
+
+        const child = spawn("docker", args, {
+            windowsHide: true,
+            stdio: ["ignore", "pipe", "pipe"]
+        });
+
+        function finish(error, output) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+
+            if (error) reject(error);
+            else resolve(output.trim());
+        }
+
+        function collect(stream, chunk, label) {
+            const value = chunk.toString("utf8");
+
+            if (label === "stdout") stdout += value;
+            else stderr += value;
+
+            if (stdout.length + stderr.length > maxBuffer) {
+                child.kill("SIGKILL");
+                finish(new Error("Docker output exceeded the allowed limit."));
+            }
+        }
+
+        child.stdout.on("data", chunk => collect(child.stdout, chunk, "stdout"));
+        child.stderr.on("data", chunk => collect(child.stderr, chunk, "stderr"));
+
+        child.on("error", error => {
+            finish(new Error(`Docker execution failed: ${error.message}`));
+        });
+
+        child.on("close", code => {
+            if (timedOut) {
+                finish(new Error("Docker command timed out."));
+                return;
+            }
+
+            if (code !== 0) {
+                finish(new Error(
+                    (stderr || stdout || `Docker command failed (exit ${code}).`).trim()
+                ));
+                return;
+            }
+
+            finish(null, stdout);
+        });
+
+        const timer = setTimeout(() => {
+            timedOut = true;
+            child.kill("SIGKILL");
+        }, timeout);
     });
-
-    if (result.error) {
-        throw new Error(`Docker execution failed: ${result.error.message}`);
-    }
-
-    if (result.status !== 0) {
-        throw new Error(
-            (result.stderr || result.stdout || "Docker command failed.").trim()
-        );
-    }
-
-    return (result.stdout || "").trim();
 }
 
 function networkName(botId) {
@@ -83,13 +128,13 @@ function networkName(botId) {
     return `nexhost-net-${botId}`;
 }
 
-function ensureDockerNetwork(botId) {
+async function ensureDockerNetwork(botId) {
     const network = networkName(botId);
 
     try {
-        docker(["network", "inspect", network]);
+        await docker(["network", "inspect", network]);
     } catch {
-        docker([
+        await docker([
             "network", "create",
             "--driver", "bridge",
             "--opt", "com.docker.network.bridge.enable_icc=false",
@@ -100,9 +145,9 @@ function ensureDockerNetwork(botId) {
     }
 }
 
-function removeDockerNetwork(botId) {
+async function removeDockerNetwork(botId) {
     try {
-        docker(["network", "rm", networkName(botId)]);
+        await docker(["network", "rm", networkName(botId)]);
     } catch (error) {
         if (!/no such network|not found/i.test(error.message)) {
             throw error;
@@ -166,9 +211,9 @@ function updateLatestDeployment(botId, status, options = {}) {
     );
 }
 
-function inspectContainer(botId) {
+async function inspectContainer(botId) {
     try {
-        const output = docker([
+        const output = await docker([
             "inspect",
             containerName(botId)
         ]);
@@ -240,14 +285,14 @@ async function startBot(botId, ownerId) {
 
     const bot = getOwnedBot(botId, ownerId);
 
-    const existing = inspectContainer(botId);
+    const existing = await inspectContainer(botId);
 
     if (existing && existing.State.Running) {
         throw new Error("Bot is already running.");
     }
 
     if (existing) {
-        docker(["rm", "-f", containerName(botId)]);
+        await docker(["rm", "-f", containerName(botId)]);
     }
 
     const { botDir, entryFile } = resolveBotEntry(bot);
@@ -272,8 +317,8 @@ async function startBot(botId, ownerId) {
     updateLatestDeployment(botId, "starting", { started: true });
 
     try {
-        ensureDockerNetwork(botId);
-        docker([
+        await ensureDockerNetwork(botId);
+        await docker([
             "run",
             "-d",
             "--pull=missing",
@@ -306,7 +351,7 @@ async function startBot(botId, ownerId) {
             ...runtimeConfig.startupArgs
         ], { timeout: 120000 });
 
-        const container = inspectContainer(botId);
+        const container = await inspectContainer(botId);
 
         if (!container || !container.State.Running) {
             throw new Error("Docker container failed to start.");
@@ -324,7 +369,7 @@ async function startBot(botId, ownerId) {
         };
 
     } catch (error) {
-        try { removeDockerNetwork(botId); } catch (cleanupError) {
+        try { await removeDockerNetwork(botId); } catch (cleanupError) {
             console.error("[DOCKER NETWORK CLEANUP]", cleanupError.message);
         }
         updateStatus(botId, "crashed");
@@ -340,21 +385,21 @@ async function startBot(botId, ownerId) {
 async function stopBot(botId, ownerId) {
     getOwnedBot(botId, ownerId);
 
-    const container = inspectContainer(botId);
+    const container = await inspectContainer(botId);
 
     if (container && container.State.Running) {
-        docker([
+        await docker([
             "stop",
             "--time", "5",
             containerName(botId)
         ]);
 
-        docker(["rm", containerName(botId)]);
+        await docker(["rm", containerName(botId)]);
     } else if (container) {
-        docker(["rm", containerName(botId)]);
+        await docker(["rm", containerName(botId)]);
     }
 
-    removeDockerNetwork(botId);
+    await removeDockerNetwork(botId);
     containers.delete(botId);
     updateStatus(botId, "stopped");
     updateLatestDeployment(botId, "stopped", { finished: true });
@@ -362,9 +407,9 @@ async function stopBot(botId, ownerId) {
     return { botId, status: "stopped" };
 }
 
-function getBotStatus(botId, ownerId) {
+async function getBotStatus(botId, ownerId) {
     const bot = getOwnedBot(botId, ownerId);
-    const container = inspectContainer(botId);
+    const container = await inspectContainer(botId);
 
     if (!container) {
         containers.delete(botId);
@@ -398,13 +443,13 @@ function getBotStatus(botId, ownerId) {
     };
 }
 
-function getBotLogs(botId, ownerId, lines = 50) {
+async function getBotLogs(botId, ownerId, lines = 50) {
     getOwnedBot(botId, ownerId);
 
     const count = Math.max(1, Math.min(Number(lines) || 50, 500));
 
     try {
-        return docker([
+        return await docker([
             "logs",
             "--tail", String(count),
             containerName(botId)
@@ -415,9 +460,9 @@ function getBotLogs(botId, ownerId, lines = 50) {
     }
 }
 
-function getBotResourceUsage(botId, ownerId) {
+async function getBotResourceUsage(botId, ownerId) {
     const bot = getOwnedBot(botId, ownerId);
-    const container = inspectContainer(botId);
+    const container = await inspectContainer(botId);
 
     if (!container || !container.State.Running) {
         if (container) finalizeContainer(botId, container);
@@ -437,7 +482,7 @@ function getBotResourceUsage(botId, ownerId) {
         };
     }
 
-    const output = docker([
+    const output = await docker([
         "stats",
         "--no-stream",
         "--format",
@@ -478,7 +523,7 @@ function getBotResourceUsage(botId, ownerId) {
     };
 }
 
-function recoverStaleBots() {
+async function recoverStaleBots() {
     const bots = db.prepare(`
         SELECT id, status FROM bots
         WHERE status = 'running'
@@ -486,7 +531,7 @@ function recoverStaleBots() {
 
     for (const bot of bots) {
         try {
-            const container = inspectContainer(bot.id);
+            const container = await inspectContainer(bot.id);
 
             if (container && container.State.Running) {
                 containers.set(bot.id, true);

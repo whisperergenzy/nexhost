@@ -3,6 +3,7 @@ const { db } = require("../../database/db");
 const botConfigService = require("../services/bot-config.service");
 const deploymentService = require("../services/deployment.service");
 const { downloadGitHubRepository } = require("../services/github-import.service");
+const botDeletionService = require("../services/bot-deletion.service");
 
 const botFields = `
     id,
@@ -241,35 +242,43 @@ function updateBot(req, res) {
     }
 }
 
-function deleteBot(req, res) {
+async function deleteBot(req, res) {
     try {
-        const result = db.prepare(`
-            DELETE FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).run(req.params.id, req.user.id);
+        const result = await botDeletionService.deleteBot(
+            req.params.id,
+            req.user.id
+        );
 
-        if (result.changes === 0) {
+        return res.json({
+            success: true,
+            message: result.cleanupPending
+                ? "Bot deleted. Temporary cleanup remains pending."
+                : "Bot deleted successfully.",
+            cleanupPending: result.cleanupPending
+        });
+    } catch (error) {
+        console.error("[BOT DELETE]", error.message);
+
+        if (error.message === "Bot not found.") {
             return res.status(404).json({
                 success: false,
                 message: "Bot not found."
             });
         }
 
-        return res.json({
-            success: true,
-            message: "Bot deleted successfully."
-        });
-
-    } catch (error) {
-        console.error("[BOT DELETE]", error.message);
+        if (error.code === "BOT_DELETE_CONFLICT") {
+            return res.status(409).json({
+                success: false,
+                message: error.message
+            });
+        }
 
         return res.status(500).json({
             success: false,
-            message: "Unable to delete bot."
+            message: "Unable to safely delete bot."
         });
     }
 }
-
 
 function getBotConfig(req, res) {
     try {

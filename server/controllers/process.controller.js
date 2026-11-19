@@ -37,20 +37,20 @@ async function stop(req, res) {
     }
 }
 
-function status(req, res) {
+async function status(req, res) {
     try {
         return res.json({
             success: true,
-            process: manager.getBotStatus(req.params.id, req.user.id)
+            process: await manager.getBotStatus(req.params.id, req.user.id)
         });
     } catch (error) {
         return handleError(res, error);
     }
 }
 
-function logs(req, res) {
+async function logs(req, res) {
     try {
-        const result = manager.getBotLogs(
+        const result = await manager.getBotLogs(
             req.params.id,
             req.user.id
         );
@@ -83,9 +83,9 @@ module.exports.restart = async function(req, res) {
 };
 
 
-module.exports.resources = function(req, res) {
+module.exports.resources = async function(req, res) {
     try {
-        const result = manager.getBotResourceUsage(
+        const result = await manager.getBotResourceUsage(
             req.params.id,
             req.user.id
         );

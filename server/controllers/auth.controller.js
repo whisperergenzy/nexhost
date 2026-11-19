@@ -1,4 +1,13 @@
 const crypto = require("node:crypto");
+const { promisify } = require("node:util");
+const scrypt = promisify(crypto.scrypt);
+
+const SCRYPT_OPTIONS = {
+    N: 16384,
+    r: 8,
+    p: 1,
+    maxmem: 64 * 1024 * 1024
+};
 const { db } = require("../../database/db");
 const { sendPasswordResetEmail, sendVerificationEmail } = require("../services/email.service");
 
@@ -13,11 +22,11 @@ const {
     revokeAllUserSessions
 } = require("../services/auth.service");
 
-function generateVerificationCode() {
+async function generateVerificationCode() {
     const code = String(crypto.randomInt(0, 100000000)).padStart(8, "0");
     const salt = crypto.randomBytes(16).toString("hex");
 
-    const codeHash = crypto.scryptSync(code, salt, 64).toString("hex");
+    const codeHash = (await scrypt(code, salt, 64, SCRYPT_OPTIONS)).toString("hex");
 
     return {
         code,
@@ -28,7 +37,7 @@ function generateVerificationCode() {
 }
 
 async function issueVerificationCode(userId, email) {
-    const verification = generateVerificationCode();
+    const verification = await generateVerificationCode();
 
     db.prepare(`
         INSERT INTO email_verification_codes
@@ -106,9 +115,7 @@ async function register(req, res) {
         if (existingUser) {
             return res.status(409).json({
                 success: false,
-                message: existingUser.email_verified
-                    ? "An account with this email already exists."
-                    : "An account with this email is awaiting verification. Please request a new confirmation code."
+                message: "Unable to create an account with these details. If you already have an account, log in or use password recovery."
             });
         }
 
@@ -219,7 +226,7 @@ async function login(req, res) {
     }
 }
 
-function verifyEmail(req, res) {
+async function verifyEmail(req, res) {
     try {
         const { email, code } = req.body || {};
 
@@ -277,10 +284,11 @@ function verifyEmail(req, res) {
             });
         }
 
-        const submittedHash = crypto.scryptSync(
+        const submittedHash = await scrypt(
             code,
             record.salt,
-            64
+            64,
+            SCRYPT_OPTIONS
         );
 
         const storedHash = Buffer.from(record.code_hash, "hex");
@@ -290,15 +298,33 @@ function verifyEmail(req, res) {
             crypto.timingSafeEqual(submittedHash, storedHash);
 
         if (!matches) {
-            db.prepare(`
+            const result = db.prepare(`
                 UPDATE email_verification_codes
                 SET attempts = attempts + 1
                 WHERE user_id = ?
-            `).run(user.id);
+                  AND attempts < 5
+                  AND code_hash = ?
+                  AND salt = ?
+            `).run(user.id, record.code_hash, record.salt);
+
+            if (result.changes !== 1) {
+                return res.status(429).json({
+                    success: false,
+                    message: "Too many attempts or confirmation code expired. Please request a new code."
+                });
+            }
+
+            const updated = db.prepare(`
+                SELECT attempts
+                FROM email_verification_codes
+                WHERE user_id = ?
+                  AND code_hash = ?
+                  AND salt = ?
+            `).get(user.id, record.code_hash, record.salt);
 
             return res.status(400).json({
                 success: false,
-                message: record.attempts + 1 >= 5
+                message: !updated || updated.attempts >= 5
                     ? "Too many incorrect attempts. Please request a new confirmation code."
                     : "Incorrect confirmation code."
             });
@@ -339,6 +365,9 @@ function verifyEmail(req, res) {
 }
 
 async function resendVerificationCode(req, res) {
+    const genericMessage =
+        "If the account exists and needs verification, a confirmation code may be sent. If you recently requested one, please wait before trying again.";
+
     try {
         const { email } = req.body || {};
 
@@ -357,14 +386,8 @@ async function resendVerificationCode(req, res) {
             WHERE email = ?
         `).get(normalizedEmail);
 
-        const genericMessage =
-            "If the account exists and needs verification, a confirmation code will be sent.";
-
         if (!user || user.email_verified) {
-            return res.json({
-                success: true,
-                message: genericMessage
-            });
+            return res.json({ success: true, message: genericMessage });
         }
 
         const existingCode = db.prepare(`
@@ -380,26 +403,15 @@ async function resendVerificationCode(req, res) {
                 Number.isFinite(lastSent) &&
                 Date.now() - lastSent < 60 * 1000
             ) {
-                return res.status(429).json({
-                    success: false,
-                    message: "Please wait 60 seconds between confirmation code requests."
-                });
+                return res.json({ success: true, message: genericMessage });
             }
         }
 
         await issueVerificationCode(user.id, user.email);
-
-        return res.json({
-            success: true,
-            message: "A new confirmation code has been sent to your email."
-        });
+        return res.json({ success: true, message: genericMessage });
     } catch (error) {
         console.error("[AUTH RESEND VERIFICATION]", error.message);
-
-        return res.status(503).json({
-            success: false,
-            message: "Unable to send a confirmation email. Please try again later."
-        });
+        return res.json({ success: true, message: genericMessage });
     }
 }
 

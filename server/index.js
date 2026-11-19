@@ -13,14 +13,17 @@ const {
 
 cleanupExpiredSessions();
 
-manager.recoverStaleBots();
-
-startSupportEmailListener();
-
 const PORT = process.env.PORT || 3000;
 
-const server = app.listen(PORT, "0.0.0.0", () => {
-    console.log(`
+let server;
+
+async function startServer() {
+    await manager.recoverStaleBots();
+
+    startSupportEmailListener();
+
+    server = app.listen(PORT, "0.0.0.0", () => {
+        console.log(`
 ╔══════════════════════════════════╗
 ║          NEXHOST v0.3.0          ║
 ║                                  ║
@@ -28,7 +31,13 @@ const server = app.listen(PORT, "0.0.0.0", () => {
 ║                                  ║
 ║  Server: http://127.0.0.1:${PORT}  ║
 ╚══════════════════════════════════╝
-    `);
+        `);
+    });
+}
+
+startServer().catch(error => {
+    console.error("[NEXHOST] Startup failed:", error);
+    process.exitCode = 1;
 });
 
 let shuttingDown = false;

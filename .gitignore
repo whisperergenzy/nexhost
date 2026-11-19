@@ -50,3 +50,5 @@ storage/installer-tests/
 # Runtime and test artifacts
 storage/*.pid
 storage/test-*.zip
+
+/storage/config-encryption.key

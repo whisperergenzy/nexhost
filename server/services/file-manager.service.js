@@ -4,6 +4,7 @@ const crypto = require("node:crypto");
 
 const BOTS_DIR = path.resolve(__dirname, "../../storage/bots");
 const MAX_READ_SIZE = 1024 * 1024;
+const MAX_DOWNLOAD_SIZE = 20 * 1024 * 1024;
 
 const BLOCKED = new Set([
     ".git",
@@ -278,6 +279,9 @@ async function downloadFile(botId, relative) {
     const stat = await fs.promises.stat(target);
 
     if (!stat.isFile()) throw new Error("Not a file.");
+    if (stat.size > MAX_DOWNLOAD_SIZE) {
+        throw new Error("File exceeds the 20 MB download limit.");
+    }
 
     return {
         name: path.basename(target),
