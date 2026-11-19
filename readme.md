@@ -1,12 +1,12 @@
 # NEXHOST
 
-Universal Node.js Bot Hosting Platform.
+**Universal Node.js Bot Hosting Platform** — an active, local-first hosting engine for deploying and operating Node.js bots.
 
 ## Current status
 
-NEXHOST is currently in active development as a local-first, self-hosted bot hosting platform. The repository contains a working Express API, SQLite-backed persistence, bot lifecycle management, archive upload processing, user/session authentication, and a static web dashboard. The overall architecture is oriented around managing bot runtime behavior on a single host, rather than a multi-tenant production cloud deployment.
+NEXHOST is in active development and is currently a functional MVP / early beta. The `main` branch contains a working Express 5 API, a SQLite-backed data layer, an embedded web dashboard, bot lifecycle controls, deployment history, file management, Docker and local runtimes, password-reset and email verification flows, support tickets, and support email import.
 
-The project is best described as a functional MVP / early beta for bot hosting orchestration. Core features are in place and the application boots with startup recovery logic for stale bot instances, but production hardening, automated testing, distributed deployment support, and broader operational tooling are still in progress.
+The server starts on port `3000` by default and binds to `0.0.0.0`. It identifies itself as **NEXHOST v0.3.0**. Startup recovery is performed before the HTTP server begins listening.
 
 Repository composition:
 
@@ -14,132 +14,187 @@ Repository composition:
 - CSS: 12.6%
 - HTML: 12.1%
 
-## What is included
+## Implemented features
 
-The codebase currently includes:
-
-- Express API server with security middleware and rate limiting
-- User authentication and session handling
-- Bot CRUD operations and deployment history
-- Bot archive upload processing with validation
-- Runtime management for starting, stopping, restarting, and monitoring bot processes
-- Static web UI served from the `public/` directory
-- SQLite database integration for persistent metadata
-- Startup recovery routines to restore stale bot state after restarts
+- **Authentication:** registration, login, logout, session handling, password changes, password resets, email verification, and verification resend
+- **Bot management:** create, list, inspect, update, delete, upload archives, and import from GitHub
+- **Runtime management:** start, stop, restart, status, resource reporting, process logs, stale-bot recovery, and lifecycle locking
+- **Runtime drivers:** Docker by default, with a production guard against the local driver; `BOT_RUNTIME_DRIVER=local` is available in development
+- **Deployment tools:** deployment history and rollback metadata
+- **Bot configuration:** startup arguments and encrypted environment variables
+- **File management:** list, read, download, create, upload, rename, and delete bot files
+- **Database:** SQLite persistence with schema initialization and versioned migrations
+- **Support:** support tickets and SMTP/IMAP email integration
+- **Web UI:** static dashboard served from `public/`
+- **Security:** Helmet, API rate limiting, authentication middleware, upload validation, and bot lifecycle locking
 
 ## Tech stack
 
-- JavaScript / Node.js
-- Express
-- SQLite
-- Helmet + Express rate limiting
-- Multer for file uploads
-- dotenv for environment configuration
+- Node.js / CommonJS JavaScript
+- Express 5
+- SQLite via `node:sqlite`
+- Helmet and `express-rate-limit`
+- Multer and `yauzl` for archive and file uploads
+- Nodemailer, IMAPFlow, and Mailparser for email
+- Docker runtime integration
+- HTML, CSS, and vanilla JavaScript for the dashboard
 
 ## Project structure
 
 ```text
 .
 ├── .env.example
-├── .gitignore
-├── database/
-│   ├── check.js
-│   └── db.js
-├── public/
-│   ├── css/
-│   ├── js/
-│   └── index.html
-├── server/
-│   ├── app.js
-│   ├── index.js
-│   ├── controllers/
-│   ├── middleware/
-│   ├── routes/
-│   └── services/
 ├── package.json
 ├── package-lock.json
-└── storage/
+├── database/
+│   ├── check.js       # Database connectivity and migration checks
+│   ├── db.js          # SQLite initialization and migrations
+│   └── schema.sql     # Core schema
+├── public/
+│   ├── index.html     # Single-page dashboard
+│   ├── css/style.css
+│   └── js/app.js
+├── server/
+│   ├── index.js       # Startup, shutdown, and runtime recovery
+│   ├── app.js         # Express middleware and route registration
+│   ├── controllers/   # HTTP request handling
+│   ├── middleware/    # Auth, rate limits, uploads, lifecycle locks
+│   ├── routes/        # Auth, bot, and support routes
+│   ├── runtimes/      # Docker and local process runtimes
+│   └── services/      # Domain and infrastructure services
+└── tests/
+    └── bot-lifecycle-lock.test.js
 ```
 
-## Core features
+## API overview
 
 ### Authentication
-The API includes a user auth flow for:
 
 - `POST /api/auth/register`
 - `POST /api/auth/login`
 - `GET /api/auth/me`
 - `POST /api/auth/logout`
+- `POST /api/auth/change-password`
+- `POST /api/auth/verify-email`
+- `POST /api/auth/resend-verification`
+- `POST /api/auth/forgot-password`
+- `POST /api/auth/reset-password`
 
-### Bot management
-Bot lifecycle operations are exposed through:
+### Bots and deployments
 
 - `POST /api/bots/`
 - `GET /api/bots/`
 - `GET /api/bots/:id`
 - `PATCH /api/bots/:id`
 - `DELETE /api/bots/:id`
-
-### Bot deployment and runtime
-The platform includes process control and deployment features:
-
 - `POST /api/bots/:id/upload`
+- `POST /api/bots/:id/github`
 - `POST /api/bots/:id/start`
 - `POST /api/bots/:id/stop`
 - `POST /api/bots/:id/restart`
+- `POST /api/bots/:id/rollback/:deploymentId`
 - `GET /api/bots/:id/status`
 - `GET /api/bots/:id/resources`
 - `GET /api/bots/:id/deployments`
 - `GET /api/bots/:id/logs`
+- `GET /api/bots/:id/config`
+- `PUT /api/bots/:id/config/startup`
+- `PUT /api/bots/:id/config/environment`
+- `DELETE /api/bots/:id/config/environment/:name`
 
-### Health check
+Bot files can also be listed, read, downloaded, created, uploaded, renamed, and deleted beneath `/api/bots/:id/files*` and `/api/bots/:id/file*`.
 
+### Support
+
+- `POST /api/support/tickets`
+- `GET /api/support/tickets`
+- `GET /api/support/tickets/:id`
+- `POST /api/support/tickets/:id/messages`
 - `GET /api/health`
 
 ## Setup
 
-1. Install dependencies:
+### 1. Install dependencies
 
 ```bash
 npm install
 ```
 
-2. Configure environment variables:
+### 2. Configure the environment
 
 ```bash
 cp .env.example .env
 ```
 
-Example configuration:
+The `.env.example` file includes:
 
 ```env
 PORT=3000
 NODE_ENV=development
+
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USER=your-email@example.com
+SMTP_PASS=your-email-app-password
+SMTP_FROM=NEXHOST <your-email@example.com>
+
+NEXHOST_PUBLIC_URL=https://your-domain.com
 ```
 
-3. Start the server:
+Runtime selection:
+
+```env
+BOT_RUNTIME_DRIVER=docker
+```
+
+Use `BOT_RUNTIME_DRIVER=local` only for development. Local bot runtimes are rejected when `NODE_ENV=production`.
+
+Docker is the default runtime driver. Ensure Docker is installed and accessible before starting bots in Docker mode.
+
+### 3. Start the server
+
+Development with automatic Node process reload:
 
 ```bash
 npm run dev
 ```
 
-or:
+Production-style start:
 
 ```bash
 npm start
 ```
 
-## Runtime notes
+Open `http://127.0.0.1:3000`.
 
-- The application is configured to run on `127.0.0.1` on the selected port.
-- The server initializes session cleanup and stale bot recovery on startup.
-- The app is designed for local development and self-hosted workflow experimentation rather than a hardened multi-tenant cloud deployment.
-- The current test script is still a placeholder and no dedicated automated test suite is configured yet.
+### Database check
 
-## Repository status summary
+```bash
+npm run db:check
+```
 
-This repository is active and operational as a self-hosted Node.js bot hosting prototype. It is suitable for local development, experimentation, and single-instance hosting workflows, but it is not yet a production-grade platform with full scale, resilience, and operational hardening.
+SQLite data is stored under `storage/nexhost.sqlite` and is created automatically with the required schema.
+
+## Tests
+
+```bash
+npm test
+```
+
+The repository currently includes Node.js test coverage for bot lifecycle locking: invalid bot IDs, concurrent lifecycle operations, and lock release on response completion or connection close.
+
+## Runtime behavior
+
+- Express binds to `0.0.0.0` and reports `http://127.0.0.1:<PORT>` in the startup banner.
+- Startup clears expired sessions and recovers stale bot states.
+- Shutdown stops the support email listener, stops managed bots, and closes SQLite.
+- Docker runtimes are isolated in containers; local runtimes execute bot processes directly on the host.
+- Upload and lifecycle endpoints are subject to authentication, rate limits, file validation, and lifecycle locking.
+
+## Development status
+
+NEXHOST is suitable for local development and single-instance self-hosting. It should not yet be treated as a hardened, multi-tenant cloud platform. Review authentication, secrets, runtime isolation, backup strategy, and operational monitoring before exposing it publicly.
 
 ## License
 
-Package metadata declares the project license as `ISC`.
+Package metadata declares `ISC` as the project license.
