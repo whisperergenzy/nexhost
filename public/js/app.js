@@ -1794,6 +1794,9 @@ async function loadDetails() {
                         <div class="console-traffic-empty">Container storage usage is not currently measured by this runtime.</div>
                     </article>
                 </section>
+                <details class="console-terminal-drawer">
+                    <summary>Container terminal <span>Docker runtime only</span></summary>
+                    <section class="console-terminal-card console-command-terminal">
                     <div class="console-terminal-heading">
                         <span><i class="console-terminal-dot"></i> CONTAINER TERMINAL · /APP</span>
                         <button type="button" class="terminal-clear-btn" data-terminal-action="clear">Clear</button>
@@ -1812,14 +1815,13 @@ Each command starts in /app. Use: cd folder && command
                         <button id="bot-terminal-submit" type="submit" disabled>Run</button>
                     </form>
                     <p id="bot-terminal-status-note" class="bot-terminal-note">Checking Docker runtime availability...</p>
-                </section>
+                    </section>
+                </details>
                 <section class="console-history-section">
                     <div class="console-history-header"><div><strong>History</strong><span>Resource samples collected during this console session</span></div><span class="console-history-note">SESSION HISTORY</span></div>
                     <div id="console-history-grid" class="console-history-grid"><div class="console-chart-empty">Collecting resource samples…</div></div>
                 </section>
-                </section>
                 <p id="console-resource-status" class="console-resource-updated">Waiting for resource data…</p>
-                </details>
                 </div>
             `;
 
