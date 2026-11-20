@@ -419,6 +419,19 @@ async function startBotInternal(botId, ownerId) {
 }
 
 async function startBot(botId, ownerId) {
+    const bot = getOwnedBot(botId, ownerId);
+    const existing = await inspectContainer(botId);
+
+    if (existing && existing.State.Running) {
+        throw new Error("Bot is already running.");
+    }
+
+    if (existing) {
+        finalizeContainer(botId, existing);
+    } else {
+        clearMissingDockerContainer(botId, bot);
+    }
+
     resourceQuotaService.reserveBotStart(botId, ownerId);
 
     try {
@@ -460,12 +473,12 @@ async function getBotStatus(botId, ownerId) {
     const container = await inspectContainer(botId);
 
     if (!container) {
-        containers.delete(botId);
+        clearMissingDockerContainer(botId, bot);
 
         return {
             botId,
             name: bot.name,
-            status: bot.status,
+            status: bot.status === "running" ? "crashed" : bot.status,
             pid: null,
             startedAt: null
         };
@@ -514,10 +527,11 @@ async function getBotResourceUsage(botId, ownerId) {
 
     if (!container || !container.State.Running) {
         if (container) finalizeContainer(botId, container);
+        else clearMissingDockerContainer(botId, bot);
 
         const currentStatus = container
             ? (db.prepare("SELECT status FROM bots WHERE id = ?").get(botId)?.status || bot.status)
-            : bot.status;
+            : (bot.status === "running" ? "crashed" : bot.status);
 
         return {
             botId,
