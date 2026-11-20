@@ -1,4 +1,5 @@
 const { spawn } = require("node:child_process");
+const resourceQuotaService = require("../services/resource-quota.service");
 const fs = require("node:fs");
 const path = require("node:path");
 const { db } = require("../../database/db");
@@ -288,6 +289,7 @@ function finalizeContainer(botId, container) {
     if (!container || container.State.Running) return;
 
     containers.delete(botId);
+    resourceQuotaService.releaseBotReservation(botId);
 
     const successful = container.State.ExitCode === 0;
     const status = successful ? "stopped" : "crashed";
@@ -304,7 +306,7 @@ function finalizeContainer(botId, container) {
     });
 }
 
-async function startBot(botId, ownerId) {
+async function startBotInternal(botId, ownerId) {
     validateResourceConfig();
 
     const bot = getOwnedBot(botId, ownerId);
@@ -382,6 +384,7 @@ async function startBot(botId, ownerId) {
         }
 
         containers.set(botId, true);
+        resourceQuotaService.markBotRunning(botId);
 
         updateStatus(botId, "running");
         updateLatestDeployment(botId, "running");
@@ -415,6 +418,17 @@ async function startBot(botId, ownerId) {
     }
 }
 
+async function startBot(botId, ownerId) {
+    resourceQuotaService.reserveBotStart(botId, ownerId);
+
+    try {
+        return await startBotInternal(botId, ownerId);
+    } catch (error) {
+        resourceQuotaService.releaseBotReservation(botId);
+        throw error;
+    }
+}
+
 async function stopBot(botId, ownerId) {
     getOwnedBot(botId, ownerId);
 
@@ -434,6 +448,7 @@ async function stopBot(botId, ownerId) {
 
     await removeDockerNetwork(botId);
     containers.delete(botId);
+    resourceQuotaService.releaseBotReservation(botId);
     updateStatus(botId, "stopped");
     updateLatestDeployment(botId, "stopped", { finished: true });
 
@@ -584,6 +599,9 @@ async function recoverStaleBots() {
             console.error(`[DOCKER RECOVERY] ${bot.id}:`, error.message);
         }
     }
+
+
+    resourceQuotaService.reconcileBotReservations();
 }
 
 async function stopAll() {
