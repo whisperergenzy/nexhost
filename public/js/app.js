@@ -1244,6 +1244,102 @@ async function loadBotLogs() {
     }
 }
 
+
+let terminalCommandRunning = false;
+let terminalCommandHistory = [];
+let terminalHistoryIndex = 0;
+let terminalAbortController = null;
+
+function appendTerminalOutput(value) {
+    const output = $("#bot-terminal-output");
+    if (!output) return;
+    output.textContent += value;
+    output.scrollTop = output.scrollHeight;
+}
+
+async function submitBotTerminalCommand(event) {
+    event.preventDefault();
+
+    const input = $("#bot-terminal-command");
+    const button = $("#bot-terminal-submit");
+    const command = input?.value.trim();
+
+    if (!command || terminalCommandRunning || !activeBotId) return;
+
+    const botId = activeBotId;
+    terminalCommandHistory.push(command);
+    terminalHistoryIndex = terminalCommandHistory.length;
+    appendTerminalOutput("/app $ " + command + "\n");
+    input.value = "";
+    terminalCommandRunning = true;
+    button.disabled = true;
+    input.disabled = true;
+    terminalAbortController = new AbortController();
+
+    try {
+        const response = await fetch(
+            API + "/bots/" + encodeURIComponent(botId) + "/terminal",
+            {
+                method: "POST",
+                headers: {
+                    "Authorization": token ? "Bearer " + token : "",
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ command }),
+                signal: terminalAbortController.signal
+            }
+        );
+
+        if (!response.ok) {
+            let message = "Terminal command failed.";
+            const body = await response.text();
+
+            try {
+                const result = JSON.parse(body);
+                message = result.message || message;
+            } catch {
+                if (body) message = body;
+            }
+
+            throw new Error(message);
+        }
+
+        if (!response.body) {
+            throw new Error("This browser does not support streamed terminal output.");
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (activeBotId !== botId) break;
+            appendTerminalOutput(decoder.decode(value, { stream: true }));
+        }
+
+        const remaining = decoder.decode();
+        if (remaining && activeBotId === botId) appendTerminalOutput(remaining);
+    } catch (error) {
+        if (error.name !== "AbortError" && activeBotId === botId) {
+            appendTerminalOutput("[error] " + error.message + "\n");
+        }
+    } finally {
+        terminalCommandRunning = false;
+        terminalAbortController = null;
+
+        if (activeBotId === botId) {
+            const currentInput = $("#bot-terminal-command");
+            const currentButton = $("#bot-terminal-submit");
+            if (currentInput) {
+                currentInput.disabled = false;
+                currentInput.focus();
+            }
+            if (currentButton) currentButton.disabled = false;
+        }
+    }
+}
+
 let consoleResourceRequestRunning = false;
 const consoleMetricHistory = new Map();
 
@@ -1612,6 +1708,27 @@ async function loadDetails() {
                     </div>
                     <pre class="log-output" aria-live="polite"></pre>
                 </section>
+
+                <section class="console-terminal-card console-command-terminal">
+                    <div class="console-terminal-heading">
+                        <span><i class="console-terminal-dot"></i> CONTAINER TERMINAL · /APP</span>
+                        <button type="button" class="terminal-clear-btn" data-terminal-action="clear">Clear</button>
+                    </div>
+                    <pre id="bot-terminal-output" class="bot-terminal-output" aria-live="polite">NEXHOST isolated container terminal.
+Commands run as the bot's unprivileged container user.
+Each command starts in /app. Use: cd folder && command
+
+</pre>
+                    <form id="bot-terminal-form" class="bot-terminal-form">
+                        <label for="bot-terminal-command">/app $</label>
+                        <input id="bot-terminal-command" type="text"
+                            placeholder="Enter a command..." autocomplete="off"
+                            autocapitalize="off" spellcheck="false" maxlength="1500"
+                            aria-label="Command to run inside this bot container">
+                        <button id="bot-terminal-submit" type="submit">Run</button>
+                    </form>
+                    <p class="bot-terminal-note">Docker container only · 15-second command timeout · 256 KiB output limit</p>
+                </section>
                 <section class="console-resource-section">
                     <div class="console-resource-heading">
                         <div><strong>Resource monitor</strong><span>Live container measurements</span></div>
@@ -1851,6 +1968,12 @@ document.addEventListener("click", event => {
         refreshFileList();
     }
 
+    const terminalAction = event.target.closest("[data-terminal-action]");
+    if (terminalAction?.dataset.terminalAction === "clear") {
+        const terminalOutput = $("#bot-terminal-output");
+        if (terminalOutput) terminalOutput.textContent = "";
+    }
+
     const logAction = event.target.closest("[data-log-action]");
     if (logAction) {
         const action = logAction.dataset.logAction;
@@ -1909,6 +2032,11 @@ document.addEventListener("click", event => {
 
 
 document.addEventListener("submit", async event => {
+    if (event.target.id === "bot-terminal-form") {
+        await submitBotTerminalCommand(event);
+        return;
+    }
+
     if (event.target.id === "startup-config-form") {
         event.preventDefault();
 
@@ -1991,6 +2119,20 @@ document.addEventListener("submit", async event => {
                     button.disabled = false;
             button.textContent = "Import Repository";
         }
+    }
+});
+
+document.addEventListener("keydown", event => {
+    if (event.target.id !== "bot-terminal-command") return;
+
+    if (event.key === "ArrowUp" && terminalCommandHistory.length) {
+        event.preventDefault();
+        terminalHistoryIndex = Math.max(0, terminalHistoryIndex - 1);
+        event.target.value = terminalCommandHistory[terminalHistoryIndex] || "";
+    } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        terminalHistoryIndex = Math.min(terminalCommandHistory.length, terminalHistoryIndex + 1);
+        event.target.value = terminalCommandHistory[terminalHistoryIndex] || "";
     }
 });
 
