@@ -3013,3 +3013,12 @@ html {
         font-size: 9px;
     }
 }
+
+
+/* Standalone Docker terminal workspace */
+.terminal-standalone { margin-top:14px; border:1px solid #38304f; border-radius:13px; overflow:hidden; }
+.terminal-screen .terminal-server-overview { margin-bottom:14px; }
+.terminal-screen .bot-terminal-output { min-height:300px; max-height:55vh; }
+.terminal-screen .bot-terminal-form { display:flex; align-items:center; gap:10px; padding:12px; }
+.terminal-screen .bot-terminal-form input { min-width:0; flex:1; }
+.console-terminal-safety { margin:10px 2px; color:#9993b0; font-size:11px; line-height:1.6; }
