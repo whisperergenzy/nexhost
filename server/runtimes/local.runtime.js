@@ -403,6 +403,7 @@ async function stopBot(botId, ownerId) {
     const record = processes.get(botId);
 
     if (!record) {
+        resourceQuotaService.releaseBotReservation(botId);
         updateStatus(botId, "stopped");
         updateLatestDeployment(botId, "stopped", { finished: true });
         return { botId, status: "stopped" };
