@@ -1442,9 +1442,9 @@ function renderConsoleHistory(botId) {
         consoleHistorySvg(history.memory, "#a78bfa", "MiB") +
         '<div class="console-history-legend"><span><i class="legend-purple"></i> Live samples</span><span>' +
         history.memory.length + ' points</span></div></article>' +
-        '<article class="console-history-card"><div class="console-history-title">Network traffic</div>' +
-        '<div class="console-chart-empty">Network counters are not exposed by this runtime yet.</div>' +
-        '<div class="console-history-legend"><span><i class="legend-muted"></i> No source data</span></div></article>';
+        '<article class="console-history-card"><div class="console-history-title">Network</div>' +
+        '<div class="console-chart-empty">No network samples available</div>' +
+        '<div class="console-history-legend"><span><i class="legend-muted"></i> Waiting for runtime counters</span></div></article>';
 }
 
 async function loadBotConsoleResources() {
@@ -1465,19 +1465,12 @@ async function loadBotConsoleResources() {
         const memoryText = running && memory !== null ? memory.toFixed(2) + " MiB" : "--";
         const cpuWidth = cpu === null ? 0 : Math.min(100, Math.max(0, cpu));
         grid.innerHTML =
-            '<article class="console-metric-card"><span>CPU LOAD</span><strong>' + escapeHTML(cpuText) +
-            '</strong><div class="console-metric-track"><div class="console-metric-fill" style="width:' + cpuWidth +
-            '%"></div></div><small>Current container CPU usage</small></article>' +
-            '<article class="console-metric-card"><span>MEMORY</span><strong>' + escapeHTML(memoryText) +
-            '</strong><small>Resident memory · no runtime limit reported</small></article>' +
-            '<article class="console-metric-card console-metric-wide"><div class="console-metric-heading"><span>NETWORK</span><span class="console-data-status">NOT REPORTED</span></div>' +
-            '<strong class="console-metric-unavailable">Network counters unavailable</strong><small>Per-container traffic is not exposed by this runtime.</small></article>' +
-            '<article class="console-metric-card console-metric-wide"><div class="console-metric-heading"><span>DISK</span><span class="console-data-status">NOT REPORTED</span></div>' +
-            '<strong class="console-metric-unavailable">Disk usage unavailable</strong><small>Per-container storage usage is not currently measured.</small></article>' +
-            '<article class="console-metric-card console-metric-meta"><span>PROCESS ID</span><strong>' +
-            (running && resource.pid != null ? escapeHTML(resource.pid) : "--") + '</strong></article>' +
-            '<article class="console-metric-card console-metric-meta"><span>UPTIME</span><strong>' +
-            (running ? escapeHTML(formatUptime(resource.uptimeSeconds)) : "--") + '</strong></article>';
+            '<article class="console-metric-card cpu"><div class="console-metric-label"><span class="console-metric-symbol">▦</span> CPU LOAD</div><strong>' + escapeHTML(cpuText) +
+            ' <small>/ container limit</small></strong><div class="console-metric-track"><div class="console-metric-fill cpu-fill" style="width:' + cpuWidth +
+            '%"></div></div><div class="console-mini-spark cpu-spark"></div></article>' +
+            '<article class="console-metric-card memory"><div class="console-metric-label"><span class="console-metric-symbol">▣</span> MEMORY (RSS)</div><strong>' + escapeHTML(memoryText) +
+            '</strong><div class="console-metric-track"><div class="console-metric-fill memory-fill" style="width:' + (memory === null ? 0 : Math.min(100, Math.max(0, memory / 256 * 100))) +
+            '%"></div></div><small>Resident memory · limit not reported</small></article>';
         const processStatus = $("#console-process-status");
         if (processStatus) {
             processStatus.textContent = running ? "● RUNNING" : "● " + String(resource.status || "OFFLINE").toUpperCase();
@@ -1745,6 +1738,11 @@ async function loadDetails() {
         if (detailMode === "logs") {
             const botId = escapeHTML(activeBotId);
             target.innerHTML = `
+                <div class="console-screen">
+                <header class="console-workspace-header">
+                    <div class="console-workspace-brand"><strong>NEXHOST</strong><span>Control Panel</span></div>
+                    <div class="console-workspace-actions"><span class="console-header-live"><i></i> LIVE MONITORING</span><button type="button" class="console-screen-close" data-close="details-modal" aria-label="Close console">×</button></div>
+                </header>
                 <section class="console-server-overview">
                     <div class="console-server-identity">
                         <div class="console-server-title-row">
@@ -1764,22 +1762,38 @@ async function loadDetails() {
                         <button type="button" class="console-stop-btn" data-action="stop" data-id="${botId}">■ Stop</button>
                     </div>
                 </section>
-                <section class="console-terminal-card">
+                <div class="console-live-grid">
+                <section class="console-terminal-card console-live-output">
                     <div class="console-terminal-heading">
-                        <span><i class="console-terminal-dot"></i> LIVE CONSOLE OUTPUT</span>
-                        <span id="log-refresh-status">AUTO-REFRESH: ON</span>
-                    </div>
-                    <div class="log-toolbar">
+                        <span><i class="console-terminal-dot"></i> LIVE CONSOLE</span>
+                        <span id="log-refresh-status">● AUTO-REFRESH: ON</span>
                         <div class="log-controls">
-                            <button class="small-btn" data-log-action="pause">Pause</button>
-                            <button class="small-btn" data-log-action="refresh">Refresh</button>
-                            <button class="small-btn" data-log-action="clear">Clear view</button>
+                            <button class="small-btn" data-log-action="pause">Ⅱ Pause</button>
+                            <button class="small-btn" data-log-action="refresh">↻ Refresh</button>
+                            <button class="small-btn" data-log-action="clear">▤ Clear</button>
                         </div>
                     </div>
                     <pre class="log-output" aria-live="polite"></pre>
+                    <div class="console-stream-status"><i></i> Console active · Streaming live logs</div>
                 </section>
-
-                <section class="console-terminal-card console-command-terminal">
+                <aside class="console-resource-rail">
+                    <div id="console-resource-grid" class="console-metric-grid">
+                        <div class="console-resource-empty">Loading resource data…</div>
+                    </div>
+                </aside>
+                </div>
+                <section class="console-traffic-grid">
+                    <article id="console-network-card" class="console-traffic-card">
+                        <div class="console-traffic-heading"><span class="console-traffic-icon network">◎</span><strong>Network</strong><span class="console-data-status">NOT REPORTED</span></div>
+                        <strong class="console-traffic-value">Network counters unavailable</strong>
+                        <div class="console-traffic-empty">Live inbound and outbound traffic will appear when the runtime exposes container network counters.</div>
+                    </article>
+                    <article id="console-disk-card" class="console-traffic-card">
+                        <div class="console-traffic-heading"><span class="console-traffic-icon disk">▤</span><strong>Disk</strong><span class="console-data-status">NOT REPORTED</span></div>
+                        <strong class="console-traffic-value">Disk usage unavailable</strong>
+                        <div class="console-traffic-empty">Container storage usage is not currently measured by this runtime.</div>
+                    </article>
+                </section>
                     <div class="console-terminal-heading">
                         <span><i class="console-terminal-dot"></i> CONTAINER TERMINAL · /APP</span>
                         <button type="button" class="terminal-clear-btn" data-terminal-action="clear">Clear</button>
@@ -1799,19 +1813,14 @@ Each command starts in /app. Use: cd folder && command
                     </form>
                     <p id="bot-terminal-status-note" class="bot-terminal-note">Checking Docker runtime availability...</p>
                 </section>
-                <section class="console-resource-section">
-                    <div class="console-resource-heading">
-                        <div><strong>Resource monitor</strong><span>Live container measurements</span></div>
-                        <span id="console-resource-status">Waiting for data...</span>
-                    </div>
-                    <div id="console-resource-grid" class="console-metric-grid">
-                        <div class="console-resource-empty">Loading live resource information...</div>
-                    </div>
-                </section>
                 <section class="console-history-section">
-                    <div class="console-history-header"><div><strong>History</strong><span>CPU, memory and network samples collected while this console is open</span></div><span class="console-history-note">LIVE SESSION DATA</span></div>
+                    <div class="console-history-header"><div><strong>History</strong><span>Resource samples collected during this console session</span></div><span class="console-history-note">SESSION HISTORY</span></div>
                     <div id="console-history-grid" class="console-history-grid"><div class="console-chart-empty">Collecting resource samples…</div></div>
                 </section>
+                </section>
+                <p id="console-resource-status" class="console-resource-updated">Waiting for resource data…</p>
+                </details>
+                </div>
             `;
 
             await Promise.all([
