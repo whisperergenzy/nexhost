@@ -39,6 +39,7 @@ function fixture(options = {}) {
         db,
         verifyPassword: async (password, hash) =>
             password === "correct-password" && hash === "hash-1",
+        acquireBotLock: () => () => {},
         deleteBot: async (botId, ownerId) => {
             if (options.failBot === botId) throw new Error("stop failed");
             db.prepare("DELETE FROM bots WHERE id = ? AND owner_id = ?").run(botId, ownerId);
@@ -96,7 +97,8 @@ test("protects the last administrator account", async t => {
     const service = createAccountDeletionService({
         db,
         verifyPassword: async () => true,
-        deleteBot: async () => ({ cleanupPending: false })
+        deleteBot: async () => ({ cleanupPending: false }),
+        acquireBotLock: () => () => {}
     });
     t.after(() => db.close());
 
