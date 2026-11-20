@@ -15,6 +15,7 @@ const PID_LIMIT = Number(process.env.DOCKER_BOT_PIDS || 128);
 const OLD_SPACE_MB = Number(process.env.BOT_MAX_OLD_SPACE_MB || 256);
 
 const containers = new Map();
+const terminalCommands = new Set();
 
 fs.mkdirSync(LOGS_DIR, { recursive: true });
 
@@ -534,6 +535,135 @@ async function getBotLogs(botId, ownerId, lines = 50) {
     }
 }
 
+
+async function runBotTerminalCommand(botId, ownerId, command, onStart, onOutput, signal) {
+    getOwnedBot(botId, ownerId);
+
+    if (
+        typeof command !== "string" ||
+        !command.trim() ||
+        command.length > 1500 ||
+        command.includes("\\0")
+    ) {
+        throw new Error("Enter a command of up to 1,500 characters.");
+    }
+
+    const container = await inspectContainer(botId);
+
+    if (!container || !container.State.Running) {
+        const error = new Error("Start this bot before using its terminal.");
+        error.code = "BOT_NOT_RUNNING";
+        throw error;
+    }
+
+    const labels = container.Config?.Labels || {};
+
+    if (
+        labels["com.nexhost.managed"] !== "true" ||
+        labels["com.nexhost.bot-id"] !== botId
+    ) {
+        throw new Error("Terminal access denied: container ownership could not be verified.");
+    }
+
+    if (terminalCommands.has(botId)) {
+        const error = new Error("A terminal command is already running for this bot.");
+        error.code = "BOT_TERMINAL_BUSY";
+        throw error;
+    }
+
+    terminalCommands.add(botId);
+
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        let timedOut = false;
+        let outputLimited = false;
+        let outputBytes = 0;
+        let forceKillTimer = null;
+
+        const maxOutputBytes = 256 * 1024;
+
+        function finish(error, result) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeoutTimer);
+            if (forceKillTimer) clearTimeout(forceKillTimer);
+            if (signal) signal.removeEventListener("abort", abortCommand);
+            terminalCommands.delete(botId);
+
+            if (error) reject(error);
+            else resolve(result);
+        }
+
+        function abortCommand() {
+            child.kill("SIGTERM");
+            forceKillTimer = setTimeout(() => child.kill("SIGKILL"), 500);
+        }
+
+        const child = spawn("docker", [
+            "exec",
+            "--user", "10001:10001",
+            "--workdir", "/app",
+            containerName(botId),
+            "/bin/sh",
+            "-lc",
+            "/bin/busybox timeout 15s /bin/sh -lc \"$1\"",
+            "nexhost-terminal",
+            command
+        ], {
+            windowsHide: true,
+            stdio: ["ignore", "pipe", "pipe"]
+        });
+
+        if (typeof onStart === "function") onStart();
+
+        function forward(stream, chunk) {
+            if (settled) return;
+
+            const remaining = maxOutputBytes - outputBytes;
+            if (remaining <= 0) {
+                outputLimited = true;
+                child.kill("SIGTERM");
+                return;
+            }
+
+            const allowed = chunk.subarray(0, remaining);
+            outputBytes += allowed.length;
+
+            if (allowed.length && typeof onOutput === "function") {
+                onOutput(allowed.toString("utf8"), stream);
+            }
+
+            if (allowed.length < chunk.length) {
+                outputLimited = true;
+                child.kill("SIGTERM");
+            }
+        }
+
+        child.stdout.on("data", chunk => forward("stdout", chunk));
+        child.stderr.on("data", chunk => forward("stderr", chunk));
+        child.on("error", error => finish(error));
+        child.on("close", (code, childSignal) => {
+            finish(null, {
+                exitCode: code,
+                signal: childSignal,
+                timedOut: timedOut || code === 124,
+                outputLimited
+            });
+        });
+
+        const timeoutTimer = setTimeout(() => {
+            timedOut = true;
+            child.kill("SIGTERM");
+            forceKillTimer = setTimeout(() => child.kill("SIGKILL"), 500);
+        }, 18000);
+
+        if (signal) {
+            if (signal.aborted) abortCommand();
+            else signal.addEventListener("abort", abortCommand, { once: true });
+        }
+    });
+}
+
 async function getBotResourceUsage(botId, ownerId) {
     const bot = getOwnedBot(botId, ownerId);
     const container = await inspectContainer(botId);
@@ -661,6 +791,7 @@ module.exports = {
     stopBot,
     getBotStatus,
     getBotLogs,
+    runBotTerminalCommand,
     getBotResourceUsage,
     recoverStaleBots,
     stopAll
