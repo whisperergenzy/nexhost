@@ -19,6 +19,7 @@ router.get("/github/callback", authLimiter, oauthController.githubCallback);
 
 router.post("/register", authLimiter, authController.register);
 router.post("/login", authLimiter, authController.login);
+router.post("/delete-account", authenticate, authLimiter, authController.deleteAccount);
 
 router.post(
     "/verify-email",
