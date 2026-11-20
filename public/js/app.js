@@ -1283,7 +1283,7 @@ async function loadBotTerminalStatus(botId) {
         const result = await api(
             "/bots/" + encodeURIComponent(botId) + "/terminal/status"
         );
-        if (activeBotId !== botId || detailMode !== "logs") return;
+        if (activeBotId !== botId || detailMode !== "terminal") return;
 
         if (!result.terminalAvailable) {
             input.disabled = true;
@@ -1305,7 +1305,7 @@ async function loadBotTerminalStatus(botId) {
             "Commands run as a non-root container user.\n" +
             "Each command starts in /app. Use: cd folder && command\n\n";
     } catch (error) {
-        if (activeBotId !== botId || detailMode !== "logs") return;
+        if (activeBotId !== botId || detailMode !== "terminal") return;
         input.disabled = true;
         button.disabled = true;
         input.placeholder = "Terminal status unavailable";
@@ -2530,6 +2530,7 @@ document.addEventListener("click", event => {
     const button = event.target.closest("[data-open-bot-view]");
     if (!button) return;
 
+    closeMobileNav();
     const selectedBot = bots.find(item => item.id === activeBotId) || bots[0];
     if (!selectedBot) {
         switchView("bots");
