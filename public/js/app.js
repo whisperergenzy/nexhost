@@ -1254,8 +1254,8 @@ function rememberConsoleMetrics(botId, cpu, memory) {
     if (cpu !== null) history.cpu.push({ timestamp, value: cpu });
     if (memory !== null) history.memory.push({ timestamp, value: memory });
     const cutoff = timestamp - 30 * 60 * 1000;
-    history.cpu = history.cpu.filter(point => point.timestamp >= cutoff).slice(-120);
-    history.memory = history.memory.filter(point => point.timestamp >= cutoff).slice(-120);
+    history.cpu = history.cpu.filter(point => point.timestamp >= cutoff).slice(-600);
+    history.memory = history.memory.filter(point => point.timestamp >= cutoff).slice(-600);
 }
 
 function consoleHistorySvg(points, stroke, suffix) {
@@ -1312,14 +1312,12 @@ async function loadBotConsoleResources() {
         const cpuText = running && cpu !== null ? cpu.toFixed(2) + "%" : "--";
         const memoryText = running && memory !== null ? memory.toFixed(2) + " MiB" : "--";
         const cpuWidth = cpu === null ? 0 : Math.min(100, Math.max(0, cpu));
-        const memoryWidth = memory === null ? 0 : Math.min(100, Math.max(2, memory / Math.max(memory, 256) * 100));
         grid.innerHTML =
             '<article class="console-metric-card"><span>CPU LOAD</span><strong>' + escapeHTML(cpuText) +
             '</strong><div class="console-metric-track"><div class="console-metric-fill" style="width:' + cpuWidth +
             '%"></div></div><small>Current container CPU usage</small></article>' +
             '<article class="console-metric-card"><span>MEMORY</span><strong>' + escapeHTML(memoryText) +
-            '</strong><div class="console-metric-track"><div class="console-metric-fill" style="width:' + memoryWidth +
-            '%"></div></div><small>Resident memory · no runtime limit reported</small></article>' +
+            '</strong><small>Resident memory · no runtime limit reported</small></article>' +
             '<article class="console-metric-card console-metric-wide"><div class="console-metric-heading"><span>NETWORK</span><span class="console-data-status">NOT REPORTED</span></div>' +
             '<strong class="console-metric-unavailable">Network counters unavailable</strong><small>Per-container traffic is not exposed by this runtime.</small></article>' +
             '<article class="console-metric-card console-metric-wide"><div class="console-metric-heading"><span>DISK</span><span class="console-data-status">NOT REPORTED</span></div>' +
