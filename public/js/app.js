@@ -1838,7 +1838,9 @@ document.addEventListener("submit", async event => {
             );
 
             notify(
-                `GitHub import successful. Version ${result.deployment.version} deployed.`
+                result.dependencies?.deferred
+                    ? `GitHub source imported as version ${result.deployment.version}. Dependencies are pending until Docker is available.`
+                    : `GitHub import successful. Version ${result.deployment.version} imported.`
             );
             await loadDetails();
         } catch (error) {
