@@ -486,7 +486,10 @@ async function uploadBotFiles(req, res) {
 
         return res.json({
             success: true,
-            message: "Bot source uploaded and snapshot saved.",
+            message: result.dependencies?.deferred
+                ? "Source uploaded and snapshot saved. Dependency installation is pending until this host has Docker."
+                : "Bot source uploaded and snapshot saved.",
+            dependencies: result.dependencies,
             upload: {
                 botId: bot.id,
                 files: result.files,
@@ -597,7 +600,10 @@ async function importGitHubRepository(req, res) {
 
         return res.json({
             success: true,
-            message: "GitHub repository imported and snapshot saved.",
+            message: result.dependencies?.deferred
+                ? "GitHub source imported and snapshot saved. Dependency installation is pending until this host has Docker."
+                : "GitHub repository imported and snapshot saved.",
+            dependencies: result.dependencies,
             deployment: {
                 ...deployment,
                 status: "stopped",
