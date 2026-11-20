@@ -147,37 +147,55 @@ function showAuthPanel(panel) {
 
 function setAuthMode(mode) {
     authMode = mode;
-
+    const registering = mode === "register";
     document.querySelectorAll(".auth-tab").forEach(button => {
-        button.classList.toggle("active", button.dataset.auth === mode);
+        const active = button.dataset.auth === mode;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-selected", String(active));
     });
-
-    $("#auth-submit").textContent = mode === "login" ? "Login" : "Create Account";
-    $("#auth-password").autocomplete = mode === "login"
-        ? "current-password"
-        : "new-password";
+    $("#auth-title").textContent = registering ? "Create your account" : "Welcome back";
+    $("#auth-subtitle").textContent = registering ? "Set up your NEXHOST workspace in a few steps." : "Sign in to continue to your workspace.";
+    $("#auth-username-field").classList.toggle("hidden", !registering);
+    $("#auth-password-confirm-field").classList.toggle("hidden", !registering);
+    $("#auth-email-label").textContent = registering ? "Email address" : "Email or username";
+    $("#auth-email").placeholder = registering ? "you@example.com" : "you@example.com or username";
+    $("#auth-email").type = registering ? "email" : "text";
+    $("#auth-email").autocomplete = registering ? "email" : "username";
+    $("#auth-username").required = registering;
+    $("#auth-password-confirm").required = registering;
+    $("#auth-password").autocomplete = registering ? "new-password" : "current-password";
+    $("#forgot-password-link").classList.toggle("hidden", registering);
+    $("#auth-submit").innerHTML = registering ? 'Create account <span>→</span>' : 'Sign in <span>→</span>';
     $("#auth-error").textContent = "";
-
     showAuthPanel("login");
 }
 
 async function submitAuth(event) {
     event.preventDefault();
 
-    const email = $("#auth-email").value.trim();
+    const identifier = $("#auth-email").value.trim();
+    const username = $("#auth-username").value.trim();
     const password = $("#auth-password").value;
+    const confirmation = $("#auth-password-confirm").value;
+    if (authMode === "register" && password !== confirmation) {
+        $("#auth-error").textContent = "The passwords do not match.";
+        return;
+    }
 
     $("#auth-submit").disabled = true;
     $("#auth-error").textContent = "";
 
     try {
+        const payload = authMode === "register"
+            ? { username, email: identifier, password }
+            : { identifier, password };
         const result = await api(`/auth/${authMode}`, {
             method: "POST",
-            body: JSON.stringify({ email, password })
+            body: JSON.stringify(payload)
         });
 
         if (authMode === "register") {
-            pendingVerificationEmail = result.email || email;
+            pendingVerificationEmail = result.email || identifier;
 
             $("#verify-email-description").textContent =
                 "A confirmation code has been sent to " +
@@ -204,10 +222,10 @@ async function submitAuth(event) {
         $("#auth-error").textContent = error.message;
 
         if (error.message.includes("verify your email address")) {
-            pendingVerificationEmail = email;
+            pendingVerificationEmail = identifier;
 
             $("#verify-email-description").textContent =
-                "Verify " + email + " using the confirmation code sent to your email. You can request another code below.";
+                "Verify " + identifier + " using the confirmation code sent to your email. You can request another code below.";
 
             $("#verification-code").value = "";
             $("#verify-email-error").textContent = "";
@@ -1581,6 +1599,16 @@ function toggleMobileNav() {
 }
 
 document.addEventListener("click", event => {
+    const toggle = event.target.closest("[data-toggle-password]");
+    if (toggle) {
+        const field = document.getElementById(toggle.dataset.togglePassword);
+        if (field) {
+            const visible = field.type === "password";
+            field.type = visible ? "text" : "password";
+            toggle.setAttribute("aria-label", visible ? "Hide password" : "Show password");
+            toggle.setAttribute("aria-pressed", String(visible));
+        }
+    }
     const authTab = event.target.closest("[data-auth]");
     if (authTab) setAuthMode(authTab.dataset.auth);
 
