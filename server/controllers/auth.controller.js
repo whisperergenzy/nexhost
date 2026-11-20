@@ -195,6 +195,7 @@ async function login(req, res) {
             return res.status(403).json({
                 success: false,
                 requiresVerification: true,
+                email: user.email,
                 message: "Please verify your email address before logging in."
             });
         }
