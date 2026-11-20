@@ -55,7 +55,9 @@ async function api(path, options = {}) {
             logout(false);
         }
 
-        throw new Error(data.message || `Request failed (${response.status})`);
+        const error = new Error(data.message || `Request failed (${response.status})`);
+        error.data = data;
+        throw error;
     }
 
     return data;
@@ -223,10 +225,10 @@ async function submitAuth(event) {
         $("#auth-error").textContent = error.message;
 
         if (error.message.includes("verify your email address")) {
-            pendingVerificationEmail = identifier;
+            pendingVerificationEmail = error.data?.email || identifier;
 
             $("#verify-email-description").textContent =
-                "Verify " + identifier + " using the confirmation code sent to your email. You can request another code below.";
+                "Verify " + pendingVerificationEmail + " using the confirmation code sent to your email. You can request another code below.";
 
             $("#verification-code").value = "";
             $("#verify-email-error").textContent = "";
