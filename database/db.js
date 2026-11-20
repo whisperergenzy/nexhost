@@ -317,6 +317,41 @@ if (!supportEmailMigration) {
     }
 }
 
+// BOT_RUNTIME_QUOTAS_MIGRATION
+const botRuntimeQuotaMigration = db.prepare(
+    "SELECT version FROM schema_migrations WHERE version = 10"
+).get();
+
+if (!botRuntimeQuotaMigration) {
+    db.exec("BEGIN IMMEDIATE");
+
+    try {
+        db.exec(`
+            CREATE TABLE IF NOT EXISTS bot_runtime_reservations (
+                bot_id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL,
+                state TEXT NOT NULL CHECK(state IN ('starting', 'running')),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(bot_id) REFERENCES bots(id) ON DELETE CASCADE,
+                FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_bot_runtime_reservations_owner
+            ON bot_runtime_reservations(owner_id);
+        `);
+
+        db.prepare(
+            "INSERT OR IGNORE INTO schema_migrations(version) VALUES (10)"
+        ).run();
+
+        db.exec("COMMIT");
+        console.log("[DATABASE] Migration 10 applied: runtime quotas.");
+    } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+    }
+}
+
 console.log("[DATABASE] SQLite initialized successfully.");
 
 function closeDatabase() {
