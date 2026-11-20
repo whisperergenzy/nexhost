@@ -1480,10 +1480,19 @@ async function loadBotConsoleResources() {
             (running ? escapeHTML(formatUptime(resource.uptimeSeconds)) : "--") + '</strong></article>';
         const processStatus = $("#console-process-status");
         if (processStatus) {
-            processStatus.textContent = running ? "● ONLINE" : "● " + String(resource.status || "OFFLINE").toUpperCase();
+            processStatus.textContent = running ? "● RUNNING" : "● " + String(resource.status || "OFFLINE").toUpperCase();
             processStatus.classList.toggle("online", running);
             processStatus.classList.toggle("offline", !running);
         }
+        const serverName = $("#console-server-name");
+        const serverEntry = $("#console-server-entry");
+        const serverPid = $("#console-server-pid");
+        const serverUptime = $("#console-server-uptime");
+        const selectedBot = bots.find(item => item.id === botId);
+        if (serverName) serverName.textContent = selectedBot?.name || resource.name || "Bot server";
+        if (serverEntry) serverEntry.textContent = selectedBot?.entry_file || "--";
+        if (serverPid) serverPid.textContent = running && resource.pid != null ? String(resource.pid) : "--";
+        if (serverUptime) serverUptime.textContent = running ? formatUptime(resource.uptimeSeconds) : "--";
         const updated = $("#console-resource-status");
         if (updated) updated.textContent = "Updated " + new Date().toLocaleTimeString();
         renderConsoleHistory(botId);
@@ -1736,18 +1745,23 @@ async function loadDetails() {
         if (detailMode === "logs") {
             const botId = escapeHTML(activeBotId);
             target.innerHTML = `
-                <section class="console-process-panel">
-                    <div class="console-process-heading">
-                        <div>
-                            <strong>Server Console</strong>
-                            <span>Manage this bot process</span>
+                <section class="console-server-overview">
+                    <div class="console-server-identity">
+                        <div class="console-server-title-row">
+                            <h2 id="console-server-name">Loading server...</h2>
+                            <span id="console-process-status" class="console-live-state">CHECKING</span>
                         </div>
-                        <span id="console-process-status" class="console-live-state">Checking status...</span>
+                        <div class="console-server-meta">
+                            <span>NODE.JS SERVER</span>
+                            <span>Entry: <strong id="console-server-entry">--</strong></span>
+                            <span>PID: <strong id="console-server-pid">--</strong></span>
+                            <span>Uptime: <strong id="console-server-uptime">--</strong></span>
+                        </div>
                     </div>
                     <div class="console-process-controls">
-                        <button type="button" class="console-start-btn" data-action="start" data-id="${botId}">▶ START</button>
-                        <button type="button" class="console-restart-btn" data-action="restart" data-id="${botId}">↻ RESTART</button>
-                        <button type="button" class="console-stop-btn" data-action="stop" data-id="${botId}">■ STOP</button>
+                        <button type="button" class="console-start-btn" data-action="start" data-id="${botId}">▶ Start</button>
+                        <button type="button" class="console-restart-btn" data-action="restart" data-id="${botId}">↻ Restart</button>
+                        <button type="button" class="console-stop-btn" data-action="stop" data-id="${botId}">■ Stop</button>
                     </div>
                 </section>
                 <section class="console-terminal-card">
@@ -1795,7 +1809,7 @@ Each command starts in /app. Use: cd folder && command
                     </div>
                 </section>
                 <section class="console-history-section">
-                    <div class="console-history-header"><div><strong>History</strong><span>Recent samples from this open console session</span></div><span class="console-history-note">SESSION HISTORY · LAST 30 MINUTES</span></div>
+                    <div class="console-history-header"><div><strong>History</strong><span>CPU, memory and network samples collected while this console is open</span></div><span class="console-history-note">LIVE SESSION DATA</span></div>
                     <div id="console-history-grid" class="console-history-grid"><div class="console-chart-empty">Collecting resource samples…</div></div>
                 </section>
             `;
