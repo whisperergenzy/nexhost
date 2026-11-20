@@ -664,6 +664,50 @@ async function runBotTerminalCommand(botId, ownerId, command, onStart, onOutput,
     });
 }
 
+
+const storageUsageCache = new Map();
+async function measureBotStorage(botId) {
+    const cached = storageUsageCache.get(botId);
+    if (cached && Date.now() - cached.checkedAt < 30000) return cached.bytes;
+
+    const root = path.resolve(BOTS_DIR, botId);
+    if (!root.startsWith(BOTS_DIR + path.sep)) return null;
+
+    let totalBytes = 0;
+    let visited = 0;
+    const pending = [root];
+
+    while (pending.length && visited < 20000) {
+        const directory = pending.pop();
+        let entries;
+        try {
+            entries = await fs.promises.readdir(directory, { withFileTypes: true });
+        } catch (error) {
+            if (error.code === "ENOENT") continue;
+            throw error;
+        }
+
+        for (const entry of entries) {
+            visited++;
+            if (visited > 20000) break;
+            const fullPath = path.join(directory, entry.name);
+            if (entry.isDirectory()) {
+                pending.push(fullPath);
+            } else if (entry.isFile()) {
+                try {
+                    totalBytes += (await fs.promises.stat(fullPath)).size;
+                } catch (error) {
+                    if (error.code !== "ENOENT") throw error;
+                }
+            }
+        }
+    }
+
+    if (visited >= 20000) return null;
+    storageUsageCache.set(botId, { bytes: totalBytes, checkedAt: Date.now() });
+    return totalBytes;
+}
+
 async function getBotResourceUsage(botId, ownerId) {
     const bot = getOwnedBot(botId, ownerId);
     const container = await inspectContainer(botId);
@@ -683,6 +727,9 @@ async function getBotResourceUsage(botId, ownerId) {
             pid: null,
             cpuPercent: null,
             memoryMB: null,
+            networkRxBytes: null,
+            networkTxBytes: null,
+            diskBytes: await measureBotStorage(botId),
             uptimeSeconds: null
         };
     }
@@ -691,11 +738,19 @@ async function getBotResourceUsage(botId, ownerId) {
         "stats",
         "--no-stream",
         "--format",
-        "{{.CPUPerc}}|{{.MemUsage}}",
+        "{{.CPUPerc}}|{{.MemUsage}}|{{.NetIO}}",
         containerName(botId)
     ], { timeout: 15000 });
 
-    const [cpuText, memoryText] = output.split("|");
+    const [cpuText, memoryText, networkText] = output.split("|");
+    const networkValues = networkText && [...networkText.matchAll(/([\\d.]+)\\s*(B|kB|MB|GB|TB|KiB|MiB|GiB|TiB)/gi)];
+    const networkMultipliers = {
+        B: 1, kB: 1000, MB: 1000 ** 2, GB: 1000 ** 3, TB: 1000 ** 4,
+        KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3, TiB: 1024 ** 4
+    };
+    const networkBytes = networkValues && networkValues.length >= 2
+        ? networkValues.slice(0, 2).map(match => Number(match[1]) * networkMultipliers[match[2]])
+        : [null, null];
 
     const cpuPercent = Number.parseFloat(cpuText);
     const memoryMatch = memoryText && memoryText.match(/^([\d.]+)\s*(B|KiB|MiB|GiB)/i);
@@ -724,6 +779,9 @@ async function getBotResourceUsage(botId, ownerId) {
         pid: container.State.Pid,
         cpuPercent: Number.isFinite(cpuPercent) ? cpuPercent : null,
         memoryMB: memoryMB === null ? null : Number(memoryMB.toFixed(2)),
+        networkRxBytes: Number.isFinite(networkBytes[0]) ? networkBytes[0] : null,
+        networkTxBytes: Number.isFinite(networkBytes[1]) ? networkBytes[1] : null,
+        diskBytes: await measureBotStorage(botId),
         uptimeSeconds
     };
 }
