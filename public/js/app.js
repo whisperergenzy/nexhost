@@ -1466,11 +1466,10 @@ async function loadBotConsoleResources() {
         const cpuWidth = cpu === null ? 0 : Math.min(100, Math.max(0, cpu));
         grid.innerHTML =
             '<article class="console-metric-card cpu"><div class="console-metric-label"><span class="console-metric-symbol">▦</span> CPU LOAD</div><strong>' + escapeHTML(cpuText) +
-            ' <small>/ container limit</small></strong><div class="console-metric-track"><div class="console-metric-fill cpu-fill" style="width:' + cpuWidth +
+            '</strong><div class="console-metric-track"><div class="console-metric-fill cpu-fill" style="width:' + cpuWidth +
             '%"></div></div><div class="console-mini-spark cpu-spark"></div></article>' +
             '<article class="console-metric-card memory"><div class="console-metric-label"><span class="console-metric-symbol">▣</span> MEMORY (RSS)</div><strong>' + escapeHTML(memoryText) +
-            '</strong><div class="console-metric-track"><div class="console-metric-fill memory-fill" style="width:' + (memory === null ? 0 : Math.min(100, Math.max(0, memory / 256 * 100))) +
-            '%"></div></div><small>Resident memory · limit not reported</small></article>';
+            '</strong><small>Resident memory · container limit not reported</small></article>';
         const processStatus = $("#console-process-status");
         if (processStatus) {
             processStatus.textContent = running ? "● RUNNING" : "● " + String(resource.status || "OFFLINE").toUpperCase();
@@ -2507,3 +2506,22 @@ document.addEventListener("click", event => {
         if (window.innerWidth > 800) closeMobileNav();
     });
 })();
+
+
+/* Console and file navigation shortcuts */
+document.addEventListener("click", event => {
+    const button = event.target.closest("[data-open-bot-view]");
+    if (!button) return;
+
+    const selectedBot = bots.find(item => item.id === activeBotId) || bots[0];
+    if (!selectedBot) {
+        switchView("bots");
+        notify("Create a bot before opening its console or files.");
+        return;
+    }
+
+    document.querySelectorAll(".nav-item").forEach(item => {
+        item.classList.toggle("active", item === button);
+    });
+    openDetails(selectedBot.id, button.dataset.openBotView);
+});
