@@ -2489,3 +2489,46 @@ html {
         font-size: 16px;
     }
 }
+
+
+/* Server-monitor inspired console dashboard */
+.console-process-panel{background:#191b22;border-color:#262934;border-radius:9px}
+.console-terminal-card,.console-resource-section,.console-history-section{background:#191b22;border:1px solid #262934;border-radius:9px}
+.console-terminal-card{overflow:hidden;margin-bottom:14px}
+.console-terminal-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 14px;color:#a1a1aa;background:#16181f;border-bottom:1px solid #262934;font-size:10px;font-weight:800;letter-spacing:.7px}
+.console-terminal-heading>span:first-child{display:flex;align-items:center;gap:8px}
+.console-terminal-dot{width:7px;height:7px;border-radius:50%;background:#8b5cf6;box-shadow:0 0 9px rgba(139,92,246,.65)}
+.console-terminal-card .log-toolbar{padding:8px 12px;margin:0;border-top:1px solid #262934;background:#16181f}
+.console-terminal-card .log-output{height:245px;min-height:190px;margin:0;padding:13px;border:0;border-radius:0;background:#13141a;color:#d1d5db;font-size:11px;line-height:1.65}
+.console-resource-section{padding:16px;margin-top:14px}
+.console-resource-heading{margin-bottom:13px}
+.console-resource-heading strong,.console-history-header strong{color:#e5e7eb;font-size:14px}
+.console-metric-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.console-metric-card{min-width:0;padding:15px;border:1px solid #262934;border-radius:8px;background:#13151c}
+.console-metric-card>span,.console-metric-heading>span:first-child{display:block;color:#9ca3af;font-size:10px;font-weight:750;letter-spacing:.65px}
+.console-metric-card>strong{display:block;margin-top:7px;color:#f9fafb;font-size:20px;font-weight:750;overflow-wrap:anywhere}
+.console-metric-card>small{display:block;margin-top:8px;color:#858b98;font-size:10px;line-height:1.5}
+.console-metric-track{height:5px;margin-top:13px;overflow:hidden;border-radius:99px;background:#292d38}
+.console-metric-fill{height:100%;min-width:0;border-radius:inherit;background:#8b5cf6;transition:width .35s ease}
+.console-metric-wide{grid-column:1/-1}
+.console-metric-heading{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.console-data-status{color:#a1a1aa;font-size:9px;font-weight:800;letter-spacing:.5px}
+.console-metric-card>strong.console-metric-unavailable{color:#a1a1aa;font-size:14px;font-weight:600}
+.console-metric-meta>strong{font-size:15px}
+.console-history-section{padding:16px;margin-top:14px}
+.console-history-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.console-history-header>div{display:grid;gap:5px}
+.console-history-header>div>span{color:#858b98;font-size:10px}
+.console-history-note{color:#8b5cf6;font-size:9px;font-weight:800;letter-spacing:.55px}
+.console-history-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.console-history-card{min-width:0;padding:12px;border:1px solid #262934;border-radius:8px;background:#13151c}
+.console-history-title{margin-bottom:10px;color:#a1a1aa;font-size:11px;font-weight:700}
+.console-history-svg{display:block;width:100%;height:105px;overflow:visible}
+.console-chart-gridline{fill:none;stroke:#292d38;stroke-width:.7;stroke-dasharray:2 2}
+.console-chart-empty{display:grid;place-items:center;min-height:105px;color:#858b98;font-size:10px;line-height:1.5;text-align:center}
+.console-history-legend{display:flex;justify-content:space-between;gap:6px;margin-top:9px;padding-top:9px;border-top:1px solid #262934;color:#858b98;font-size:9px}
+.console-history-legend span{display:inline-flex;align-items:center;gap:5px}
+.console-history-legend i{width:7px;height:7px;border-radius:50%}
+.legend-purple{background:#8b5cf6}.legend-muted{background:#6b7280}
+@media(max-width:700px){.console-history-grid{grid-template-columns:1fr}}
+@media(max-width:420px){.console-metric-grid{gap:7px}.console-metric-card{padding:11px}.console-metric-card>strong{font-size:17px}.console-history-header{align-items:flex-start;flex-direction:column}.console-terminal-card .log-output{height:220px}}
