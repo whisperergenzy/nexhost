@@ -1261,10 +1261,10 @@ async function loadBotConsoleResources() {
 
         const resource = result.resources || {};
         const running = resource.running === true;
-        const cpu = Number.isFinite(Number(resource.cpuPercent))
+        const cpu = resource.cpuPercent != null && Number.isFinite(Number(resource.cpuPercent))
             ? Number(resource.cpuPercent)
             : null;
-        const memory = Number.isFinite(Number(resource.memoryMB))
+        const memory = resource.memoryMB != null && Number.isFinite(Number(resource.memoryMB))
             ? Number(resource.memoryMB)
             : null;
         const cpuText = running && cpu !== null ? `${cpu.toFixed(2)}%` : "--";
