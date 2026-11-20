@@ -433,6 +433,51 @@ async function submitChangePassword(event) {
     }
 }
 
+async function submitDeleteAccount(event) {
+    event.preventDefault();
+
+    const currentPassword = $("#delete-account-password").value;
+    const confirmation = $("#delete-account-confirmation").value;
+    const button = $("#delete-account-submit");
+    const message = $("#delete-account-message");
+
+    if (confirmation !== "DELETE") {
+        message.textContent = "Type DELETE exactly to confirm.";
+        return;
+    }
+
+    if (!confirm("Permanently delete your NEXHOST account and all hosted resources? This cannot be undone.")) {
+        return;
+    }
+
+    button.disabled = true;
+    message.textContent = "Stopping hosted bots and deleting account data...";
+
+    try {
+        const result = await api("/auth/delete-account", {
+            method: "POST",
+            body: JSON.stringify({ currentPassword, confirmation })
+        });
+
+        token = null;
+        currentUser = null;
+        bots = [];
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem("nexhost_current_view");
+        localStorage.removeItem("nexhost_dashboard_settings");
+        $("#delete-account-form").reset();
+        showAuth();
+        showAuthPanel("login");
+        notify(result.cleanupPending
+            ? "Account deleted. Some temporary cleanup remains pending."
+            : "Your account and hosted resources were permanently deleted.");
+    } catch (error) {
+        message.textContent = error.message;
+    } finally {
+        button.disabled = false;
+    }
+}
+
 async function logout(sendRequest = true) {
     if (sendRequest && token) {
         try {
@@ -1818,6 +1863,7 @@ $("#resend-verification-code").addEventListener("click", resendVerificationCode)
 $("#forgot-password-form").addEventListener("submit", submitForgotPassword);
 $("#reset-password-form").addEventListener("submit", submitResetPassword);
 $("#change-password-form").addEventListener("submit", submitChangePassword);
+$("#delete-account-form").addEventListener("submit", submitDeleteAccount);
 
 $("#forgot-password-link").addEventListener("click", () => {
     $("#forgot-email").value = $("#auth-email").value.trim();
