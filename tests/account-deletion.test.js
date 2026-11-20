@@ -39,7 +39,7 @@ function fixture(options = {}) {
         db,
         verifyPassword: async (password, hash) =>
             password === "correct-password" && hash === "hash-1",
-        acquireBotLock: () => () => {},
+        acquireBotLock: botId => options.busyBot === botId ? null : () => {},
         deleteBot: async (botId, ownerId) => {
             if (options.failBot === botId) throw new Error("stop failed");
             db.prepare("DELETE FROM bots WHERE id = ? AND owner_id = ?").run(botId, ownerId);
@@ -148,4 +148,22 @@ test("keeps the account if a bot cannot be safely removed", async t => {
     assert.equal(db.prepare("SELECT id FROM users WHERE id = 'customer-1'").get().id, "customer-1");
     assert.equal(db.prepare("SELECT deletion_pending FROM users WHERE id = 'customer-1'").get().deletion_pending, 0);
     assert.equal(db.prepare("SELECT id FROM bots WHERE id = 'bot-2'").get().id, "bot-2");
+});
+
+test("does not delete an account while one of its bots is being changed", async t => {
+    const { db, service, removed } = fixture({ busyBot: "bot-2" });
+    t.after(() => db.close());
+
+    await assert.rejects(
+        service.deleteAccount({
+            userId: "customer-1",
+            currentPassword: "correct-password",
+            confirmation: "DELETE"
+        }),
+        error => error.code === "ACCOUNT_DELETE_BOT_BUSY"
+    );
+
+    assert.deepEqual(removed, []);
+    assert.equal(db.prepare("SELECT id FROM users WHERE id = 'customer-1'").get().id, "customer-1");
+    assert.equal(db.prepare("SELECT deletion_pending FROM users WHERE id = 'customer-1'").get().deletion_pending, 0);
 });
