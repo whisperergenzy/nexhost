@@ -146,6 +146,7 @@ function showAuthPanel(panel) {
     $("#forgot-password-form").classList.toggle("hidden", !forgot);
     $("#reset-password-form").classList.toggle("hidden", !reset);
     $("#verify-email-form").classList.toggle("hidden", !verify);
+    $("#oauth-options").classList.toggle("hidden", !login || authMode !== "login");
 }
 
 function setAuthMode(mode) {
@@ -1865,9 +1866,33 @@ $("#save-settings").addEventListener("click", saveSettings);
 $("#reset-settings").addEventListener("click", resetSettings);
 
 
+const oauthParams = new URLSearchParams(window.location.hash.slice(1));
+const oauthToken = oauthParams.get("oauth_token");
+const oauthError = oauthParams.get("oauth_error");
+
+if (oauthToken || oauthError) {
+    window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + window.location.search
+    );
+}
+
+if (oauthToken) {
+    token = oauthToken;
+    localStorage.setItem(TOKEN_KEY, token);
+}
+
 loadSavedSettings();
 
-if (new URLSearchParams(window.location.search).has("token")) {
+if (oauthToken) {
+    checkSession();
+    notify("Signed in successfully.");
+} else if (oauthError) {
+    showAuth();
+    showAuthPanel("login");
+    notify(oauthError);
+} else if (new URLSearchParams(window.location.search).has("token")) {
     showAuth();
     showAuthPanel("reset");
 } else {
