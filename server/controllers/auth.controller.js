@@ -13,6 +13,7 @@ const DUMMY_PASSWORD_HASH =
     "00000000000000000000000000000000:f5281f75d853f2f48e5a2f933b5791f8b7f8145ac4d3cb992bef2770bd42c1aaf46cffc1a1d7567a7ddd293f1f5e8a1028928b2d882a7871bbc9a154cc597d2f";
 const { db } = require("../../database/db");
 const { sendPasswordResetEmail, sendVerificationEmail } = require("../services/email.service");
+const accountDeletionService = require("../services/account-deletion.service");
 
 const {
     hashPassword,
@@ -577,6 +578,39 @@ async function changePassword(req, res) {
     }
 }
 
+async function deleteAccount(req, res) {
+    try {
+        const result = await accountDeletionService.deleteAccount({
+            userId: req.user.id,
+            currentPassword: req.body?.currentPassword,
+            confirmation: req.body?.confirmation
+        });
+
+        return res.json({
+            success: true,
+            message: "Your NEXHOST account and hosted resources have been permanently deleted.",
+            cleanupPending: result.cleanupPending
+        });
+    } catch (error) {
+        const status = error.code === "ACCOUNT_DELETE_CONFIRMATION" ? 400
+            : error.code === "ACCOUNT_DELETE_PASSWORD" ? 401
+            : error.code === "ACCOUNT_DELETE_NOT_FOUND" ? 404
+            : error.code === "ACCOUNT_DELETE_LAST_ADMIN" ||
+              error.code === "ACCOUNT_DELETE_PENDING" ||
+              error.code === "ACCOUNT_DELETE_CLEANUP_FAILED" ? 409
+            : 500;
+
+        if (status === 500) {
+            console.error("[AUTH DELETE ACCOUNT]", error.message);
+        }
+
+        return res.status(status).json({
+            success: false,
+            message: error.message || "Unable to delete account."
+        });
+    }
+}
+
 async function forgotPassword(req, res) {
     const genericMessage =
         "If an account exists with that email, password reset instructions will be sent.";
@@ -695,6 +729,7 @@ module.exports = {
     me,
     logout,
     changePassword,
+    deleteAccount,
     forgotPassword,
     resetPassword
 };
