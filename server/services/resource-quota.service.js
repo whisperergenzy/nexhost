@@ -170,8 +170,23 @@ function createResourceQuotaService(db) {
     };
 }
 
-const { db } = require("../../database/db");
+let defaultService;
+
+function getDefaultService() {
+    if (!defaultService) {
+        const { db } = require("../../database/db");
+        defaultService = createResourceQuotaService(db);
+    }
+
+    return defaultService;
+}
+
 module.exports = {
-    ...createResourceQuotaService(db),
-    createResourceQuotaService
+    createResourceQuotaService,
+    getLimits: (...args) => getDefaultService().getLimits(...args),
+    createBotRecord: (...args) => getDefaultService().createBotRecord(...args),
+    reserveBotStart: (...args) => getDefaultService().reserveBotStart(...args),
+    markBotRunning: (...args) => getDefaultService().markBotRunning(...args),
+    releaseBotReservation: (...args) => getDefaultService().releaseBotReservation(...args),
+    reconcileBotReservations: (...args) => getDefaultService().reconcileBotReservations(...args)
 };
