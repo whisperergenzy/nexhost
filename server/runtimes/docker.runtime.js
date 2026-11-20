@@ -229,6 +229,30 @@ async function inspectContainer(botId) {
     }
 }
 
+async function removeFailedStartContainer(botId) {
+    const container = await inspectContainer(botId);
+
+    if (!container) return false;
+
+    const labels = container.Config?.Labels || {};
+
+    if (
+        labels["com.nexhost.managed"] !== "true" ||
+        labels["com.nexhost.bot-id"] !== botId
+    ) {
+        throw new Error(
+            "Refusing to remove a container without matching NEXHOST ownership labels."
+        );
+    }
+
+    await docker(["rm", "-f", containerName(botId)], {
+        timeout: 30000
+    });
+
+    containers.delete(botId);
+    return true;
+}
+
 function resolveBotEntry(bot) {
     const botDir = path.resolve(BOTS_DIR, bot.id);
     const entryFile = path.resolve(botDir, bot.entry_file);
@@ -369,9 +393,18 @@ async function startBot(botId, ownerId) {
         };
 
     } catch (error) {
-        try { await removeDockerNetwork(botId); } catch (cleanupError) {
+        try {
+            await removeFailedStartContainer(botId);
+        } catch (cleanupError) {
+            console.error("[DOCKER CONTAINER CLEANUP]", cleanupError.message);
+        }
+
+        try {
+            await removeDockerNetwork(botId);
+        } catch (cleanupError) {
             console.error("[DOCKER NETWORK CLEANUP]", cleanupError.message);
         }
+
         updateStatus(botId, "crashed");
         updateLatestDeployment(botId, "failed", {
             finished: true,
