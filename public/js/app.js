@@ -1793,29 +1793,7 @@ async function loadDetails() {
                         <div class="console-traffic-empty">Container storage usage is not currently measured by this runtime.</div>
                     </article>
                 </section>
-                <details class="console-terminal-drawer">
-                    <summary>Container terminal <span>Docker runtime only</span></summary>
-                    <section class="console-terminal-card console-command-terminal">
-                    <div class="console-terminal-heading">
-                        <span><i class="console-terminal-dot"></i> CONTAINER TERMINAL · /APP</span>
-                        <button type="button" class="terminal-clear-btn" data-terminal-action="clear">Clear</button>
-                    </div>
-                    <pre id="bot-terminal-output" class="bot-terminal-output" aria-live="polite">NEXHOST isolated container terminal.
-Commands run as the bot's unprivileged container user.
-Each command starts in /app. Use: cd folder && command
 
-</pre>
-                    <form id="bot-terminal-form" class="bot-terminal-form">
-                        <label for="bot-terminal-command">/app $</label>
-                        <input id="bot-terminal-command" type="text"
-                            placeholder="Checking runtime..." autocomplete="off"
-                            autocapitalize="off" spellcheck="false" maxlength="1500"
-                            aria-label="Command to run inside this bot container" disabled>
-                        <button id="bot-terminal-submit" type="submit" disabled>Run</button>
-                    </form>
-                    <p id="bot-terminal-status-note" class="bot-terminal-note">Checking Docker runtime availability...</p>
-                    </section>
-                </details>
                 <section class="console-history-section">
                     <div class="console-history-header"><div><strong>History</strong><span>Resource samples collected during this console session</span></div><span class="console-history-note">SESSION HISTORY</span></div>
                     <div id="console-history-grid" class="console-history-grid"><div class="console-chart-empty">Collecting resource samples…</div></div>
@@ -1826,9 +1804,30 @@ Each command starts in /app. Use: cd folder && command
 
             await Promise.all([
                 loadBotLogs(),
-                loadBotConsoleResources(),
-                loadBotTerminalStatus(activeBotId)
+                loadBotConsoleResources()
             ]);
+        } else if (detailMode === "terminal") {
+            const bot = bots.find(item => item.id === activeBotId);
+            target.innerHTML = `
+                <div class="console-screen terminal-screen">
+                    <header class="console-workspace-header">
+                        <div class="console-workspace-brand"><strong>NEXHOST</strong><span>Container Terminal</span></div>
+                        <div class="console-workspace-actions">
+                            <span class="console-header-live"><i></i> DOCKER ISOLATED</span>
+                            <button type="button" class="console-screen-close" data-close="details-modal" aria-label="Close terminal">×</button>
+                        </div>
+                    </header>
+                    <section class="console-server-overview terminal-server-overview">
+                        <div class="console-server-identity">
+                            <div class="console-server-title-row"><h2>${escapeHTML(bot ? bot.name : "Bot")}</h2><span class="console-live-state">CONTAINER TERMINAL</span></div>
+                            <div class="console-server-meta"><span>BOT CONTAINER</span><span>Working directory: <strong>/app</strong></span><span>Runs as unprivileged user</span></div>
+                        </div>
+                    </section>
+                    ${terminal}
+                    <p class="console-terminal-safety">Commands execute only inside this bot's managed Docker container. Each command starts in /app.</p>
+                </div>
+            `;
+            await loadBotTerminalStatus(activeBotId);
         } else if (detailMode === "deployments") {
             const result = await api(
                 `/bots/${encodeURIComponent(activeBotId)}/deployments`
