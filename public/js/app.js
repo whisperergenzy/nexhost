@@ -914,6 +914,17 @@ async function processAction(id, action) {
 
         notify(result.message || `Bot ${action} request completed.`);
         await loadBots();
+
+        if (
+            activeBotId === id &&
+            detailMode === "logs" &&
+            !$("#details-modal").classList.contains("hidden")
+        ) {
+            await Promise.all([
+                loadBotLogs(),
+                loadBotConsoleResources()
+            ]);
+        }
     } catch (error) {
         notify(error.message);
     }
@@ -1233,6 +1244,76 @@ async function loadBotLogs() {
     }
 }
 
+let consoleResourceRequestRunning = false;
+
+async function loadBotConsoleResources() {
+    if (consoleResourceRequestRunning || !activeBotId || detailMode !== "logs") return;
+
+    const botId = activeBotId;
+    const grid = $("#console-resource-grid");
+    if (!grid) return;
+
+    consoleResourceRequestRunning = true;
+
+    try {
+        const result = await api(`/bots/${encodeURIComponent(botId)}/resources`);
+        if (activeBotId !== botId || detailMode !== "logs") return;
+
+        const resource = result.resources || {};
+        const running = resource.running === true;
+        const cpu = Number.isFinite(Number(resource.cpuPercent))
+            ? Number(resource.cpuPercent)
+            : null;
+        const memory = Number.isFinite(Number(resource.memoryMB))
+            ? Number(resource.memoryMB)
+            : null;
+        const cpuText = running && cpu !== null ? `${cpu.toFixed(2)}%` : "--";
+        const memoryText = running && memory !== null ? `${memory.toFixed(2)} MB` : "--";
+        const cpuWidth = cpu === null ? 0 : Math.min(100, Math.max(0, cpu));
+
+        grid.innerHTML = `
+            <article class="console-resource-card">
+                <span>CPU USAGE</span>
+                <strong>${escapeHTML(cpuText)}</strong>
+                <div class="console-resource-track"><div class="console-resource-fill" style="width:${cpuWidth}%"></div></div>
+            </article>
+            <article class="console-resource-card">
+                <span>MEMORY (RSS)</span>
+                <strong>${escapeHTML(memoryText)}</strong>
+                <small>Resident memory in use</small>
+            </article>
+            <article class="console-resource-card">
+                <span>PROCESS ID</span>
+                <strong>${running && resource.pid != null ? escapeHTML(resource.pid) : "--"}</strong>
+                <small>${running ? "Active process" : "No active process"}</small>
+            </article>
+            <article class="console-resource-card">
+                <span>UPTIME</span>
+                <strong>${running ? escapeHTML(formatUptime(resource.uptimeSeconds)) : "--"}</strong>
+                <small>${escapeHTML(resource.status || "unknown")}</small>
+            </article>
+        `;
+
+        const processStatus = $("#console-process-status");
+        if (processStatus) {
+            processStatus.textContent = running ? "● ONLINE" : `● ${String(resource.status || "OFFLINE").toUpperCase()}`;
+            processStatus.classList.toggle("online", running);
+            processStatus.classList.toggle("offline", !running);
+        }
+
+        const updated = $("#console-resource-status");
+        if (updated) updated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+    } catch (error) {
+        if (activeBotId === botId) {
+            grid.innerHTML = `<div class="console-resource-empty">${escapeHTML(error.message)}</div>`;
+            const updated = $("#console-resource-status");
+            if (updated) updated.textContent = "Metrics unavailable";
+        }
+    } finally {
+        consoleResourceRequestRunning = false;
+    }
+}
+
 
 
 async function deleteBotEnvironmentVariable(name) {
@@ -1470,7 +1551,22 @@ async function loadDetails() {
 
     try {
         if (detailMode === "logs") {
+            const botId = escapeHTML(activeBotId);
             target.innerHTML = `
+                <section class="console-process-panel">
+                    <div class="console-process-heading">
+                        <div>
+                            <strong>Server Console</strong>
+                            <span>Manage this bot process</span>
+                        </div>
+                        <span id="console-process-status" class="console-live-state">Checking status...</span>
+                    </div>
+                    <div class="console-process-controls">
+                        <button type="button" class="console-start-btn" data-action="start" data-id="${botId}">▶ START</button>
+                        <button type="button" class="console-restart-btn" data-action="restart" data-id="${botId}">↻ RESTART</button>
+                        <button type="button" class="console-stop-btn" data-action="stop" data-id="${botId}">■ STOP</button>
+                    </div>
+                </section>
                 <div class="log-toolbar">
                     <div class="log-controls">
                         <button class="small-btn" data-log-action="pause">
@@ -1486,9 +1582,24 @@ async function loadDetails() {
                     <span id="log-refresh-status">Auto-refresh: ON</span>
                 </div>
                 <pre class="log-output" aria-live="polite"></pre>
+                <section class="console-resource-section">
+                    <div class="console-resource-heading">
+                        <div>
+                            <strong>Resource Usage</strong>
+                            <span>Live process metrics</span>
+                        </div>
+                        <span id="console-resource-status">Waiting for data...</span>
+                    </div>
+                    <div id="console-resource-grid" class="console-resource-grid">
+                        <div class="console-resource-empty">Loading CPU and memory information...</div>
+                    </div>
+                </section>
             `;
 
-            await loadBotLogs();
+            await Promise.all([
+                loadBotLogs(),
+                loadBotConsoleResources()
+            ]);
         } else if (detailMode === "deployments") {
             const result = await api(
                 `/bots/${encodeURIComponent(activeBotId)}/deployments`
@@ -1960,11 +2071,11 @@ setInterval(() => {
         loadResources();
 
         if (
-            logAutoRefresh &&
             !$("#details-modal").classList.contains("hidden") &&
             detailMode === "logs"
         ) {
-            loadBotLogs();
+            if (logAutoRefresh) loadBotLogs();
+            loadBotConsoleResources();
         }
     }
 }, 3000);
