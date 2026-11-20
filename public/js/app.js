@@ -1267,6 +1267,52 @@ function appendTerminalOutput(value) {
     output.scrollTop = output.scrollHeight;
 }
 
+async function loadBotTerminalStatus(botId) {
+    const input = $("#bot-terminal-command");
+    const button = $("#bot-terminal-submit");
+    const note = $("#bot-terminal-status-note");
+    const output = $("#bot-terminal-output");
+
+    if (!input || !button || !note || !output) return;
+    input.disabled = true;
+    button.disabled = true;
+    input.placeholder = "Checking runtime...";
+    note.textContent = "Checking whether Docker terminal access is available...";
+
+    try {
+        const result = await api(
+            "/bots/" + encodeURIComponent(botId) + "/terminal/status"
+        );
+        if (activeBotId !== botId || detailMode !== "logs") return;
+
+        if (!result.terminalAvailable) {
+            input.disabled = true;
+            button.disabled = true;
+            input.placeholder = "Docker runtime required";
+            note.textContent = result.message || "Interactive terminal requires NEXHOST to run with Docker."; 
+            output.textContent =
+                "Terminal unavailable. This NEXHOST instance is running without the Docker runtime.\n" +
+                "Your bot files are unchanged. Deploy NEXHOST on a Linux host with Docker to enable isolated terminal commands.\n";
+            return;
+        }
+
+        input.disabled = false;
+        button.disabled = false;
+        input.placeholder = "Enter a command...";
+        note.textContent = "Docker container only · 15-second command timeout · 256 KiB output limit";
+        output.textContent =
+            "NEXHOST isolated container terminal.\n" +
+            "Commands run as a non-root container user.\n" +
+            "Each command starts in /app. Use: cd folder && command\n\n";
+    } catch (error) {
+        if (activeBotId !== botId || detailMode !== "logs") return;
+        input.disabled = true;
+        button.disabled = true;
+        input.placeholder = "Terminal status unavailable";
+        note.textContent = error.message || "Unable to check terminal availability."; 
+    }
+}
+
 async function submitBotTerminalCommand(event) {
     event.preventDefault();
 
@@ -1732,12 +1778,12 @@ Each command starts in /app. Use: cd folder && command
                     <form id="bot-terminal-form" class="bot-terminal-form">
                         <label for="bot-terminal-command">/app $</label>
                         <input id="bot-terminal-command" type="text"
-                            placeholder="Enter a command..." autocomplete="off"
+                            placeholder="Checking runtime..." autocomplete="off"
                             autocapitalize="off" spellcheck="false" maxlength="1500"
-                            aria-label="Command to run inside this bot container">
-                        <button id="bot-terminal-submit" type="submit">Run</button>
+                            aria-label="Command to run inside this bot container" disabled>
+                        <button id="bot-terminal-submit" type="submit" disabled>Run</button>
                     </form>
-                    <p class="bot-terminal-note">Docker container only · 15-second command timeout · 256 KiB output limit</p>
+                    <p id="bot-terminal-status-note" class="bot-terminal-note">Checking Docker runtime availability...</p>
                 </section>
                 <section class="console-resource-section">
                     <div class="console-resource-heading">
@@ -1756,7 +1802,8 @@ Each command starts in /app. Use: cd folder && command
 
             await Promise.all([
                 loadBotLogs(),
-                loadBotConsoleResources()
+                loadBotConsoleResources(),
+                loadBotTerminalStatus(activeBotId)
             ]);
         } else if (detailMode === "deployments") {
             const result = await api(
