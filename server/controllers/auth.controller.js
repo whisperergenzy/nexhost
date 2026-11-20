@@ -597,6 +597,7 @@ async function deleteAccount(req, res) {
             : error.code === "ACCOUNT_DELETE_NOT_FOUND" ? 404
             : error.code === "ACCOUNT_DELETE_LAST_ADMIN" ||
               error.code === "ACCOUNT_DELETE_PENDING" ||
+              error.code === "ACCOUNT_DELETE_BOT_BUSY" ||
               error.code === "ACCOUNT_DELETE_CLEANUP_FAILED" ? 409
             : 500;
 
