@@ -8,6 +8,9 @@ const SCRYPT_OPTIONS = {
     p: 1,
     maxmem: 64 * 1024 * 1024
 };
+
+const DUMMY_PASSWORD_HASH =
+    "00000000000000000000000000000000:f5281f75d853f2f48e5a2f933b5791f8b7f8145ac4d3cb992bef2770bd42c1aaf46cffc1a1d7567a7ddd293f1f5e8a1028928b2d882a7871bbc9a154cc597d2f";
 const { db } = require("../../database/db");
 const { sendPasswordResetEmail, sendVerificationEmail } = require("../services/email.service");
 
@@ -187,7 +190,14 @@ async function login(req, res) {
             WHERE email = ?
         `).get(normalizedEmail);
 
-        if (!user || !(await verifyPassword(password, user.password_hash))) {
+        // Perform the same password-hash work for unknown accounts to reduce
+        // response-time differences that could reveal registered email addresses.
+        const passwordMatches = await verifyPassword(
+            password,
+            user ? user.password_hash : DUMMY_PASSWORD_HASH
+        );
+
+        if (!user || !passwordMatches) {
             return res.status(401).json({
                 success: false,
                 message: "Invalid email or password."
