@@ -162,7 +162,10 @@ test("startup reconciliation removes stale reservations and restores running one
 
         const rows = ctx.db.prepare(
             "SELECT bot_id, state FROM bot_runtime_reservations ORDER BY bot_id"
-        ).all();
+        ).all().map(row => ({
+            bot_id: row.bot_id,
+            state: row.state
+        }));
 
         assert.deepEqual(rows, [{ bot_id: "running", state: "running" }]);
     } finally {
