@@ -155,7 +155,7 @@ test("startup reconciliation removes stale reservations and restores running one
 
         ctx.db.prepare(`
             INSERT INTO bot_runtime_reservations (bot_id, owner_id, state)
-            VALUES ('stopped', 'u1', 'starting')
+            VALUES ('stopped', 'u1', 'starting'), ('running', 'u1', 'starting')
         `).run();
 
         ctx.quota.reconcileBotReservations();
