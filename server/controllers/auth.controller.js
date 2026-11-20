@@ -592,8 +592,8 @@ async function deleteAccount(req, res) {
             cleanupPending: result.cleanupPending
         });
     } catch (error) {
-        const status = error.code === "ACCOUNT_DELETE_CONFIRMATION" ? 400
-            : error.code === "ACCOUNT_DELETE_PASSWORD" ? 401
+        const status = error.code === "ACCOUNT_DELETE_CONFIRMATION" ||
+              error.code === "ACCOUNT_DELETE_PASSWORD" ? 400
             : error.code === "ACCOUNT_DELETE_NOT_FOUND" ? 404
             : error.code === "ACCOUNT_DELETE_LAST_ADMIN" ||
               error.code === "ACCOUNT_DELETE_PENDING" ||
