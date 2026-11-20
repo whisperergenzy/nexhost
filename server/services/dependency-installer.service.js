@@ -201,6 +201,8 @@ async function runBuilder(directory, image, command, label) {
     const network = `nexhost-build-net-${id}`;
     const botId = path.basename(directory);
 
+    let dockerUnavailable = false;
+
     try {
         await runDocker([
             "network",
@@ -244,8 +246,13 @@ async function runBuilder(directory, image, command, label) {
 
         return await runDocker(args, label, BUILD_TIMEOUT);
 
+    } catch (error) {
+        dockerUnavailable = error.code === "ENOENT";
+        throw error;
     } finally {
-        await cleanupBuilder(container, network);
+        if (!dockerUnavailable) {
+            await cleanupBuilder(container, network);
+        }
     }
 }
 
