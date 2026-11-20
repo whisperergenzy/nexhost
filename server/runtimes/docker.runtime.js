@@ -543,7 +543,7 @@ async function runBotTerminalCommand(botId, ownerId, command, onStart, onOutput,
         typeof command !== "string" ||
         !command.trim() ||
         command.length > 1500 ||
-        command.includes("\\0")
+        command.includes("\0")
     ) {
         throw new Error("Enter a command of up to 1,500 characters.");
     }
