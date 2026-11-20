@@ -27,12 +27,28 @@ function createResourceQuotaService(db) {
         return error;
     }
 
+    function assertAccountActive(ownerId) {
+        const columns = db.prepare("PRAGMA table_info(users)").all();
+        if (!columns.some(column => column.name === "deletion_pending")) return;
+        const account = db.prepare(
+            "SELECT deletion_pending FROM users WHERE id = ?"
+        ).get(ownerId);
+        if (!account || account.deletion_pending) {
+            throw quotaError(
+                "ACCOUNT_DELETION_PENDING",
+                "This account is being deleted and cannot start or create bots."
+            );
+        }
+    }
+
     function createBotRecord({ id, ownerId, name, runtime, entryFile }) {
         const limits = getLimits();
 
         db.exec("BEGIN IMMEDIATE");
 
         try {
+            assertAccountActive(ownerId);
+
             const count = db.prepare(
                 "SELECT COUNT(*) AS total FROM bots WHERE owner_id = ?"
             ).get(ownerId).total;
@@ -64,6 +80,8 @@ function createResourceQuotaService(db) {
         db.exec("BEGIN IMMEDIATE");
 
         try {
+            assertAccountActive(ownerId);
+
             const bot = db.prepare(
                 "SELECT id FROM bots WHERE id = ? AND owner_id = ?"
             ).get(botId, ownerId);
