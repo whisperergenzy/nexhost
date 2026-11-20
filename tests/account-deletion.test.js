@@ -18,7 +18,8 @@ function fixture(options = {}) {
         );
         CREATE TABLE bots (
             id TEXT PRIMARY KEY,
-            owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE
+            owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE TABLE sessions (
             id TEXT PRIMARY KEY,
