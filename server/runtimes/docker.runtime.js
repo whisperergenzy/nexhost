@@ -285,6 +285,19 @@ function resolveBotEntry(bot) {
     };
 }
 
+function clearMissingDockerContainer(botId, bot) {
+    containers.delete(botId);
+    resourceQuotaService.releaseBotReservation(botId);
+
+    if (bot.status === "running") {
+        updateStatus(botId, "crashed");
+        updateLatestDeployment(botId, "failed", {
+            finished: true,
+            error: "The Docker container is no longer available."
+        });
+    }
+}
+
 function finalizeContainer(botId, container) {
     if (!container || container.State.Running) return;
 
