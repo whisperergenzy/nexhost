@@ -376,6 +376,37 @@ if (!usernameMigration) {
     } catch (error) { db.exec("ROLLBACK"); throw error; }
 }
 
+// OAUTH_ACCOUNTS_MIGRATION
+const oauthAccountsMigration = db.prepare(
+    "SELECT version FROM schema_migrations WHERE version = 12"
+).get();
+
+if (!oauthAccountsMigration) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+        db.exec(`
+            CREATE TABLE IF NOT EXISTS oauth_accounts (
+                provider TEXT NOT NULL CHECK(provider IN ('google', 'github')),
+                provider_user_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(provider, provider_user_id),
+                UNIQUE(provider, user_id),
+                FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_oauth_accounts_user
+            ON oauth_accounts(user_id);
+        `);
+        db.prepare("INSERT OR IGNORE INTO schema_migrations(version) VALUES (12)").run();
+        db.exec("COMMIT");
+        console.log("[DATABASE] Migration 12 applied: OAuth accounts.");
+    } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+    }
+}
+
 console.log("[DATABASE] SQLite initialized successfully.");
 
 function closeDatabase() {
