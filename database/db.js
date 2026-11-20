@@ -407,6 +407,27 @@ if (!oauthAccountsMigration) {
     }
 }
 
+// ACCOUNT_DELETION_MIGRATION
+const accountDeletionMigration = db.prepare(
+    "SELECT version FROM schema_migrations WHERE version = 13"
+).get();
+
+if (!accountDeletionMigration) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+        const userColumns = db.prepare("PRAGMA table_info(users)").all();
+        if (!userColumns.some(column => column.name === "deletion_pending")) {
+            db.exec("ALTER TABLE users ADD COLUMN deletion_pending INTEGER NOT NULL DEFAULT 0 CHECK(deletion_pending IN (0, 1))");
+        }
+        db.prepare("INSERT OR IGNORE INTO schema_migrations(version) VALUES (13)").run();
+        db.exec("COMMIT");
+        console.log("[DATABASE] Migration 13 applied: account deletion state.");
+    } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+    }
+}
+
 console.log("[DATABASE] SQLite initialized successfully.");
 
 function closeDatabase() {
