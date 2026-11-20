@@ -96,6 +96,24 @@ module.exports.restart = async function(req, res) {
 
 
 
+module.exports.terminalStatus = async function(req, res) {
+    try {
+        const processStatus = await manager.getBotStatus(req.params.id, req.user.id);
+        const terminalAvailable = typeof manager.runBotTerminalCommand === "function";
+
+        return res.json({
+            success: true,
+            terminalAvailable,
+            botStatus: processStatus.status,
+            message: terminalAvailable
+                ? null
+                : "The interactive terminal is unavailable because this NEXHOST instance is using the local runtime. Deploy NEXHOST on a Linux host with Docker to enable it."
+        });
+    } catch (error) {
+        return handleError(res, error);
+    }
+};
+
 module.exports.terminal = async function(req, res) {
     if (typeof manager.runBotTerminalCommand !== "function") {
         return res.status(503).json({
