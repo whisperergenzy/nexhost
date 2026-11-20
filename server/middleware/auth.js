@@ -32,6 +32,13 @@ function authenticate(req, res, next) {
             });
         }
 
+        if (session.deletion_pending) {
+            return res.status(403).json({
+                success: false,
+                message: "Account deletion is in progress."
+            });
+        }
+
         req.token = token;
 
         req.user = {
