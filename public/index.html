@@ -256,6 +256,27 @@
                         <p id="change-password-message" class="muted"></p>
                     </form>
                 </div>
+
+                <div class="panel danger-zone">
+                    <div class="danger-zone-heading">
+                        <h3>Danger Zone</h3>
+                        <span>Permanent action</span>
+                    </div>
+                    <p>Deleting your account permanently removes your NEXHOST profile, linked Google/GitHub sign-ins, support records, hosted bots, deployments, snapshots, logs, and active sessions. This cannot be undone.</p>
+                    <p class="muted">For Google or GitHub accounts without a password, use “Forgot password?” on the sign-in screen to set one first. The last administrator account cannot be deleted.</p>
+                    <form id="delete-account-form">
+                        <label for="delete-account-password">Confirm your current password</label>
+                        <input id="delete-account-password" type="password" required
+                            maxlength="128" autocomplete="current-password">
+                        <label for="delete-account-confirmation">Type DELETE to confirm</label>
+                        <input id="delete-account-confirmation" type="text" required
+                            pattern="DELETE" autocomplete="off" spellcheck="false">
+                        <button id="delete-account-submit" class="danger-btn" type="submit">
+                            Permanently delete my account
+                        </button>
+                        <p id="delete-account-message" class="muted" role="status" aria-live="polite"></p>
+                    </form>
+                </div>
             </section>
 
             <section id="view-settings" class="view hidden">
