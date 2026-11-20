@@ -1,7 +1,15 @@
 const manager = require("../services/process-manager");
 
 function handleError(res, error) {
-    const status = error.message === "Bot not found." ? 404 : 400;
+    const status = error.message === "Bot not found."
+        ? 404
+        : error.code === "BOT_RUNNING_PLATFORM_LIMIT"
+            ? 503
+            : error.code === "BOT_RUNNING_ACCOUNT_LIMIT"
+                ? 429
+                : error.code === "BOT_ALREADY_RESERVED"
+                    ? 409
+                    : 400;
 
     return res.status(status).json({
         success: false,
