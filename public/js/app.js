@@ -1402,15 +1402,48 @@ async function submitBotTerminalCommand(event) {
 let consoleResourceRequestRunning = false;
 const consoleMetricHistory = new Map();
 
-function rememberConsoleMetrics(botId, cpu, memory) {
-    if (!consoleMetricHistory.has(botId)) consoleMetricHistory.set(botId, { cpu: [], memory: [] });
+function rememberConsoleMetrics(botId, cpu, memory, networkRx, networkTx) {
+    if (!consoleMetricHistory.has(botId)) {
+        consoleMetricHistory.set(botId, { cpu: [], memory: [], networkIn: [], networkOut: [], previousNetwork: null });
+    }
     const history = consoleMetricHistory.get(botId);
     const timestamp = Date.now();
     if (cpu !== null) history.cpu.push({ timestamp, value: cpu });
     if (memory !== null) history.memory.push({ timestamp, value: memory });
+    if (networkRx !== null && networkTx !== null) {
+        const previous = history.previousNetwork;
+        if (previous && timestamp > previous.timestamp && networkRx >= previous.rx && networkTx >= previous.tx) {
+            const elapsed = (timestamp - previous.timestamp) / 1000;
+            history.networkIn.push({ timestamp, value: ((networkRx - previous.rx) * 8) / elapsed });
+            history.networkOut.push({ timestamp, value: ((networkTx - previous.tx) * 8) / elapsed });
+        }
+        history.previousNetwork = { timestamp, rx: networkRx, tx: networkTx };
+    } else {
+        history.previousNetwork = null;
+    }
     const cutoff = timestamp - 30 * 60 * 1000;
-    history.cpu = history.cpu.filter(point => point.timestamp >= cutoff).slice(-600);
-    history.memory = history.memory.filter(point => point.timestamp >= cutoff).slice(-600);
+    for (const key of ["cpu", "memory", "networkIn", "networkOut"]) {
+        history[key] = history[key].filter(point => point.timestamp >= cutoff).slice(-600);
+    }
+}
+
+function formatStorageBytes(value) {
+    if (value == null || !Number.isFinite(Number(value))) return "Not reported";
+    const bytes = Number(value);
+    if (bytes < 1024) return bytes + " B";
+    const units = ["KiB", "MiB", "GiB", "TiB"];
+    let size = bytes / 1024;
+    let unit = 0;
+    while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit++; }
+    return size.toFixed(2) + " " + units[unit];
+}
+
+function formatNetworkRate(value) {
+    if (value == null || !Number.isFinite(Number(value))) return "--";
+    const bits = Number(value);
+    if (bits < 1000) return bits.toFixed(0) + " bit/s";
+    if (bits < 1000000) return (bits / 1000).toFixed(1) + " kbit/s";
+    return (bits / 1000000).toFixed(2) + " Mbit/s";
 }
 
 function consoleHistorySvg(points, stroke, suffix) {
@@ -1446,8 +1479,10 @@ function renderConsoleHistory(botId) {
         '<div class="console-history-legend"><span><i class="legend-purple"></i> Live samples</span><span>' +
         history.memory.length + ' points</span></div></article>' +
         '<article class="console-history-card"><div class="console-history-title">Network</div>' +
-        '<div class="console-chart-empty">No network samples available</div>' +
-        '<div class="console-history-legend"><span><i class="legend-muted"></i> Waiting for runtime counters</span></div></article>';
+        '<div class="console-history-legend"><span><i class="legend-purple"></i> Download</span><span><i class="legend-muted"></i> Upload</span></div>' +
+        (history.networkIn.length ? consoleHistorySvg(history.networkIn, "#8b5cf6", "bit/s") + consoleHistorySvg(history.networkOut, "#a1a1aa", "bit/s") :
+        '<div class="console-chart-empty">Waiting for Docker network samples…</div>') +
+        '<div class="console-history-legend"><span>' + history.networkIn.length + ' samples</span></div></article>';
 }
 
 async function loadBotConsoleResources() {
@@ -1463,7 +1498,31 @@ async function loadBotConsoleResources() {
         const running = resource.running === true;
         const cpu = resource.cpuPercent != null && Number.isFinite(Number(resource.cpuPercent)) ? Number(resource.cpuPercent) : null;
         const memory = resource.memoryMB != null && Number.isFinite(Number(resource.memoryMB)) ? Number(resource.memoryMB) : null;
-        rememberConsoleMetrics(botId, running ? cpu : null, running ? memory : null);
+        const networkRx = running && resource.networkRxBytes != null ? Number(resource.networkRxBytes) : null;
+        const networkTx = running && resource.networkTxBytes != null ? Number(resource.networkTxBytes) : null;
+        rememberConsoleMetrics(botId, running ? cpu : null, running ? memory : null, networkRx, networkTx);
+        const networkCard = $("#console-network-card");
+        if (networkCard) {
+            const inbound = networkRx === null ? "Not reported" : formatStorageBytes(networkRx);
+            const outbound = networkTx === null ? "Not reported" : formatStorageBytes(networkTx);
+            const rates = consoleMetricHistory.get(botId);
+            const latestIn = rates?.networkIn.at(-1)?.value;
+            const latestOut = rates?.networkOut.at(-1)?.value;
+            networkCard.innerHTML =
+                '<div class="console-traffic-heading"><span class="console-traffic-icon network">◎</span><strong>Network</strong><span class="console-data-status">' +
+                (networkRx === null ? "NOT REPORTED" : "LIVE") + '</span></div>' +
+                '<strong class="console-traffic-value">↓ ' + escapeHTML(inbound) + ' &nbsp; ↑ ' + escapeHTML(outbound) + '</strong>' +
+                '<div class="console-traffic-empty">Downloaded / uploaded · ' +
+                escapeHTML(formatNetworkRate(latestIn)) + ' / ' + escapeHTML(formatNetworkRate(latestOut)) + '</div>';
+        }
+        const diskCard = $("#console-disk-card");
+        if (diskCard) {
+            diskCard.innerHTML =
+                '<div class="console-traffic-heading"><span class="console-traffic-icon disk">▤</span><strong>Bot files</strong><span class="console-data-status">' +
+                (resource.diskBytes == null ? "NOT REPORTED" : "MEASURED") + '</span></div>' +
+                '<strong class="console-traffic-value">' + escapeHTML(formatStorageBytes(resource.diskBytes)) + '</strong>' +
+                '<div class="console-traffic-empty">Total size of files in this bot\'s storage folder · refreshed every 30 seconds</div>';
+        }
         const cpuText = running && cpu !== null ? cpu.toFixed(2) + "%" : "--";
         const memoryText = running && memory !== null ? memory.toFixed(2) + " MiB" : "--";
         const cpuWidth = cpu === null ? 0 : Math.min(100, Math.max(0, cpu));
