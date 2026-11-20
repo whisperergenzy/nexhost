@@ -333,16 +333,32 @@ async function verifyEmail(req, res) {
         db.exec("BEGIN IMMEDIATE");
 
         try {
+            // Consume only the exact code that was checked above. A resend may
+            // have replaced it while scrypt was running.
+            const consumed = db.prepare(`
+                DELETE FROM email_verification_codes
+                WHERE user_id = ?
+                  AND code_hash = ?
+                  AND salt = ?
+                  AND attempts < 5
+                  AND datetime(expires_at) > datetime('now')
+            `).run(user.id, record.code_hash, record.salt);
+
+            if (consumed.changes !== 1) {
+                db.exec("ROLLBACK");
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid or expired confirmation code. Please request a new code."
+                });
+            }
+
             db.prepare(`
                 UPDATE users
                 SET email_verified = 1,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
+                  AND email_verified = 0
             `).run(user.id);
-
-            db.prepare(
-                "DELETE FROM email_verification_codes WHERE user_id = ?"
-            ).run(user.id);
 
             db.exec("COMMIT");
         } catch (error) {
