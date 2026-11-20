@@ -1823,7 +1823,25 @@ async function loadDetails() {
                             <div class="console-server-meta"><span>BOT CONTAINER</span><span>Working directory: <strong>/app</strong></span><span>Runs as unprivileged user</span></div>
                         </div>
                     </section>
-                    ${terminal}
+                    <section class="console-terminal-card console-command-terminal terminal-standalone">
+                        <div class="console-terminal-heading">
+                            <span><i class="console-terminal-dot"></i> CONTAINER TERMINAL · /APP</span>
+                            <button type="button" class="terminal-clear-btn" data-terminal-action="clear">Clear</button>
+                        </div>
+                        <pre id="bot-terminal-output" class="bot-terminal-output" aria-live="polite">NEXHOST isolated container terminal.
+Commands run as the bot's unprivileged container user.
+Each command starts in /app. Use: cd folder && command
+
+</pre>
+                        <form id="bot-terminal-form" class="bot-terminal-form">
+                            <label for="bot-terminal-command">/app $</label>
+                            <input id="bot-terminal-command" type="text" placeholder="Checking runtime..."
+                                autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1500"
+                                aria-label="Command to run inside this bot container" disabled>
+                            <button id="bot-terminal-submit" type="submit" disabled>Run</button>
+                        </form>
+                        <p id="bot-terminal-status-note" class="bot-terminal-note">Checking Docker runtime availability...</p>
+                    </section>
                     <p class="console-terminal-safety">Commands execute only inside this bot's managed Docker container. Each command starts in /app.</p>
                 </div>
             `;
