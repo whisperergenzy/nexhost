@@ -145,6 +145,14 @@ function createResourceQuotaService(db) {
             `);
 
             db.exec(`
+                UPDATE bot_runtime_reservations
+                SET state = 'running'
+                WHERE bot_id IN (
+                    SELECT id FROM bots WHERE status = 'running'
+                )
+            `);
+
+            db.exec(`
                 INSERT OR IGNORE INTO bot_runtime_reservations (bot_id, owner_id, state)
                 SELECT id, owner_id, 'running'
                 FROM bots
