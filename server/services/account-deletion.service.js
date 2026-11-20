@@ -1,15 +1,21 @@
+const botLifecycleLock = require("../middleware/bot-lifecycle-lock");
+
 function accountError(code, message) {
     const error = new Error(message);
     error.code = code;
     return error;
 }
 
-function createAccountDeletionService({ db, verifyPassword, deleteBot }) {
+function createAccountDeletionService({ db, verifyPassword, deleteBot, acquireBotLock = botLifecycleLock.acquire }) {
     if (!db || typeof db.prepare !== "function" || typeof db.exec !== "function") {
         throw new TypeError("A synchronous SQLite database connection is required.");
     }
-    if (typeof verifyPassword !== "function" || typeof deleteBot !== "function") {
-        throw new TypeError("Password verification and bot deletion functions are required.");
+    if (
+        typeof verifyPassword !== "function" ||
+        typeof deleteBot !== "function" ||
+        typeof acquireBotLock !== "function"
+    ) {
+        throw new TypeError("Password verification, bot deletion, and lifecycle locking functions are required.");
     }
 
     async function deleteAccount({ userId, currentPassword, confirmation }) {
@@ -79,17 +85,38 @@ function createAccountDeletionService({ db, verifyPassword, deleteBot }) {
 
         let cleanupPending = false;
         let deletedBots = 0;
+        const releaseBotLocks = [];
+        const releaseAllBotLocks = () => {
+            for (const release of releaseBotLocks.reverse()) {
+                try { release(); } catch {}
+            }
+        };
+
         try {
             const bots = db.prepare(
                 "SELECT id FROM bots WHERE owner_id = ? ORDER BY created_at, id"
             ).all(userId);
             deletedBots = bots.length;
 
+            // Reserve every bot lifecycle lock before stopping or deleting any
+            // bot. An in-flight start/upload/stop must finish before deletion.
+            for (const bot of bots) {
+                const release = acquireBotLock(bot.id);
+                if (!release) {
+                    throw accountError(
+                        "ACCOUNT_DELETE_BOT_BUSY",
+                        "One of your bots is currently being changed. Wait for that operation to finish, then try again."
+                    );
+                }
+                releaseBotLocks.push(release);
+            }
+
             for (const bot of bots) {
                 const result = await deleteBot(bot.id, userId);
                 if (result && result.cleanupPending) cleanupPending = true;
             }
         } catch (error) {
+            releaseAllBotLocks();
             try {
                 db.prepare(
                     "UPDATE users SET deletion_pending = 0 WHERE id = ?"
@@ -97,6 +124,7 @@ function createAccountDeletionService({ db, verifyPassword, deleteBot }) {
             } catch (unlockError) {
                 console.error("[ACCOUNT DELETE UNLOCK]", unlockError.message);
             }
+            if (error.code === "ACCOUNT_DELETE_BOT_BUSY") throw error;
             throw accountError(
                 "ACCOUNT_DELETE_CLEANUP_FAILED",
                 "The account was not deleted because a hosted bot could not be safely stopped or removed. Any bots already removed stay deleted. Resolve the cleanup issue and try again."
@@ -139,9 +167,11 @@ function createAccountDeletionService({ db, verifyPassword, deleteBot }) {
             } catch (unlockError) {
                 console.error("[ACCOUNT DELETE UNLOCK]", unlockError.message);
             }
+            releaseAllBotLocks();
             throw error;
         }
 
+        releaseAllBotLocks();
         return { deletedBots, cleanupPending };
     }
 
@@ -155,7 +185,8 @@ async function deleteAccount(options) {
     const service = createAccountDeletionService({
         db,
         verifyPassword,
-        deleteBot: botDeletionService.deleteBot
+        deleteBot: botDeletionService.deleteBot,
+        acquireBotLock: botLifecycleLock.acquire
     });
     return service.deleteAccount(options);
 }
