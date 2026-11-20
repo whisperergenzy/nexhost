@@ -362,13 +362,21 @@ async function verifyEmail(req, res) {
                 });
             }
 
-            db.prepare(`
+            const verified = db.prepare(`
                 UPDATE users
                 SET email_verified = 1,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                   AND email_verified = 0
             `).run(user.id);
+
+            if (verified.changes !== 1) {
+                db.exec("ROLLBACK");
+                return res.status(400).json({
+                    success: false,
+                    message: "Unable to verify this account. Please try again."
+                });
+            }
 
             db.exec("COMMIT");
         } catch (error) {
