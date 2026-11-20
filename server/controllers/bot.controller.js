@@ -4,6 +4,7 @@ const botConfigService = require("../services/bot-config.service");
 const deploymentService = require("../services/deployment.service");
 const { downloadGitHubRepository } = require("../services/github-import.service");
 const botDeletionService = require("../services/bot-deletion.service");
+const resourceQuotaService = require("../services/resource-quota.service");
 
 const botFields = `
     id,
@@ -46,22 +47,13 @@ function createBot(req, res) {
 
         const id = crypto.randomUUID();
 
-        db.prepare(`
-            INSERT INTO bots (
-                id,
-                owner_id,
-                name,
-                runtime,
-                entry_file
-            )
-            VALUES (?, ?, ?, ?, ?)
-        `).run(
+        resourceQuotaService.createBotRecord({
             id,
-            req.user.id,
+            ownerId: req.user.id,
             name,
             runtime,
             entryFile
-        );
+        });
 
         const bot = db.prepare(`
             SELECT ${botFields}
@@ -76,6 +68,13 @@ function createBot(req, res) {
         });
 
     } catch (error) {
+        if (error.code === "BOT_ACCOUNT_LIMIT") {
+            return res.status(403).json({
+                success: false,
+                message: error.message
+            });
+        }
+
         if (error.code === "ERR_SQLITE_ERROR" && error.message.includes("UNIQUE")) {
             return res.status(409).json({
                 success: false,

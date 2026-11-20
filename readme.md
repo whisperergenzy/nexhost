@@ -18,7 +18,7 @@ Repository composition:
 
 - **Authentication:** registration, login, logout, session handling, password changes, password resets, email verification, and verification resend
 - **Bot management:** create, list, inspect, update, delete, upload archives, and import from GitHub
-- **Runtime management:** start, stop, restart, status, resource reporting, process logs, stale-bot recovery, and lifecycle locking
+- **Runtime management:** start, stop, restart, status, resource reporting, process logs, stale-bot recovery, lifecycle locking, and atomic account/platform quotas
 - **Runtime drivers:** Docker by default, with a production guard against the local driver; `BOT_RUNTIME_DRIVER=local` is available in development
 - **Deployment tools:** deployment history and rollback metadata
 - **Bot configuration:** startup arguments and encrypted environment variables
@@ -63,7 +63,8 @@ Repository composition:
 │   ├── runtimes/      # Docker and local process runtimes
 │   └── services/      # Domain and infrastructure services
 └── tests/
-    └── bot-lifecycle-lock.test.js
+    ├── bot-lifecycle-lock.test.js
+    └── resource-quota.test.js
 ```
 
 ## API overview
@@ -139,6 +140,10 @@ SMTP_PASS=your-email-app-password
 SMTP_FROM=NEXHOST <your-email@example.com>
 
 NEXHOST_PUBLIC_URL=https://your-domain.com
+
+NEXHOST_MAX_BOTS_PER_ACCOUNT=5
+NEXHOST_MAX_RUNNING_BOTS_PER_ACCOUNT=3
+NEXHOST_MAX_RUNNING_BOTS_PLATFORM=100
 ```
 
 Runtime selection:
@@ -181,12 +186,12 @@ SQLite data is stored under `storage/nexhost.sqlite` and is created automaticall
 npm test
 ```
 
-The repository currently includes Node.js test coverage for bot lifecycle locking: invalid bot IDs, concurrent lifecycle operations, and lock release on response completion or connection close.
+The test suite covers bot lifecycle locking and isolated SQLite quota behavior, including per-account bot creation limits, per-account and platform-wide running limits, reservation release, and startup reconciliation. GitHub Actions also checks JavaScript syntax and runs `npm test` on pull requests.
 
 ## Runtime behavior
 
 - Express binds to `0.0.0.0` and reports `http://127.0.0.1:<PORT>` in the startup banner.
-- Startup clears expired sessions and recovers stale bot states.
+- Startup clears expired sessions, recovers stale bot states, and reconciles runtime quota reservations.
 - Shutdown stops the support email listener, stops managed bots, and closes SQLite.
 - Docker runtimes are isolated in containers; local runtimes execute bot processes directly on the host.
 - Upload and lifecycle endpoints are subject to authentication, rate limits, file validation, and lifecycle locking.
