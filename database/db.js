@@ -352,6 +352,30 @@ if (!botRuntimeQuotaMigration) {
     }
 }
 
+
+const usernameMigration = db.prepare("SELECT version FROM schema_migrations WHERE version = 11").get();
+if (!usernameMigration) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+        const userColumns = db.prepare("PRAGMA table_info(users)").all();
+        if (!userColumns.some(column => column.name === "username")) db.exec("ALTER TABLE users ADD COLUMN username TEXT");
+        const missing = db.prepare("SELECT id, email FROM users WHERE username IS NULL OR trim(username) = '' ORDER BY created_at, id").all();
+        const exists = db.prepare("SELECT 1 FROM users WHERE username = ? COLLATE NOCASE");
+        const update = db.prepare("UPDATE users SET username = ? WHERE id = ?");
+        for (const user of missing) {
+            let base = String(user.email || "").split("@")[0].toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/^_+|_+$/g, "").slice(0, 18);
+            if (base.length < 3) base = "user";
+            let name = base, suffix = 1;
+            while (exists.get(name)) { const tail = String(suffix++); name = base.slice(0, 24 - tail.length - 1) + "_" + tail; }
+            update.run(name, user.id);
+        }
+        db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username COLLATE NOCASE)");
+        db.prepare("INSERT OR IGNORE INTO schema_migrations(version) VALUES (11)").run();
+        db.exec("COMMIT");
+        console.log("[DATABASE] Migration 11 applied: usernames.");
+    } catch (error) { db.exec("ROLLBACK"); throw error; }
+}
+
 console.log("[DATABASE] SQLite initialized successfully.");
 
 function closeDatabase() {
