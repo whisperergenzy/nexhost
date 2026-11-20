@@ -1,4 +1,5 @@
 const { spawn } = require("node:child_process");
+const resourceQuotaService = require("../services/resource-quota.service");
 const fs = require("node:fs");
 const path = require("node:path");
 const { db } = require("../../database/db");
@@ -137,7 +138,7 @@ function writeBoundedLog(record, data) {
     }
 }
 
-async function startBot(botId, ownerId) {
+async function startBotInternal(botId, ownerId) {
     const bot = getOwnedBot(botId, ownerId);
 
     if (!bot) throw new Error("Bot not found.");
@@ -243,6 +244,7 @@ async function startBot(botId, ownerId) {
     function finalize(status, deploymentStatus, errorMessage = null) {
         if (record.finalized) return;
         record.finalized = true;
+        resourceQuotaService.releaseBotReservation(botId);
 
         if (record.resourceMonitor) {
             clearInterval(record.resourceMonitor);
@@ -300,6 +302,7 @@ async function startBot(botId, ownerId) {
 
     return new Promise((resolve, reject) => {
         child.once("spawn", () => {
+            resourceQuotaService.markBotRunning(botId);
             updateStatus(botId, "running");
             updateLatestDeployment(botId, "running");
 
@@ -380,6 +383,17 @@ async function startBot(botId, ownerId) {
             reject(new Error(`Unable to start bot: ${error.message}`));
         });
     });
+}
+
+async function startBot(botId, ownerId) {
+    resourceQuotaService.reserveBotStart(botId, ownerId);
+
+    try {
+        return await startBotInternal(botId, ownerId);
+    } catch (error) {
+        resourceQuotaService.releaseBotReservation(botId);
+        throw error;
+    }
 }
 
 async function stopBot(botId, ownerId) {
@@ -630,6 +644,8 @@ function recoverStaleBots() {
             error_message = 'NEXHOST restarted while this deployment was running.'
         WHERE status IN ('starting', 'running')
     `).run();
+
+    resourceQuotaService.reconcileBotReservations();
 }
 
 async function stopAll() {
