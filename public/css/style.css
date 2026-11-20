@@ -2213,3 +2213,62 @@ html {
 @media(max-width:850px){.auth-screen{padding:14px}.auth-layout{grid-template-columns:minmax(0,1fr) minmax(330px,.95fr)}.auth-showcase{padding:30px}.auth-main{padding:28px}}
 @media(max-width:680px){.auth-screen{display:block;padding:0}.auth-layout{display:block;min-height:100svh;border:0;border-radius:0}.auth-showcase{display:none}.auth-main{min-height:100svh;justify-content:center;padding:30px 22px 22px}.auth-mobile-brand{display:flex;margin:0 0 38px;font-size:17px}.auth-mobile-brand .brand-icon{width:36px;height:36px}.auth-card{max-width:430px}.auth-heading h2{font-size:30px}.auth-copyright{margin-top:30px}}
 @media(prefers-reduced-motion:reduce){.auth-tab,.auth-input-wrap input,.auth-submit{transition:none}}
+
+
+/* OAuth sign-in options */
+.oauth-options {
+    margin-top: 18px;
+}
+.oauth-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 18px 0;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.4px;
+}
+.oauth-divider::before,
+.oauth-divider::after {
+    content: "";
+    height: 1px;
+    flex: 1;
+    background: var(--border);
+}
+.oauth-button {
+    width: 100%;
+    min-height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 11px;
+    margin-top: 10px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg);
+    color: var(--text);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 700;
+    transition: border-color .15s ease, background .15s ease;
+}
+.oauth-button:hover {
+    border-color: var(--accent);
+    background: var(--panel2);
+}
+.oauth-provider-icon {
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    font-size: 16px;
+    font-weight: 900;
+}
+.google-icon {
+    color: #8ab4f8;
+}
+.github-icon {
+    color: var(--text);
+}
