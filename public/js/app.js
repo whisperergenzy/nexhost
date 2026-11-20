@@ -914,6 +914,17 @@ async function processAction(id, action) {
 
         notify(result.message || `Bot ${action} request completed.`);
         await loadBots();
+
+        if (
+            activeBotId === id &&
+            detailMode === "logs" &&
+            !$("#details-modal").classList.contains("hidden")
+        ) {
+            await Promise.all([
+                loadBotLogs(),
+                loadBotConsoleResources()
+            ]);
+        }
     } catch (error) {
         notify(error.message);
     }
@@ -1159,6 +1170,16 @@ async function rollbackBot(botId, deploymentId) {
 }
 
 async function openDetails(id, mode = "logs") {
+    if (
+        terminalAbortController &&
+        (activeBotId !== id || (detailMode === "terminal" && mode !== "terminal"))
+    ) {
+        terminalAbortController.abort();
+    }
+    if (activeBotId !== id) {
+        terminalCommandHistory = [];
+        terminalHistoryIndex = 0;
+    }
     activeBotId = id;
     detailMode = mode;
 
@@ -1233,6 +1254,312 @@ async function loadBotLogs() {
     }
 }
 
+
+let terminalCommandRunning = false;
+let terminalCommandHistory = [];
+let terminalHistoryIndex = 0;
+let terminalAbortController = null;
+
+function appendTerminalOutput(value) {
+    const output = $("#bot-terminal-output");
+    if (!output) return;
+    output.textContent += value;
+    if (output.textContent.length > 100000) {
+        output.textContent = output.textContent.slice(-100000);
+    }
+    output.scrollTop = output.scrollHeight;
+}
+
+async function loadBotTerminalStatus(botId) {
+    const input = $("#bot-terminal-command");
+    const button = $("#bot-terminal-submit");
+    const note = $("#bot-terminal-status-note");
+    const output = $("#bot-terminal-output");
+
+    if (!input || !button || !note || !output) return;
+    input.disabled = true;
+    button.disabled = true;
+    input.placeholder = "Checking runtime...";
+    note.textContent = "Checking whether Docker terminal access is available...";
+
+    try {
+        const result = await api(
+            "/bots/" + encodeURIComponent(botId) + "/terminal/status"
+        );
+        if (activeBotId !== botId || detailMode !== "terminal") return;
+
+        if (!result.terminalAvailable) {
+            input.disabled = true;
+            button.disabled = true;
+            input.placeholder = "Docker runtime required";
+            note.textContent = result.message || "Interactive terminal requires NEXHOST to run with Docker."; 
+            output.textContent =
+                "Terminal unavailable. This NEXHOST instance is running without the Docker runtime.\n" +
+                "Your bot files are unchanged. Deploy NEXHOST on a Linux host with Docker to enable isolated terminal commands.\n";
+            return;
+        }
+
+        input.disabled = false;
+        button.disabled = false;
+        input.placeholder = "Enter a command...";
+        note.textContent = "Docker container only · 15-second command timeout · 256 KiB output limit";
+        output.textContent =
+            "NEXHOST isolated container terminal.\n" +
+            "Commands run as a non-root container user.\n" +
+            "Each command starts in /app. Use: cd folder && command\n\n";
+    } catch (error) {
+        if (activeBotId !== botId || detailMode !== "terminal") return;
+        input.disabled = true;
+        button.disabled = true;
+        input.placeholder = "Terminal status unavailable";
+        note.textContent = error.message || "Unable to check terminal availability."; 
+    }
+}
+
+async function submitBotTerminalCommand(event) {
+    event.preventDefault();
+
+    const input = $("#bot-terminal-command");
+    const button = $("#bot-terminal-submit");
+    const command = input?.value.trim();
+
+    if (!command || terminalCommandRunning || !activeBotId) return;
+
+    const botId = activeBotId;
+    terminalCommandHistory.push(command);
+    terminalHistoryIndex = terminalCommandHistory.length;
+    appendTerminalOutput("/app $ " + command + "\n");
+    input.value = "";
+    terminalCommandRunning = true;
+    button.disabled = true;
+    input.disabled = true;
+    terminalAbortController = new AbortController();
+
+    try {
+        const response = await fetch(
+            API + "/bots/" + encodeURIComponent(botId) + "/terminal",
+            {
+                method: "POST",
+                headers: {
+                    "Authorization": token ? "Bearer " + token : "",
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ command }),
+                signal: terminalAbortController.signal
+            }
+        );
+
+        if (!response.ok) {
+            let message = "Terminal command failed.";
+            const body = await response.text();
+
+            try {
+                const result = JSON.parse(body);
+                message = result.message || message;
+            } catch {
+                if (body) message = body;
+            }
+
+            throw new Error(message);
+        }
+
+        if (!response.body) {
+            throw new Error("This browser does not support streamed terminal output.");
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (activeBotId !== botId) break;
+            appendTerminalOutput(decoder.decode(value, { stream: true }));
+        }
+
+        const remaining = decoder.decode();
+        if (remaining && activeBotId === botId) appendTerminalOutput(remaining);
+    } catch (error) {
+        if (error.name !== "AbortError" && activeBotId === botId) {
+            appendTerminalOutput("[error] " + error.message + "\n");
+        }
+    } finally {
+        terminalCommandRunning = false;
+        terminalAbortController = null;
+
+        if (activeBotId === botId) {
+            const currentInput = $("#bot-terminal-command");
+            const currentButton = $("#bot-terminal-submit");
+            if (currentInput) {
+                currentInput.disabled = false;
+                currentInput.focus();
+            }
+            if (currentButton) currentButton.disabled = false;
+        }
+    }
+}
+
+let consoleResourceRequestRunning = false;
+const consoleMetricHistory = new Map();
+
+function rememberConsoleMetrics(botId, cpu, memory, networkRx, networkTx) {
+    if (!consoleMetricHistory.has(botId)) {
+        consoleMetricHistory.set(botId, { cpu: [], memory: [], networkIn: [], networkOut: [], previousNetwork: null });
+    }
+    const history = consoleMetricHistory.get(botId);
+    const timestamp = Date.now();
+    if (cpu !== null) history.cpu.push({ timestamp, value: cpu });
+    if (memory !== null) history.memory.push({ timestamp, value: memory });
+    if (networkRx !== null && networkTx !== null) {
+        const previous = history.previousNetwork;
+        if (previous && timestamp > previous.timestamp && networkRx >= previous.rx && networkTx >= previous.tx) {
+            const elapsed = (timestamp - previous.timestamp) / 1000;
+            history.networkIn.push({ timestamp, value: ((networkRx - previous.rx) * 8) / elapsed });
+            history.networkOut.push({ timestamp, value: ((networkTx - previous.tx) * 8) / elapsed });
+        }
+        history.previousNetwork = { timestamp, rx: networkRx, tx: networkTx };
+    } else {
+        history.previousNetwork = null;
+    }
+    const cutoff = timestamp - 30 * 60 * 1000;
+    for (const key of ["cpu", "memory", "networkIn", "networkOut"]) {
+        history[key] = history[key].filter(point => point.timestamp >= cutoff).slice(-600);
+    }
+}
+
+function formatStorageBytes(value) {
+    if (value == null || !Number.isFinite(Number(value))) return "Not reported";
+    const bytes = Number(value);
+    if (bytes < 1024) return bytes + " B";
+    const units = ["KiB", "MiB", "GiB", "TiB"];
+    let size = bytes / 1024;
+    let unit = 0;
+    while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit++; }
+    return size.toFixed(2) + " " + units[unit];
+}
+
+function formatNetworkRate(value) {
+    if (value == null || !Number.isFinite(Number(value))) return "--";
+    const bits = Number(value);
+    if (bits < 1000) return bits.toFixed(0) + " bit/s";
+    if (bits < 1000000) return (bits / 1000).toFixed(1) + " kbit/s";
+    return (bits / 1000000).toFixed(2) + " Mbit/s";
+}
+
+function consoleHistorySvg(points, stroke, suffix) {
+    if (!points.length) return '<div class="console-chart-empty">Waiting for live samples…</div>';
+    const values = points.map(point => point.value);
+    const max = Math.max(1, ...values) * 1.15;
+    const coords = values.map((value, index) => {
+        const x = points.length === 1 ? 50 : 4 + (index / (points.length - 1)) * 92;
+        const y = 54 - (value / max) * 46;
+        return x.toFixed(1) + "," + y.toFixed(1);
+    });
+    const last = values[values.length - 1];
+    const lastPoint = coords[coords.length - 1].split(",");
+    return '<svg class="console-history-svg" viewBox="0 0 100 60" role="img" aria-label="Recent values, latest ' +
+        escapeHTML(last.toFixed(2)) + " " + suffix + '">' +
+        '<path d="M4 8 H96 M4 31 H96 M4 54 H96" class="console-chart-gridline"></path>' +
+        '<polyline points="' + coords.join(" ") + '" fill="none" stroke="' + stroke +
+        '" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"></polyline>' +
+        '<circle cx="' + lastPoint[0] + '" cy="' + lastPoint[1] + '" r="1.8" fill="' + stroke + '"></circle></svg>';
+}
+
+function renderConsoleHistory(botId) {
+    const target = $("#console-history-grid");
+    if (!target) return;
+    const history = consoleMetricHistory.get(botId) || { cpu: [], memory: [] };
+    target.innerHTML =
+        '<article class="console-history-card"><div class="console-history-title">CPU usage</div>' +
+        consoleHistorySvg(history.cpu, "#8b5cf6", "%") +
+        '<div class="console-history-legend"><span><i class="legend-purple"></i> Live samples</span><span>' +
+        history.cpu.length + ' points</span></div></article>' +
+        '<article class="console-history-card"><div class="console-history-title">Memory usage</div>' +
+        consoleHistorySvg(history.memory, "#a78bfa", "MiB") +
+        '<div class="console-history-legend"><span><i class="legend-purple"></i> Live samples</span><span>' +
+        history.memory.length + ' points</span></div></article>' +
+        '<article class="console-history-card"><div class="console-history-title">Network</div>' +
+        '<div class="console-history-legend"><span><i class="legend-purple"></i> Download</span><span><i class="legend-muted"></i> Upload</span></div>' +
+        (history.networkIn.length ? consoleHistorySvg(history.networkIn, "#8b5cf6", "bit/s") + consoleHistorySvg(history.networkOut, "#a1a1aa", "bit/s") :
+        '<div class="console-chart-empty">Waiting for Docker network samples…</div>') +
+        '<div class="console-history-legend"><span>' + history.networkIn.length + ' samples</span></div></article>';
+}
+
+async function loadBotConsoleResources() {
+    if (consoleResourceRequestRunning || !activeBotId || detailMode !== "logs") return;
+    const botId = activeBotId;
+    const grid = $("#console-resource-grid");
+    if (!grid) return;
+    consoleResourceRequestRunning = true;
+    try {
+        const result = await api("/bots/" + encodeURIComponent(botId) + "/resources");
+        if (activeBotId !== botId || detailMode !== "logs") return;
+        const resource = result.resources || {};
+        const running = resource.running === true;
+        const cpu = resource.cpuPercent != null && Number.isFinite(Number(resource.cpuPercent)) ? Number(resource.cpuPercent) : null;
+        const memory = resource.memoryMB != null && Number.isFinite(Number(resource.memoryMB)) ? Number(resource.memoryMB) : null;
+        const networkRx = running && resource.networkRxBytes != null ? Number(resource.networkRxBytes) : null;
+        const networkTx = running && resource.networkTxBytes != null ? Number(resource.networkTxBytes) : null;
+        rememberConsoleMetrics(botId, running ? cpu : null, running ? memory : null, networkRx, networkTx);
+        const networkCard = $("#console-network-card");
+        if (networkCard) {
+            const inbound = networkRx === null ? "Not reported" : formatStorageBytes(networkRx);
+            const outbound = networkTx === null ? "Not reported" : formatStorageBytes(networkTx);
+            const rates = consoleMetricHistory.get(botId);
+            const latestIn = rates?.networkIn.at(-1)?.value;
+            const latestOut = rates?.networkOut.at(-1)?.value;
+            networkCard.innerHTML =
+                '<div class="console-traffic-heading"><span class="console-traffic-icon network">◎</span><strong>Network</strong><span class="console-data-status">' +
+                (networkRx === null ? "NOT REPORTED" : "LIVE") + '</span></div>' +
+                '<strong class="console-traffic-value">↓ ' + escapeHTML(inbound) + ' &nbsp; ↑ ' + escapeHTML(outbound) + '</strong>' +
+                '<div class="console-traffic-empty">Downloaded / uploaded · ' +
+                escapeHTML(formatNetworkRate(latestIn)) + ' / ' + escapeHTML(formatNetworkRate(latestOut)) + '</div>';
+        }
+        const diskCard = $("#console-disk-card");
+        if (diskCard) {
+            diskCard.innerHTML =
+                '<div class="console-traffic-heading"><span class="console-traffic-icon disk">▤</span><strong>Bot files</strong><span class="console-data-status">' +
+                (resource.diskBytes == null ? "NOT REPORTED" : "MEASURED") + '</span></div>' +
+                '<strong class="console-traffic-value">' + escapeHTML(formatStorageBytes(resource.diskBytes)) + '</strong>' +
+                '<div class="console-traffic-empty">Total size of files in this bot\'s storage folder · refreshed every 30 seconds</div>';
+        }
+        const cpuText = running && cpu !== null ? cpu.toFixed(2) + "%" : "--";
+        const memoryText = running && memory !== null ? memory.toFixed(2) + " MiB" : "--";
+        const cpuWidth = cpu === null ? 0 : Math.min(100, Math.max(0, cpu));
+        grid.innerHTML =
+            '<article class="console-metric-card cpu"><div class="console-metric-label"><span class="console-metric-symbol">▦</span> CPU LOAD</div><strong>' + escapeHTML(cpuText) +
+            '</strong><div class="console-metric-track"><div class="console-metric-fill cpu-fill" style="width:' + cpuWidth +
+            '%"></div></div><div class="console-mini-spark cpu-spark"></div></article>' +
+            '<article class="console-metric-card memory"><div class="console-metric-label"><span class="console-metric-symbol">▣</span> MEMORY (RSS)</div><strong>' + escapeHTML(memoryText) +
+            '</strong><small>Resident memory · container limit not reported</small></article>';
+        const processStatus = $("#console-process-status");
+        if (processStatus) {
+            processStatus.textContent = running ? "● RUNNING" : "● " + String(resource.status || "OFFLINE").toUpperCase();
+            processStatus.classList.toggle("online", running);
+            processStatus.classList.toggle("offline", !running);
+        }
+        const serverName = $("#console-server-name");
+        const serverEntry = $("#console-server-entry");
+        const serverPid = $("#console-server-pid");
+        const serverUptime = $("#console-server-uptime");
+        const selectedBot = bots.find(item => item.id === botId);
+        if (serverName) serverName.textContent = selectedBot?.name || resource.name || "Bot server";
+        if (serverEntry) serverEntry.textContent = selectedBot?.entry_file || "--";
+        if (serverPid) serverPid.textContent = running && resource.pid != null ? String(resource.pid) : "--";
+        if (serverUptime) serverUptime.textContent = running ? formatUptime(resource.uptimeSeconds) : "--";
+        const updated = $("#console-resource-status");
+        if (updated) updated.textContent = "Updated " + new Date().toLocaleTimeString();
+        renderConsoleHistory(botId);
+    } catch (error) {
+        if (activeBotId === botId) {
+            grid.innerHTML = '<div class="console-resource-empty">' + escapeHTML(error.message) + '</div>';
+            const updated = $("#console-resource-status");
+            if (updated) updated.textContent = "Metrics unavailable";
+        }
+    } finally {
+        consoleResourceRequestRunning = false;
+    }
+}
 
 
 async function deleteBotEnvironmentVariable(name) {
@@ -1470,25 +1797,117 @@ async function loadDetails() {
 
     try {
         if (detailMode === "logs") {
+            const botId = escapeHTML(activeBotId);
             target.innerHTML = `
-                <div class="log-toolbar">
-                    <div class="log-controls">
-                        <button class="small-btn" data-log-action="pause">
-                            Pause
-                        </button>
-                        <button class="small-btn" data-log-action="refresh">
-                            Refresh
-                        </button>
-                        <button class="small-btn" data-log-action="clear">
-                            Clear view
-                        </button>
+                <div class="console-screen">
+                <header class="console-workspace-header">
+                    <div class="console-workspace-brand"><strong>NEXHOST</strong><span>Control Panel</span></div>
+                    <div class="console-workspace-actions"><span class="console-header-live"><i></i> LIVE MONITORING</span><button type="button" class="console-screen-close" data-close="details-modal" aria-label="Close console">×</button></div>
+                </header>
+                <section class="console-server-overview">
+                    <div class="console-server-identity">
+                        <div class="console-server-title-row">
+                            <h2 id="console-server-name">Loading server...</h2>
+                            <span id="console-process-status" class="console-live-state">CHECKING</span>
+                        </div>
+                        <div class="console-server-meta">
+                            <span>NODE.JS SERVER</span>
+                            <span>Entry: <strong id="console-server-entry">--</strong></span>
+                            <span>PID: <strong id="console-server-pid">--</strong></span>
+                            <span>Uptime: <strong id="console-server-uptime">--</strong></span>
+                        </div>
                     </div>
-                    <span id="log-refresh-status">Auto-refresh: ON</span>
+                    <div class="console-process-controls">
+                        <button type="button" class="console-start-btn" data-action="start" data-id="${botId}">▶ Start</button>
+                        <button type="button" class="console-restart-btn" data-action="restart" data-id="${botId}">↻ Restart</button>
+                        <button type="button" class="console-stop-btn" data-action="stop" data-id="${botId}">■ Stop</button>
+                    </div>
+                </section>
+                <div class="console-live-grid">
+                <section class="console-terminal-card console-live-output">
+                    <div class="console-terminal-heading">
+                        <span><i class="console-terminal-dot"></i> LIVE CONSOLE</span>
+                        <span id="log-refresh-status">● AUTO-REFRESH: ON</span>
+                        <div class="log-controls">
+                            <button class="small-btn" data-log-action="pause">Ⅱ Pause</button>
+                            <button class="small-btn" data-log-action="refresh">↻ Refresh</button>
+                            <button class="small-btn" data-log-action="clear">▤ Clear</button>
+                        </div>
+                    </div>
+                    <pre class="log-output" aria-live="polite"></pre>
+                    <div class="console-stream-status"><i></i> Console active · Streaming live logs</div>
+                </section>
+                <aside class="console-resource-rail">
+                    <div id="console-resource-grid" class="console-metric-grid">
+                        <div class="console-resource-empty">Loading resource data…</div>
+                    </div>
+                </aside>
                 </div>
-                <pre class="log-output" aria-live="polite"></pre>
+                <section class="console-traffic-grid">
+                    <article id="console-network-card" class="console-traffic-card">
+                        <div class="console-traffic-heading"><span class="console-traffic-icon network">◎</span><strong>Network</strong><span class="console-data-status">NOT REPORTED</span></div>
+                        <strong class="console-traffic-value">Network counters unavailable</strong>
+                        <div class="console-traffic-empty">Live inbound and outbound traffic will appear when the runtime exposes container network counters.</div>
+                    </article>
+                    <article id="console-disk-card" class="console-traffic-card">
+                        <div class="console-traffic-heading"><span class="console-traffic-icon disk">▤</span><strong>Disk</strong><span class="console-data-status">NOT REPORTED</span></div>
+                        <strong class="console-traffic-value">Disk usage unavailable</strong>
+                        <div class="console-traffic-empty">Container storage usage is not currently measured by this runtime.</div>
+                    </article>
+                </section>
+
+                <section class="console-history-section">
+                    <div class="console-history-header"><div><strong>History</strong><span>Resource samples collected during this console session</span></div><span class="console-history-note">SESSION HISTORY</span></div>
+                    <div id="console-history-grid" class="console-history-grid"><div class="console-chart-empty">Collecting resource samples…</div></div>
+                </section>
+                <p id="console-resource-status" class="console-resource-updated">Waiting for resource data…</p>
+                </div>
             `;
 
-            await loadBotLogs();
+            await Promise.all([
+                loadBotLogs(),
+                loadBotConsoleResources()
+            ]);
+        } else if (detailMode === "terminal") {
+            const bot = bots.find(item => item.id === activeBotId);
+            target.innerHTML = `
+                <div class="console-screen terminal-screen">
+                    <header class="console-workspace-header">
+                        <div class="console-workspace-brand"><strong>NEXHOST</strong><span>Container Terminal</span></div>
+                        <div class="console-workspace-actions">
+                            <span class="console-header-live"><i></i> DOCKER ISOLATED</span>
+                            <button type="button" class="console-screen-close" data-close="details-modal" aria-label="Close terminal">×</button>
+                        </div>
+                    </header>
+                    <section class="console-server-overview terminal-server-overview">
+                        <div class="console-server-identity">
+                            <div class="console-server-title-row"><h2>${escapeHTML(bot ? bot.name : "Bot")}</h2><span class="console-live-state">CONTAINER TERMINAL</span></div>
+                            <div class="console-server-meta"><span>BOT CONTAINER</span><span>Working directory: <strong>/app</strong></span><span>Runs as unprivileged user</span></div>
+                        </div>
+                    </section>
+                    <section class="console-terminal-card console-command-terminal terminal-standalone">
+                        <div class="console-terminal-heading">
+                            <span><i class="console-terminal-dot"></i> CONTAINER TERMINAL · /APP</span>
+                            <button type="button" class="terminal-clear-btn" data-terminal-action="clear">Clear</button>
+                        </div>
+                        <pre id="bot-terminal-output" class="bot-terminal-output" aria-live="polite">NEXHOST isolated container terminal.
+Commands run as the bot's unprivileged container user.
+Each command starts in /app. Use: cd folder && command
+
+</pre>
+                        <form id="bot-terminal-form" class="bot-terminal-form">
+                            <label for="bot-terminal-command">/app $</label>
+                            <input id="bot-terminal-command" type="text" placeholder="Checking runtime..."
+                                autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1500"
+                                aria-label="Command to run inside this bot container" disabled>
+                            <button id="bot-terminal-submit" type="submit" disabled>Run</button>
+                        </form>
+                        <p id="bot-terminal-status-note" class="bot-terminal-note">Checking Docker runtime availability...</p>
+                    </section>
+                    <p class="console-terminal-safety">Commands execute only inside this bot's managed Docker container. Each command starts in /app.</p>
+                </div>
+            `;
+            await loadBotTerminalStatus(activeBotId);
         } else if (detailMode === "deployments") {
             const result = await api(
                 `/bots/${encodeURIComponent(activeBotId)}/deployments`
@@ -1709,6 +2128,12 @@ document.addEventListener("click", event => {
         refreshFileList();
     }
 
+    const terminalAction = event.target.closest("[data-terminal-action]");
+    if (terminalAction?.dataset.terminalAction === "clear") {
+        const terminalOutput = $("#bot-terminal-output");
+        if (terminalOutput) terminalOutput.textContent = "";
+    }
+
     const logAction = event.target.closest("[data-log-action]");
     if (logAction) {
         const action = logAction.dataset.logAction;
@@ -1767,6 +2192,11 @@ document.addEventListener("click", event => {
 
 
 document.addEventListener("submit", async event => {
+    if (event.target.id === "bot-terminal-form") {
+        await submitBotTerminalCommand(event);
+        return;
+    }
+
     if (event.target.id === "startup-config-form") {
         event.preventDefault();
 
@@ -1849,6 +2279,20 @@ document.addEventListener("submit", async event => {
                     button.disabled = false;
             button.textContent = "Import Repository";
         }
+    }
+});
+
+document.addEventListener("keydown", event => {
+    if (event.target.id !== "bot-terminal-command") return;
+
+    if (event.key === "ArrowUp" && terminalCommandHistory.length) {
+        event.preventDefault();
+        terminalHistoryIndex = Math.max(0, terminalHistoryIndex - 1);
+        event.target.value = terminalCommandHistory[terminalHistoryIndex] || "";
+    } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        terminalHistoryIndex = Math.min(terminalCommandHistory.length, terminalHistoryIndex + 1);
+        event.target.value = terminalCommandHistory[terminalHistoryIndex] || "";
     }
 });
 
@@ -1960,11 +2404,11 @@ setInterval(() => {
         loadResources();
 
         if (
-            logAutoRefresh &&
             !$("#details-modal").classList.contains("hidden") &&
             detailMode === "logs"
         ) {
-            loadBotLogs();
+            if (logAutoRefresh) loadBotLogs();
+            loadBotConsoleResources();
         }
     }
 }, 3000);
@@ -2141,3 +2585,23 @@ document.addEventListener("click", event => {
         if (window.innerWidth > 800) closeMobileNav();
     });
 })();
+
+
+/* Console and file navigation shortcuts */
+document.addEventListener("click", event => {
+    const button = event.target.closest("[data-open-bot-view]");
+    if (!button) return;
+
+    closeMobileNav();
+    const selectedBot = bots.find(item => item.id === activeBotId) || bots[0];
+    if (!selectedBot) {
+        switchView("bots");
+        notify("Create a bot before opening its console or files.");
+        return;
+    }
+
+    document.querySelectorAll(".nav-item").forEach(item => {
+        item.classList.toggle("active", item === button);
+    });
+    openDetails(selectedBot.id, button.dataset.openBotView);
+});

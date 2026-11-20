@@ -525,7 +525,41 @@ function getBotLogs(botId, ownerId, lines = 50) {
 const CPU_CLOCK_TICKS = 100;
 const cpuSamples = new Map();
 
-function getBotResourceUsage(botId, ownerId) {
+
+const storageUsageCache = new Map();
+async function measureBotStorage(botId) {
+    const cached = storageUsageCache.get(botId);
+    if (cached && Date.now() - cached.checkedAt < 30000) return cached.bytes;
+    const root = path.resolve(BOTS_DIR, botId);
+    if (!root.startsWith(BOTS_DIR + path.sep)) return null;
+    let totalBytes = 0;
+    let visited = 0;
+    const pending = [root];
+    while (pending.length && visited < 20000) {
+        const directory = pending.pop();
+        let entries;
+        try {
+            entries = await fs.promises.readdir(directory, { withFileTypes: true });
+        } catch (error) {
+            if (error.code === "ENOENT") continue;
+            throw error;
+        }
+        for (const entry of entries) {
+            if (++visited > 20000) break;
+            const fullPath = path.join(directory, entry.name);
+            if (entry.isDirectory()) pending.push(fullPath);
+            else if (entry.isFile()) {
+                try { totalBytes += (await fs.promises.stat(fullPath)).size; }
+                catch (error) { if (error.code !== "ENOENT") throw error; }
+            }
+        }
+    }
+    if (visited >= 20000) return null;
+    storageUsageCache.set(botId, { bytes: totalBytes, checkedAt: Date.now() });
+    return totalBytes;
+}
+
+async function getBotResourceUsage(botId, ownerId) {
     const bot = getOwnedBot(botId, ownerId);
 
     if (!bot) throw new Error("Bot not found.");
@@ -540,6 +574,9 @@ function getBotResourceUsage(botId, ownerId) {
             pid: null,
             cpuPercent: null,
             memoryMB: null,
+            networkRxBytes: null,
+            networkTxBytes: null,
+            diskBytes: await measureBotStorage(botId),
             uptimeSeconds: null
         };
     }
@@ -611,6 +648,9 @@ function getBotResourceUsage(botId, ownerId) {
                 ? null
                 : Number(cpuPercent.toFixed(2)),
             memoryMB: Number(memoryMB.toFixed(2)),
+            networkRxBytes: null,
+            networkTxBytes: null,
+            diskBytes: await measureBotStorage(botId),
             uptimeSeconds
         };
 
@@ -623,6 +663,9 @@ function getBotResourceUsage(botId, ownerId) {
                 pid,
                 cpuPercent: null,
                 memoryMB: null,
+                networkRxBytes: null,
+                networkTxBytes: null,
+                diskBytes: await measureBotStorage(botId),
                 uptimeSeconds: null
             };
         }
