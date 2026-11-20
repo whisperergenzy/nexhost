@@ -1170,6 +1170,13 @@ async function rollbackBot(botId, deploymentId) {
 }
 
 async function openDetails(id, mode = "logs") {
+    if (activeBotId && activeBotId !== id && terminalAbortController) {
+        terminalAbortController.abort();
+    }
+    if (activeBotId !== id) {
+        terminalCommandHistory = [];
+        terminalHistoryIndex = 0;
+    }
     activeBotId = id;
     detailMode = mode;
 
@@ -1254,6 +1261,9 @@ function appendTerminalOutput(value) {
     const output = $("#bot-terminal-output");
     if (!output) return;
     output.textContent += value;
+    if (output.textContent.length > 100000) {
+        output.textContent = output.textContent.slice(-100000);
+    }
     output.scrollTop = output.scrollHeight;
 }
 
