@@ -1982,7 +1982,7 @@ async function loadOwnerDashboard() {
     const customerList = $("#owner-customers-list");
     const ticketList = $("#owner-tickets-list");
 
-    customerList.innerHTML = '<tr><td colspan="3">Loading customers...</td></tr>';
+    customerList.innerHTML = '<tr><td colspan="5">Loading registered users...</td></tr>';
     ticketList.innerHTML = '<tr><td colspan="6">Loading tickets...</td></tr>';
 
     try {
@@ -2006,11 +2006,13 @@ async function loadOwnerDashboard() {
 
         if (!result.customers || !result.customers.length) {
             customerList.innerHTML =
-                '<tr><td colspan="3">No customers registered yet.</td></tr>';
+                '<tr><td colspan="5">No registered accounts yet.</td></tr>';
         } else {
             customerList.innerHTML = result.customers.map(customer => `
                 <tr>
+                    <td>${escapeHTML(customer.username || "—")}</td>
                     <td>${escapeHTML(customer.email)}</td>
+                    <td>${escapeHTML(customer.role)}</td>
                     <td>${dateText(customer.created_at)}</td>
                     <td>${Number(customer.ticket_count) || 0}</td>
                 </tr>
@@ -2048,7 +2050,7 @@ async function loadOwnerDashboard() {
         console.error("[OWNER DASHBOARD]", error);
 
         customerList.innerHTML =
-            '<tr><td colspan="3">Unable to load customers.</td></tr>';
+            '<tr><td colspan="5">Unable to load registered users.</td></tr>';
 
         ticketList.innerHTML =
             '<tr><td colspan="6">Unable to load tickets. Refresh to retry.</td></tr>';
