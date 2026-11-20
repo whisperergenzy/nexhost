@@ -1170,7 +1170,10 @@ async function rollbackBot(botId, deploymentId) {
 }
 
 async function openDetails(id, mode = "logs") {
-    if (activeBotId && activeBotId !== id && terminalAbortController) {
+    if (
+        terminalAbortController &&
+        (activeBotId !== id || (detailMode === "terminal" && mode !== "terminal"))
+    ) {
         terminalAbortController.abort();
     }
     if (activeBotId !== id) {
