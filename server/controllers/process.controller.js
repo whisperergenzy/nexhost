@@ -3,7 +3,11 @@ const manager = require("../services/process-manager");
 function handleError(res, error) {
     const status = error.message === "Bot not found."
         ? 404
-        : error.code === "BOT_RUNNING_PLATFORM_LIMIT"
+        : error.code === "BOT_NOT_RUNNING"
+            ? 409
+            : error.code === "BOT_TERMINAL_BUSY"
+                ? 429
+                : error.code === "BOT_RUNNING_PLATFORM_LIMIT"
             ? 503
             : error.code === "BOT_RUNNING_ACCOUNT_LIMIT"
                 ? 429
@@ -90,6 +94,68 @@ module.exports.restart = async function(req, res) {
     }
 };
 
+
+
+module.exports.terminal = async function(req, res) {
+    if (typeof manager.runBotTerminalCommand !== "function") {
+        return res.status(503).json({
+            success: false,
+            message: "The interactive terminal requires the Docker runtime."
+        });
+    }
+
+    const abortController = new AbortController();
+    let streaming = false;
+
+    req.on("aborted", () => abortController.abort());
+    res.on("close", () => {
+        if (!res.writableEnded) abortController.abort();
+    });
+
+    try {
+        const result = await manager.runBotTerminalCommand(
+            req.params.id,
+            req.user.id,
+            req.body?.command,
+            () => {
+                streaming = true;
+                res.status(200);
+                res.set({
+                    "Content-Type": "text/plain; charset=utf-8",
+                    "Cache-Control": "no-store, no-transform",
+                    "X-Content-Type-Options": "nosniff",
+                    "X-Accel-Buffering": "no"
+                });
+                res.flushHeaders();
+            },
+            chunk => {
+                if (!res.destroyed) res.write(chunk);
+            },
+            abortController.signal
+        );
+
+        if (res.destroyed || abortController.signal.aborted) return;
+
+        if (result.timedOut) {
+            res.write("\n[Command timed out after 15 seconds.]\n");
+        }
+
+        if (result.outputLimited) {
+            res.write("\n[Output limit reached: 256 KiB.]\n");
+        }
+
+        res.end("\n[exit code: " + (result.exitCode ?? "unknown") + "]\n");
+    } catch (error) {
+        if (streaming) {
+            if (!res.destroyed && !res.writableEnded) {
+                res.end("\n[terminal error] " + (error.message || "Command failed.") + "\n");
+            }
+            return;
+        }
+
+        return handleError(res, error);
+    }
+};
 
 module.exports.resources = async function(req, res) {
     try {
