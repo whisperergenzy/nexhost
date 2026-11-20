@@ -82,16 +82,15 @@ function validEmail(email) {
 async function register(req, res) {
     try {
         const body = req.body || {};
-        const { email, password } = body;
-
-        if (!email || !password) {
-            return res.status(400).json({
-                success: false,
-                message: "Email and password are required."
-            });
+        const { email, username, password } = body;
+        if (!email || !username || !password) {
+            return res.status(400).json({ success: false, message: "Username, email and password are required." });
         }
-
         const normalizedEmail = String(email).trim().toLowerCase();
+        const normalizedUsername = String(username).trim().toLowerCase();
+        if (!/^[a-z0-9_]{3,24}$/.test(normalizedUsername)) {
+            return res.status(400).json({ success: false, message: "Username must be 3–24 characters using letters, numbers or underscores." });
+        }
 
         if (!validEmail(normalizedEmail)) {
             return res.status(400).json({
@@ -112,8 +111,9 @@ async function register(req, res) {
         }
 
         const existingUser = db.prepare(`
-            SELECT id, email_verified FROM users WHERE email = ?
-        `).get(normalizedEmail);
+            SELECT id, email_verified FROM users
+            WHERE email = ? OR username = ? COLLATE NOCASE
+        `).get(normalizedEmail, normalizedUsername);
 
         if (existingUser) {
             return res.status(409).json({
@@ -126,9 +126,9 @@ async function register(req, res) {
         const passwordHash = await hashPassword(password);
 
         db.prepare(`
-            INSERT INTO users (id, email, password_hash, email_verified)
-            VALUES (?, ?, ?, 0)
-        `).run(userId, normalizedEmail, passwordHash);
+            INSERT INTO users (id, username, email, password_hash, email_verified)
+            VALUES (?, ?, ?, ?, 0)
+        `).run(userId, normalizedUsername, normalizedEmail, passwordHash);
 
         try {
             await issueVerificationCode(userId, normalizedEmail);
@@ -161,34 +161,21 @@ async function register(req, res) {
 async function login(req, res) {
     try {
         const body = req.body || {};
-        const { email, password } = body;
-
-        if (
-            typeof email !== "string" ||
-            typeof password !== "string" ||
-            !email.trim() ||
-            !password
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "Email and password are required."
-            });
+        const identifier = typeof body.identifier === "string" ? body.identifier.trim()
+            : typeof body.email === "string" ? body.email.trim() : "";
+        const { password } = body;
+        if (!identifier || typeof password !== "string" || !password) {
+            return res.status(400).json({ success: false, message: "Username or email and password are required." });
         }
-
-        const normalizedEmail = email.trim().toLowerCase();
-
-        if (!validEmail(normalizedEmail) || password.length > 128) {
-            return res.status(401).json({
-                success: false,
-                message: "Invalid email or password."
-            });
+        const normalizedIdentifier = identifier.toLowerCase();
+        if (identifier.length > 254 || password.length > 128) {
+            return res.status(401).json({ success: false, message: "Invalid username/email or password." });
         }
-
         const user = db.prepare(`
-            SELECT id, email, password_hash, role, email_verified
+            SELECT id, username, email, password_hash, role, email_verified
             FROM users
-            WHERE email = ?
-        `).get(normalizedEmail);
+            WHERE email = ? COLLATE NOCASE OR username = ? COLLATE NOCASE
+        `).get(normalizedIdentifier, normalizedIdentifier);
 
         // Perform the same password-hash work for unknown accounts to reduce
         // response-time differences that could reveal registered email addresses.
@@ -200,7 +187,7 @@ async function login(req, res) {
         if (!user || !passwordMatches) {
             return res.status(401).json({
                 success: false,
-                message: "Invalid email or password."
+                message: "Invalid username/email or password."
             });
         }
 
@@ -219,6 +206,7 @@ async function login(req, res) {
             message: "Login successful.",
             user: {
                 id: user.id,
+                username: user.username,
                 email: user.email,
                 role: user.role
             },
@@ -452,7 +440,7 @@ async function resendVerificationCode(req, res) {
 function me(req, res) {
     try {
         const user = db.prepare(`
-            SELECT id, email, role, created_at, updated_at
+            SELECT id, username, email, role, created_at, updated_at
             FROM users
             WHERE id = ?
         `).get(req.user.id);
