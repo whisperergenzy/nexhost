@@ -123,6 +123,7 @@ function renderAccount() {
 
     $("#account-email").textContent = currentUser.email;
     $("#account-email-detail").textContent = currentUser.email;
+    $("#account-username").textContent = currentUser.username || "Not available";
     $("#account-id").textContent = currentUser.id;
     $("#account-role").textContent = currentUser.role;
     $("#account-created").textContent =
