@@ -1,6 +1,6 @@
 const { Pool } = require("pg");
 const fs = require("node:fs");
-const path = require("node:path");
+const { runPostgresMigrations } = require("./postgres-migrations");
 
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
@@ -83,6 +83,11 @@ async function withTransaction(callback, options = {}) {
     }
 }
 
+async function migratePostgresSchema() {
+    assertConfigured();
+    await runPostgresMigrations({ query, withTransaction });
+}
+
 async function initializeDatabase() {
     assertConfigured();
 
@@ -105,5 +110,6 @@ module.exports = {
     query,
     withTransaction,
     initializeDatabase,
+    migratePostgresSchema,
     closeDatabase
 };
