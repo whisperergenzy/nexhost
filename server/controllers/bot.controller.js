@@ -1,5 +1,5 @@
 const crypto = require("node:crypto");
-const { db } = require("../../database/db");
+const { query } = require("../../database/postgres");
 const botConfigService = require("../services/bot-config.service");
 const deploymentService = require("../services/deployment.service");
 const { downloadGitHubRepository } = require("../services/github-import.service");
@@ -55,11 +55,11 @@ async function createBot(req, res) {
             entryFile
         });
 
-        const bot = db.prepare(`
-            SELECT ${botFields}
-            FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(id, req.user.id);
+        const botResult = await query(
+            `SELECT ${botFields} FROM bots WHERE id = $1 AND owner_id = $2`,
+            [id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         return res.status(201).json({
             success: true,
@@ -91,14 +91,13 @@ async function createBot(req, res) {
     }
 }
 
-function listBots(req, res) {
+async function listBots(req, res) {
     try {
-        const bots = db.prepare(`
-            SELECT ${botFields}
-            FROM bots
-            WHERE owner_id = ?
-            ORDER BY created_at DESC
-        `).all(req.user.id);
+        const botResult = await query(
+            `SELECT ${botFields} FROM bots WHERE owner_id = $1 ORDER BY created_at DESC`,
+            [req.user.id]
+        );
+        const bots = botResult.rows;
 
         return res.json({
             success: true,
@@ -116,13 +115,13 @@ function listBots(req, res) {
     }
 }
 
-function getBot(req, res) {
+async function getBot(req, res) {
     try {
-        const bot = db.prepare(`
-            SELECT ${botFields}
-            FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(req.params.id, req.user.id);
+        const botResult = await query(
+            `SELECT ${botFields} FROM bots WHERE id = $1 AND owner_id = $2`,
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -146,7 +145,7 @@ function getBot(req, res) {
     }
 }
 
-function updateBot(req, res) {
+async function updateBot(req, res) {
     try {
         const { name, entryFile } = req.body;
 
@@ -178,10 +177,11 @@ function updateBot(req, res) {
             });
         }
 
-        const existing = db.prepare(`
-            SELECT id FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(req.params.id, req.user.id);
+        const existingResult = await query(
+            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+            [req.params.id, req.user.id]
+        );
+        const existing = existingResult.rows[0];
 
         if (!existing) {
             return res.status(404).json({
@@ -191,32 +191,32 @@ function updateBot(req, res) {
         }
 
         if (name !== undefined && entryFile !== undefined) {
-            db.prepare(`
-                UPDATE bots
-                SET name = ?, entry_file = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ? AND owner_id = ?
-            `).run(name, entryFile, req.params.id, req.user.id);
+            await query(
+                `UPDATE bots SET name = $1, entry_file = $2, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = $3 AND owner_id = $4`,
+                [name, entryFile, req.params.id, req.user.id]
+            );
 
         } else if (name !== undefined) {
-            db.prepare(`
-                UPDATE bots
-                SET name = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ? AND owner_id = ?
-            `).run(name, req.params.id, req.user.id);
+            await query(
+                `UPDATE bots SET name = $1, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = $2 AND owner_id = $3`,
+                [name, req.params.id, req.user.id]
+            );
 
         } else {
-            db.prepare(`
-                UPDATE bots
-                SET entry_file = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ? AND owner_id = ?
-            `).run(entryFile, req.params.id, req.user.id);
+            await query(
+                `UPDATE bots SET entry_file = $1, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = $2 AND owner_id = $3`,
+                [entryFile, req.params.id, req.user.id]
+            );
         }
 
-        const bot = db.prepare(`
-            SELECT ${botFields}
-            FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(req.params.id, req.user.id);
+        const botResult = await query(
+            `SELECT ${botFields} FROM bots WHERE id = $1 AND owner_id = $2`,
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         return res.json({
             success: true,
@@ -225,7 +225,7 @@ function updateBot(req, res) {
         });
 
     } catch (error) {
-        if (error.code === "ERR_SQLITE_ERROR" && error.message.includes("UNIQUE")) {
+        if (error.code === "23505") {
             return res.status(409).json({
                 success: false,
                 message: "A bot with this name already exists."
