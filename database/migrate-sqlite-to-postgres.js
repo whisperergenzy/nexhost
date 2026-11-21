@@ -160,7 +160,7 @@ function inspectSource(database) {
 function verifyConfigurationKey(source, requireConfiguredKey) {
     if (source.counts.bot_environment_variables === 0) return;
 
-    const keyPath = path.join(path.dirname(SQLITE_PATH), "config-encryption.key");
+    const keyPath = storage.encryptionKey;
     if (!fs.existsSync(keyPath)) {
         throw new Error(
             "Encrypted bot variables exist, but the source configuration key file is missing. Do not migrate until the original key is recovered."
