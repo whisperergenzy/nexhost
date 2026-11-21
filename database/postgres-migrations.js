@@ -334,6 +334,8 @@ async function runPostgresMigrations(database) {
         )
     `);
 
+    const newlyApplied = [];
+
     await database.withTransaction(async client => {
         // A single transaction and advisory lock prevent two app instances
         // from applying the same migration concurrently.
@@ -363,11 +365,15 @@ async function runPostgresMigrations(database) {
                 [migration.version]
             );
 
-            console.log(
-                `[POSTGRES] Migration ${migration.version} applied: ${migration.name}.`
-            );
+            newlyApplied.push(migration);
         }
     });
+
+    for (const migration of newlyApplied) {
+        console.log(
+            `[POSTGRES] Migration ${migration.version} applied: ${migration.name}.`
+        );
+    }
 }
 
 module.exports = { MIGRATIONS, runPostgresMigrations };
