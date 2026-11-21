@@ -11,7 +11,7 @@ const SCRYPT_OPTIONS = {
 
 const DUMMY_PASSWORD_HASH =
     "00000000000000000000000000000000:f5281f75d853f2f48e5a2f933b5791f8b7f8145ac4d3cb992bef2770bd42c1aaf46cffc1a1d7567a7ddd293f1f5e8a1028928b2d882a7871bbc9a154cc597d2f";
-const { db } = require("../../database/db");
+const { query, withTransaction } = require("../../database/postgres");
 const { sendPasswordResetEmail, sendVerificationEmail } = require("../services/email.service");
 const accountDeletionService = require("../services/account-deletion.service");
 
@@ -43,30 +43,26 @@ async function generateVerificationCode() {
 async function issueVerificationCode(userId, email) {
     const verification = await generateVerificationCode();
 
-    db.prepare(`
+    await query(`
         INSERT INTO email_verification_codes
             (user_id, code_hash, salt, expires_at, attempts, last_sent_at)
-        VALUES (?, ?, ?, ?, 0, CURRENT_TIMESTAMP)
+        VALUES ($1, $2, $3, $4, 0, CURRENT_TIMESTAMP)
         ON CONFLICT(user_id) DO UPDATE SET
-            code_hash = excluded.code_hash,
-            salt = excluded.salt,
-            expires_at = excluded.expires_at,
+            code_hash = EXCLUDED.code_hash,
+            salt = EXCLUDED.salt,
+            expires_at = EXCLUDED.expires_at,
             attempts = 0,
             last_sent_at = CURRENT_TIMESTAMP,
             created_at = CURRENT_TIMESTAMP
-    `).run(
-        userId,
-        verification.codeHash,
-        verification.salt,
-        verification.expiresAt
-    );
+    `, [userId, verification.codeHash, verification.salt, verification.expiresAt]);
 
     try {
         await sendVerificationEmail(email, verification.code);
     } catch (error) {
-        db.prepare(
-            "DELETE FROM email_verification_codes WHERE user_id = ?"
-        ).run(userId);
+        await query(
+            "DELETE FROM email_verification_codes WHERE user_id = $1",
+            [userId]
+        );
 
         throw error;
     }
@@ -111,10 +107,11 @@ async function register(req, res) {
             });
         }
 
-        const existingUser = db.prepare(`
+        const existingResult = await query(`
             SELECT id, email_verified FROM users
-            WHERE email = ? OR username = ? COLLATE NOCASE
-        `).get(normalizedEmail, normalizedUsername);
+            WHERE LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($2)
+        `, [normalizedEmail, normalizedUsername]);
+        const existingUser = existingResult.rows[0] || null;
 
         if (existingUser) {
             return res.status(409).json({
@@ -126,10 +123,10 @@ async function register(req, res) {
         const userId = crypto.randomUUID();
         const passwordHash = await hashPassword(password);
 
-        db.prepare(`
+        await query(`
             INSERT INTO users (id, username, email, password_hash, email_verified)
-            VALUES (?, ?, ?, ?, 0)
-        `).run(userId, normalizedUsername, normalizedEmail, passwordHash);
+            VALUES ($1, $2, $3, $4, 0)
+        `, [userId, normalizedUsername, normalizedEmail, passwordHash]);
 
         try {
             await issueVerificationCode(userId, normalizedEmail);
@@ -172,11 +169,12 @@ async function login(req, res) {
         if (identifier.length > 254 || password.length > 128) {
             return res.status(401).json({ success: false, message: "Invalid username/email or password." });
         }
-        const user = db.prepare(`
+        const userResult = await query(`
             SELECT id, username, email, password_hash, role, email_verified
             FROM users
-            WHERE email = ? COLLATE NOCASE OR username = ? COLLATE NOCASE
-        `).get(normalizedIdentifier, normalizedIdentifier);
+            WHERE LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($2)
+        `, [normalizedIdentifier, normalizedIdentifier]);
+        const user = userResult.rows[0] || null;
 
         // Perform the same password-hash work for unknown accounts to reduce
         // response-time differences that could reveal registered email addresses.
@@ -201,7 +199,7 @@ async function login(req, res) {
             });
         }
 
-        const session = createSession(user.id);
+        const session = await createSession(user.id);
 
         return res.json({
             success: true,
@@ -244,11 +242,12 @@ async function verifyEmail(req, res) {
 
         const normalizedEmail = email.trim().toLowerCase();
 
-        const user = db.prepare(`
+        const userResult = await query(`
             SELECT id, email, email_verified
             FROM users
-            WHERE email = ?
-        `).get(normalizedEmail);
+            WHERE LOWER(email) = LOWER($1)
+        `, [normalizedEmail]);
+        const user = userResult.rows[0] || null;
 
         if (!user) {
             return res.status(400).json({
@@ -264,11 +263,12 @@ async function verifyEmail(req, res) {
             });
         }
 
-        const record = db.prepare(`
+        const recordResult = await query(`
             SELECT code_hash, salt, expires_at, attempts
             FROM email_verification_codes
-            WHERE user_id = ?
-        `).get(user.id);
+            WHERE user_id = $1
+        `, [user.id]);
+        const record = recordResult.rows[0] || null;
 
         if (!record || Date.now() > Date.parse(record.expires_at)) {
             return res.status(400).json({
@@ -298,29 +298,31 @@ async function verifyEmail(req, res) {
             crypto.timingSafeEqual(submittedHash, storedHash);
 
         if (!matches) {
-            const result = db.prepare(`
+            const result = await query(`
                 UPDATE email_verification_codes
                 SET attempts = attempts + 1
-                WHERE user_id = ?
+                WHERE user_id = $1
                   AND attempts < 5
-                  AND code_hash = ?
-                  AND salt = ?
-            `).run(user.id, record.code_hash, record.salt);
+                  AND code_hash = $2
+                  AND salt = $3
+                RETURNING user_id
+            `, [user.id, record.code_hash, record.salt]);
 
-            if (result.changes !== 1) {
+            if (result.rowCount !== 1) {
                 return res.status(429).json({
                     success: false,
                     message: "Too many attempts or confirmation code expired. Please request a new code."
                 });
             }
 
-            const updated = db.prepare(`
+            const updatedResult = await query(`
                 SELECT attempts
                 FROM email_verification_codes
-                WHERE user_id = ?
-                  AND code_hash = ?
-                  AND salt = ?
-            `).get(user.id, record.code_hash, record.salt);
+                WHERE user_id = $1
+                  AND code_hash = $2
+                  AND salt = $3
+            `, [user.id, record.code_hash, record.salt]);
+            const updated = updatedResult.rows[0] || null;
 
             return res.status(400).json({
                 success: false,
@@ -330,48 +332,36 @@ async function verifyEmail(req, res) {
             });
         }
 
-        db.exec("BEGIN IMMEDIATE");
-
-        try {
-            // Consume only the exact code that was checked above. A resend may
-            // have replaced it while scrypt was running.
-            const consumed = db.prepare(`
+        const verificationCompleted = await withTransaction(async client => {
+            const consumed = await client.query(`
                 DELETE FROM email_verification_codes
-                WHERE user_id = ?
-                  AND code_hash = ?
-                  AND salt = ?
+                WHERE user_id = $1
+                  AND code_hash = $2
+                  AND salt = $3
                   AND attempts < 5
-                  AND datetime(expires_at) > datetime('now')
-            `).run(user.id, record.code_hash, record.salt);
+                  AND expires_at > CURRENT_TIMESTAMP
+                RETURNING user_id
+            `, [user.id, record.code_hash, record.salt]);
 
-            if (consumed.changes !== 1) {
-                db.exec("ROLLBACK");
-                return res.status(400).json({
-                    success: false,
-                    message: "Invalid or expired confirmation code. Please request a new code."
-                });
-            }
+            if (consumed.rowCount !== 1) return false;
 
-            const verified = db.prepare(`
+            const verified = await client.query(`
                 UPDATE users
                 SET email_verified = 1,
                     updated_at = CURRENT_TIMESTAMP
-                WHERE id = ?
+                WHERE id = $1
                   AND email_verified = 0
-            `).run(user.id);
+                RETURNING id
+            `, [user.id]);
 
-            if (verified.changes !== 1) {
-                db.exec("ROLLBACK");
-                return res.status(400).json({
-                    success: false,
-                    message: "Unable to verify this account. Please try again."
-                });
-            }
+            return verified.rowCount === 1;
+        });
 
-            db.exec("COMMIT");
-        } catch (error) {
-            db.exec("ROLLBACK");
-            throw error;
+        if (!verificationCompleted) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid or expired confirmation code. Please request a new code."
+            });
         }
 
         return res.json({
@@ -404,21 +394,23 @@ async function resendVerificationCode(req, res) {
 
         const normalizedEmail = email.trim().toLowerCase();
 
-        const user = db.prepare(`
+        const userResult = await query(`
             SELECT id, email, email_verified
             FROM users
-            WHERE email = ?
-        `).get(normalizedEmail);
+            WHERE LOWER(email) = LOWER($1)
+        `, [normalizedEmail]);
+        const user = userResult.rows[0] || null;
 
         if (!user || user.email_verified) {
             return res.json({ success: true, message: genericMessage });
         }
 
-        const existingCode = db.prepare(`
+        const existingCodeResult = await query(`
             SELECT last_sent_at
             FROM email_verification_codes
-            WHERE user_id = ?
-        `).get(user.id);
+            WHERE user_id = $1
+        `, [user.id]);
+        const existingCode = existingCodeResult.rows[0] || null;
 
         if (existingCode) {
             const lastSent = Date.parse(existingCode.last_sent_at);
@@ -439,13 +431,14 @@ async function resendVerificationCode(req, res) {
     }
 }
 
-function me(req, res) {
+async function me(req, res) {
     try {
-        const user = db.prepare(`
+        const userResult = await query(`
             SELECT id, username, email, role, created_at, updated_at
             FROM users
-            WHERE id = ?
-        `).get(req.user.id);
+            WHERE id = $1
+        `, [req.user.id]);
+        const user = userResult.rows[0] || null;
 
         if (!user) {
             return res.status(404).json({
@@ -468,9 +461,9 @@ function me(req, res) {
     }
 }
 
-function logout(req, res) {
+async function logout(req, res) {
     try {
-        revokeSession(req.token);
+        await revokeSession(req.token);
 
         return res.json({
             success: true,
@@ -516,9 +509,11 @@ async function changePassword(req, res) {
             });
         }
 
-        const user = db.prepare(
-            "SELECT id, password_hash FROM users WHERE id = ?"
-        ).get(req.user.id);
+        const userResult = await query(
+            "SELECT id, password_hash FROM users WHERE id = $1",
+            [req.user.id]
+        );
+        const user = userResult.rows[0] || null;
 
         const passwordVerified = user
             ? await verifyPassword(currentPassword, user.password_hash)
@@ -533,34 +528,28 @@ async function changePassword(req, res) {
 
         const passwordHash = await hashPassword(newPassword);
 
-        db.exec("BEGIN IMMEDIATE");
-
-        let session;
-
-        try {
-            db.prepare(`
+        const session = await withTransaction(async client => {
+            await client.query(`
                 UPDATE users
-                SET password_hash = ?,
+                SET password_hash = $1,
                     updated_at = CURRENT_TIMESTAMP
-                WHERE id = ?
-            `).run(passwordHash, user.id);
+                WHERE id = $2
+            `, [passwordHash, user.id]);
 
-            revokeAllUserSessions(user.id);
+            await client.query(
+                "UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND revoked_at IS NULL",
+                [user.id]
+            );
 
-            db.prepare(`
+            await client.query(`
                 UPDATE password_reset_tokens
                 SET used_at = CURRENT_TIMESTAMP
-                WHERE user_id = ?
-                AND used_at IS NULL
-            `).run(user.id);
+                WHERE user_id = $1
+                  AND used_at IS NULL
+            `, [user.id]);
 
-            session = createSession(user.id);
-
-            db.exec("COMMIT");
-        } catch (error) {
-            db.exec("ROLLBACK");
-            throw error;
-        }
+            return createSession(user.id);
+        });
 
         return res.json({
             success: true,
@@ -628,12 +617,14 @@ async function forgotPassword(req, res) {
 
         const normalizedEmail = email.trim().toLowerCase();
 
-        const user = db.prepare(
-            "SELECT id, email FROM users WHERE email = ?"
-        ).get(normalizedEmail);
+        const userResult = await query(
+            "SELECT id, email FROM users WHERE LOWER(email) = LOWER($1)",
+            [normalizedEmail]
+        );
+        const user = userResult.rows[0] || null;
 
         if (user) {
-            const reset = createPasswordResetToken(user.id);
+            const reset = await createPasswordResetToken(user.id);
 
             try {
                 await sendPasswordResetEmail(user.email, reset.token);
@@ -684,7 +675,7 @@ async function resetPassword(req, res) {
             });
         }
 
-        const reset = findPasswordResetToken(token);
+        const reset = await findPasswordResetToken(token);
 
         if (!reset) {
             return res.status(400).json({
@@ -696,7 +687,7 @@ async function resetPassword(req, res) {
         const passwordHash = await hashPassword(newPassword);
 
         try {
-            completePasswordReset(
+            await completePasswordReset(
                 reset.id,
                 reset.user_id,
                 passwordHash
