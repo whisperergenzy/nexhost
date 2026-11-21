@@ -23,7 +23,6 @@ const {
     createPasswordResetToken,
     findPasswordResetToken,
     completePasswordReset,
-    revokeAllUserSessions
 } = require("../services/auth.service");
 
 async function generateVerificationCode() {
@@ -548,7 +547,7 @@ async function changePassword(req, res) {
                   AND used_at IS NULL
             `, [user.id]);
 
-            return createSession(user.id);
+            return createSession(user.id, client);
         });
 
         return res.json({
