@@ -2,7 +2,7 @@ const { spawn } = require("node:child_process");
 const resourceQuotaService = require("../services/resource-quota.service");
 const fs = require("node:fs");
 const path = require("node:path");
-const { db } = require("../../database/db");
+const { query } = require("../../database/postgres");
 const botConfigService = require("../services/bot-config.service");
 
 const BOTS_DIR = path.resolve(__dirname, "../../storage/bots");
@@ -157,59 +157,55 @@ async function removeDockerNetwork(botId) {
     }
 }
 
-function getOwnedBot(botId, ownerId) {
+async function getOwnedBot(botId, ownerId) {
     validateBotId(botId);
 
-    const bot = db.prepare(`
-        SELECT id, owner_id, name, runtime, entry_file, status
-        FROM bots
-        WHERE id = ? AND owner_id = ?
-    `).get(botId, ownerId);
+    const result = await query(
+        `SELECT id, owner_id, name, runtime, entry_file, status
+         FROM bots
+         WHERE id = $1 AND owner_id = $2`,
+        [botId, ownerId]
+    );
 
+    const bot = result.rows[0];
     if (!bot) throw new Error("Bot not found.");
-
     return bot;
 }
 
-function updateStatus(botId, status) {
-    db.prepare(`
-        UPDATE bots
-        SET status = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-    `).run(status, botId);
+async function updateStatus(botId, status) {
+    await query(
+        `UPDATE bots
+         SET status = $1, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $2`,
+        [status, botId]
+    );
 }
 
-function updateLatestDeployment(botId, status, options = {}) {
-    const deployment = db.prepare(`
-        SELECT id FROM deployments
-        WHERE bot_id = ?
-        ORDER BY version DESC
-        LIMIT 1
-    `).get(botId);
-
-    if (!deployment) return;
-
-    db.prepare(`
-        UPDATE deployments
-        SET status = ?,
-            started_at = CASE
-                WHEN ? = 1 THEN CURRENT_TIMESTAMP
-                ELSE started_at
-            END,
-            finished_at = CASE
-                WHEN ? = 1 THEN CURRENT_TIMESTAMP
-                WHEN ? = 1 THEN NULL
-                ELSE finished_at
-            END,
-            error_message = ?
-        WHERE id = ?
-    `).run(
-        status,
-        options.started ? 1 : 0,
-        options.finished ? 1 : 0,
-        options.started ? 1 : 0,
-        options.error || null,
-        deployment.id
+async function updateLatestDeployment(botId, status, options = {}) {
+    await query(
+        `UPDATE deployments
+         SET status = $1,
+             started_at = CASE WHEN $2 THEN CURRENT_TIMESTAMP ELSE started_at END,
+             finished_at = CASE
+                 WHEN $3 THEN CURRENT_TIMESTAMP
+                 WHEN $4 THEN NULL
+                 ELSE finished_at
+             END,
+             error_message = $5
+         WHERE id = (
+             SELECT id FROM deployments
+             WHERE bot_id = $6
+             ORDER BY version DESC
+             LIMIT 1
+         )`,
+        [
+            status,
+            Boolean(options.started),
+            Boolean(options.finished),
+            Boolean(options.started),
+            options.error || null,
+            botId
+        ]
     );
 }
 
@@ -291,8 +287,8 @@ async function clearMissingDockerContainer(botId, bot) {
     await resourceQuotaService.releaseBotReservation(botId);
 
     if (bot.status === "running") {
-        updateStatus(botId, "crashed");
-        updateLatestDeployment(botId, "failed", {
+        await updateStatus(botId, "crashed");
+        await updateLatestDeployment(botId, "failed", {
             finished: true,
             error: "The Docker container is no longer available."
         });
@@ -313,8 +309,8 @@ async function finalizeContainer(botId, container) {
         ? null
         : `Docker container exited unexpectedly. Exit code: ${container.State.ExitCode}`;
 
-    updateStatus(botId, status);
-    updateLatestDeployment(botId, deploymentStatus, {
+    await updateStatus(botId, status);
+    await updateLatestDeployment(botId, deploymentStatus, {
         finished: true,
         error
     });
@@ -354,7 +350,7 @@ async function startBotInternal(botId, ownerId) {
         throw new Error("Invalid DOCKER_BOT_PIDS setting.");
     }
 
-    updateLatestDeployment(botId, "starting", { started: true });
+    await updateLatestDeployment(botId, "starting", { started: true });
 
     try {
         await ensureDockerNetwork(botId);
@@ -400,8 +396,8 @@ async function startBotInternal(botId, ownerId) {
         containers.set(botId, true);
         await resourceQuotaService.markBotRunning(botId);
 
-        updateStatus(botId, "running");
-        updateLatestDeployment(botId, "running");
+        await updateStatus(botId, "running");
+        await updateLatestDeployment(botId, "running");
 
         return {
             botId,
@@ -422,8 +418,8 @@ async function startBotInternal(botId, ownerId) {
             console.error("[DOCKER NETWORK CLEANUP]", cleanupError.message);
         }
 
-        updateStatus(botId, "crashed");
-        updateLatestDeployment(botId, "failed", {
+        await updateStatus(botId, "crashed");
+        await updateLatestDeployment(botId, "failed", {
             finished: true,
             error: error.message
         });
@@ -457,7 +453,7 @@ async function startBot(botId, ownerId) {
 }
 
 async function stopBot(botId, ownerId) {
-    getOwnedBot(botId, ownerId);
+    await getOwnedBot(botId, ownerId);
 
     const container = await inspectContainer(botId);
 
@@ -476,8 +472,8 @@ async function stopBot(botId, ownerId) {
     await removeDockerNetwork(botId);
     containers.delete(botId);
     await resourceQuotaService.releaseBotReservation(botId);
-    updateStatus(botId, "stopped");
-    updateLatestDeployment(botId, "stopped", { finished: true });
+    await updateStatus(botId, "stopped");
+    await updateLatestDeployment(botId, "stopped", { finished: true });
 
     return { botId, status: "stopped" };
 }
@@ -502,12 +498,15 @@ async function getBotStatus(botId, ownerId) {
         await finalizeContainer(botId, container);
     } else {
         containers.set(botId, true);
-        updateStatus(botId, "running");
+        await updateStatus(botId, "running");
     }
 
+    const statusResult = container.State.Running
+        ? null
+        : await query("SELECT status FROM bots WHERE id = $1", [botId]);
     const currentStatus = container.State.Running
         ? "running"
-        : (db.prepare("SELECT status FROM bots WHERE id = ?").get(botId)?.status || bot.status);
+        : (statusResult.rows[0]?.status || bot.status);
 
     return {
         botId,
@@ -519,7 +518,7 @@ async function getBotStatus(botId, ownerId) {
 }
 
 async function getBotLogs(botId, ownerId, lines = 50) {
-    getOwnedBot(botId, ownerId);
+    await getOwnedBot(botId, ownerId);
 
     const count = Math.max(1, Math.min(Number(lines) || 50, 500));
 
@@ -537,7 +536,7 @@ async function getBotLogs(botId, ownerId, lines = 50) {
 
 
 async function runBotTerminalCommand(botId, ownerId, command, onStart, onOutput, signal) {
-    getOwnedBot(botId, ownerId);
+    await getOwnedBot(botId, ownerId);
 
     if (
         typeof command !== "string" ||
@@ -716,8 +715,11 @@ async function getBotResourceUsage(botId, ownerId) {
         if (container) finalizeContainer(botId, container);
         else clearMissingDockerContainer(botId, bot);
 
+        const statusResult = container
+            ? await query("SELECT status FROM bots WHERE id = $1", [botId])
+            : null;
         const currentStatus = container
-            ? (db.prepare("SELECT status FROM bots WHERE id = ?").get(botId)?.status || bot.status)
+            ? (statusResult.rows[0]?.status || bot.status)
             : (bot.status === "running" ? "crashed" : bot.status);
 
         return {
@@ -787,10 +789,10 @@ async function getBotResourceUsage(botId, ownerId) {
 }
 
 async function recoverStaleBots() {
-    const bots = db.prepare(`
-        SELECT id, status FROM bots
-        WHERE status = 'running'
-    `).all();
+    const botResult = await query(
+        "SELECT id, status FROM bots WHERE status = 'running'"
+    );
+    const bots = botResult.rows;
 
     for (const bot of bots) {
         try {
@@ -804,8 +806,8 @@ async function recoverStaleBots() {
             if (container) {
                 await finalizeContainer(bot.id, container);
             } else {
-                updateStatus(bot.id, "crashed");
-                updateLatestDeployment(bot.id, "failed", {
+                await updateStatus(bot.id, "crashed");
+                await updateLatestDeployment(bot.id, "failed", {
                     finished: true,
                     error: "NEXHOST restarted and the Docker container was not found."
                 });
@@ -820,10 +822,10 @@ async function recoverStaleBots() {
 }
 
 async function stopAll() {
-    const bots = db.prepare(`
-        SELECT id, owner_id FROM bots
-        WHERE status = 'running'
-    `).all();
+    const botResult = await query(
+        "SELECT id, owner_id FROM bots WHERE status = 'running'"
+    );
+    const bots = botResult.rows;
 
     const results = await Promise.allSettled(
         bots.map(bot => stopBot(bot.id, bot.owner_id))
