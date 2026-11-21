@@ -1,3 +1,5 @@
+require("dotenv").config();
+
 const { DatabaseSync } = require("node:sqlite");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -155,7 +157,7 @@ function inspectSource(database) {
     };
 }
 
-function verifyConfigurationKey(source) {
+function verifyConfigurationKey(source, requireConfiguredKey) {
     if (source.counts.bot_environment_variables === 0) return;
 
     const keyPath = path.join(path.dirname(SQLITE_PATH), "config-encryption.key");
@@ -177,9 +179,15 @@ function verifyConfigurationKey(source) {
 
     const configured = process.env.NEXHOST_CONFIG_ENCRYPTION_KEY;
     if (!configured) {
-        throw new Error(
-            "Encrypted bot variables exist. Set NEXHOST_CONFIG_ENCRYPTION_KEY to the base64 encoding of the original 32-byte key before applying the migration."
+        if (requireConfiguredKey) {
+            throw new Error(
+                "Encrypted bot variables exist. Set NEXHOST_CONFIG_ENCRYPTION_KEY to the base64 encoding of the original 32-byte key before applying the migration."
+            );
+        }
+        console.log(
+            "WARNING: encrypted bot variables exist; apply mode will require NEXHOST_CONFIG_ENCRYPTION_KEY to match the source key file."
         );
+        return;
     }
 
     const configuredKey = Buffer.from(configured, "base64");
@@ -318,7 +326,7 @@ async function main() {
             console.log(`  ${table}: ${count}`);
         }
 
-        verifyConfigurationKey(source);
+        verifyConfigurationKey(source, apply);
 
         if (!apply) {
             console.log("\nDry run only. No PostgreSQL data was changed.");
