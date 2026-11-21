@@ -241,10 +241,10 @@ async function startBotInternal(botId, ownerId) {
     child.stdout.on("data", data => writeBoundedLog(record, data));
     child.stderr.on("data", data => writeBoundedLog(record, data));
 
-    function finalize(status, deploymentStatus, errorMessage = null) {
+    async function finalize(status, deploymentStatus, errorMessage = null) {
         if (record.finalized) return;
         record.finalized = true;
-        resourceQuotaService.releaseBotReservation(botId);
+        await resourceQuotaService.releaseBotReservation(botId);
 
         if (record.resourceMonitor) {
             clearInterval(record.resourceMonitor);
@@ -275,7 +275,9 @@ async function startBotInternal(botId, ownerId) {
     }
 
     child.on("error", error => {
-        finalize("crashed", "failed", error.message);
+        void finalize("crashed", "failed", error.message).catch(finalizeError => {
+            console.error("[LOCAL RUNTIME FINALIZE]", finalizeError);
+        });
     });
 
     child.on("exit", (code, signal) => {
@@ -297,12 +299,20 @@ async function startBotInternal(botId, ownerId) {
             `\n[PROCESS EXIT] code=${code} signal=${signal} status=${status}\n`
         );
 
-        finalize(status, deploymentStatus, error);
+        void finalize(status, deploymentStatus, error).catch(finalizeError => {
+            console.error("[LOCAL RUNTIME FINALIZE]", finalizeError);
+        });
     });
 
     return new Promise((resolve, reject) => {
-        child.once("spawn", () => {
-            resourceQuotaService.markBotRunning(botId);
+        child.once("spawn", async () => {
+            try {
+                await resourceQuotaService.markBotRunning(botId);
+            } catch (error) {
+                reject(error);
+                child.kill("SIGTERM");
+                return;
+            }
             updateStatus(botId, "running");
             updateLatestDeployment(botId, "running");
 
@@ -386,12 +396,12 @@ async function startBotInternal(botId, ownerId) {
 }
 
 async function startBot(botId, ownerId) {
-    resourceQuotaService.reserveBotStart(botId, ownerId);
+    await resourceQuotaService.reserveBotStart(botId, ownerId);
 
     try {
         return await startBotInternal(botId, ownerId);
     } catch (error) {
-        resourceQuotaService.releaseBotReservation(botId);
+        await resourceQuotaService.releaseBotReservation(botId);
         throw error;
     }
 }
@@ -403,7 +413,7 @@ async function stopBot(botId, ownerId) {
     const record = processes.get(botId);
 
     if (!record) {
-        resourceQuotaService.releaseBotReservation(botId);
+        await resourceQuotaService.releaseBotReservation(botId);
         updateStatus(botId, "stopped");
         updateLatestDeployment(botId, "stopped", { finished: true });
         return { botId, status: "stopped" };
@@ -674,7 +684,7 @@ async function getBotResourceUsage(botId, ownerId) {
     }
 }
 
-function recoverStaleBots() {
+async function recoverStaleBots() {
     db.prepare(`
         UPDATE bots
         SET status = 'crashed', updated_at = CURRENT_TIMESTAMP
@@ -689,7 +699,7 @@ function recoverStaleBots() {
         WHERE status IN ('starting', 'running')
     `).run();
 
-    resourceQuotaService.reconcileBotReservations();
+    await resourceQuotaService.reconcileBotReservations();
 }
 
 async function stopAll() {
