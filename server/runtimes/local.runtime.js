@@ -201,7 +201,7 @@ async function startBotInternal(botId, ownerId) {
 
     let child;
 
-    const runtimeConfig = botConfigService.getRuntimeConfig(botId);
+    const runtimeConfig = await botConfigService.getRuntimeConfig(botId);
 
     try {
         child = spawn(
