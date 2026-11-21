@@ -279,7 +279,7 @@ async function deleteBot(req, res) {
     }
 }
 
-function getBotConfig(req, res) {
+async function getBotConfig(req, res) {
     try {
         const bot = db.prepare(
             "SELECT id FROM bots WHERE id = ? AND owner_id = ?"
@@ -294,7 +294,7 @@ function getBotConfig(req, res) {
 
         return res.json({
             success: true,
-            config: botConfigService.getConfig(bot.id)
+            config: await botConfigService.getConfig(bot.id)
         });
     } catch (error) {
         console.error("[BOT CONFIG GET]", error.message);
@@ -305,7 +305,7 @@ function getBotConfig(req, res) {
     }
 }
 
-function updateBotStartupConfig(req, res) {
+async function updateBotStartupConfig(req, res) {
     try {
         const bot = db.prepare(
             "SELECT id FROM bots WHERE id = ? AND owner_id = ?"
@@ -318,7 +318,7 @@ function updateBotStartupConfig(req, res) {
             });
         }
 
-        const config = botConfigService.updateStartupArgs(
+        const config = await botConfigService.updateStartupArgs(
             bot.id,
             req.body?.startupArgs
         );
@@ -339,7 +339,7 @@ function updateBotStartupConfig(req, res) {
     }
 }
 
-function updateBotEnvironment(req, res) {
+async function updateBotEnvironment(req, res) {
     try {
         const bot = db.prepare(
             "SELECT id FROM bots WHERE id = ? AND owner_id = ?"
@@ -352,7 +352,7 @@ function updateBotEnvironment(req, res) {
             });
         }
 
-        const config = botConfigService.setEnvironmentVariables(
+        const config = await botConfigService.setEnvironmentVariables(
             bot.id,
             req.body?.variables
         );
@@ -375,7 +375,7 @@ function updateBotEnvironment(req, res) {
     }
 }
 
-function deleteBotEnvironment(req, res) {
+async function deleteBotEnvironment(req, res) {
     try {
         const bot = db.prepare(
             "SELECT id FROM bots WHERE id = ? AND owner_id = ?"
@@ -388,7 +388,7 @@ function deleteBotEnvironment(req, res) {
             });
         }
 
-        const config = botConfigService.deleteEnvironmentVariable(
+        const config = await botConfigService.deleteEnvironmentVariable(
             bot.id,
             req.params.name
         );
