@@ -319,7 +319,7 @@ async function finalizeContainer(botId, container) {
 async function startBotInternal(botId, ownerId) {
     validateResourceConfig();
 
-    const bot = getOwnedBot(botId, ownerId);
+    const bot = await getOwnedBot(botId, ownerId);
 
     const existing = await inspectContainer(botId);
 
@@ -429,7 +429,7 @@ async function startBotInternal(botId, ownerId) {
 }
 
 async function startBot(botId, ownerId) {
-    const bot = getOwnedBot(botId, ownerId);
+    const bot = await getOwnedBot(botId, ownerId);
     const existing = await inspectContainer(botId);
 
     if (existing && existing.State.Running) {
@@ -479,7 +479,7 @@ async function stopBot(botId, ownerId) {
 }
 
 async function getBotStatus(botId, ownerId) {
-    const bot = getOwnedBot(botId, ownerId);
+    const bot = await getOwnedBot(botId, ownerId);
     const container = await inspectContainer(botId);
 
     if (!container) {
@@ -708,12 +708,12 @@ async function measureBotStorage(botId) {
 }
 
 async function getBotResourceUsage(botId, ownerId) {
-    const bot = getOwnedBot(botId, ownerId);
+    const bot = await getOwnedBot(botId, ownerId);
     const container = await inspectContainer(botId);
 
     if (!container || !container.State.Running) {
-        if (container) finalizeContainer(botId, container);
-        else clearMissingDockerContainer(botId, bot);
+        if (container) await finalizeContainer(botId, container);
+        else await clearMissingDockerContainer(botId, bot);
 
         const statusResult = container
             ? await query("SELECT status FROM bots WHERE id = $1", [botId])
