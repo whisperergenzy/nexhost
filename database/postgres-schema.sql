@@ -1,8 +1,9 @@
--- NEXHOST PostgreSQL schema
--- This is the canonical PostgreSQL schema for a fresh database.
--- Keep this file in sync with future migrations in database/migrations/.
--- The application is not switched to PostgreSQL until the async repository
--- conversion and migration tests are complete.
+-- DRAFT ONLY — NOT VALIDATED OR SAFE TO APPLY
+-- This file is an initial schema sketch, not a completed migration.
+-- Do not point the application at PostgreSQL or execute this file yet.
+-- Table definitions, constraints, defaults, indexes, and migration history
+-- must be reconciled against the complete SQLite schema and all runtime SQL.
+-- The application still uses SQLite until the async conversion is complete.
 
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY,
