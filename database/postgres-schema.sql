@@ -1,9 +1,8 @@
--- DRAFT ONLY — NOT VALIDATED OR SAFE TO APPLY
--- This file is an initial schema sketch, not a completed migration.
--- Do not point the application at PostgreSQL or execute this file yet.
--- Table definitions, constraints, defaults, indexes, and migration history
--- must be reconciled against the complete SQLite schema and all runtime SQL.
--- The application still uses SQLite until the async conversion is complete.
+-- REFERENCE ONLY — DO NOT EXECUTE DIRECTLY.
+-- The authoritative ordered PostgreSQL migrations are in postgres-migrations.js.
+-- This file is retained as a human-readable schema reference and may drift.
+-- Startup remains blocked until SQLite data and persistent storage are migrated
+-- and verified. Never use this file to mark migration versions as applied.
 
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY,
@@ -167,6 +166,4 @@ CREATE TABLE IF NOT EXISTS oauth_accounts (
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_accounts_user ON oauth_accounts(user_id);
 
-INSERT INTO schema_migrations(version)
-VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12), (13)
-ON CONFLICT (version) DO NOTHING;
+-- Migration versions are recorded individually by postgres-migrations.js.
