@@ -7,6 +7,16 @@ const STORAGE = path.resolve(__dirname, "../../storage");
 const KEY_FILE = path.join(STORAGE, "config-encryption.key");
 
 function encryptionKey() {
+    const configuredKey = process.env.NEXHOST_CONFIG_ENCRYPTION_KEY;
+
+    if (configuredKey) {
+        const key = Buffer.from(configuredKey, "base64");
+        if (key.length !== 32 || key.toString("base64") !== configuredKey.trim()) {
+            throw new Error("NEXHOST_CONFIG_ENCRYPTION_KEY must be a base64-encoded 32-byte key.");
+        }
+        return key;
+    }
+
     fs.mkdirSync(STORAGE, { recursive: true, mode: 0o700 });
 
     if (!fs.existsSync(KEY_FILE)) {
