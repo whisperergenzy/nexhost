@@ -1,5 +1,5 @@
 const crypto = require("node:crypto");
-const { db } = require("../../database/db");
+const { query, withTransaction } = require("../../database/postgres");
 const { hashPassword, createSession } = require("../services/auth.service");
 
 const COOKIE_NAME = "nexhost_oauth_state";
@@ -103,18 +103,27 @@ function consumeState(req, provider, submittedState) {
     return payload.verifier;
 }
 
-function randomUsername(email) {
+async function randomUsername(client, email) {
     const raw = String(email).split("@")[0].toLowerCase();
     let base = raw.replace(/[^a-z0-9_]/g, "_").replace(/^_+|_+$/g, "").slice(0, 18);
     if (base.length < 3) base = "user";
-    const exists = db.prepare("SELECT 1 FROM users WHERE username = ? COLLATE NOCASE");
+
     let candidate = base;
     let suffix = 1;
-    while (exists.get(candidate)) {
+
+    while (true) {
+        const exists = await client.query(
+            "SELECT 1 FROM users WHERE LOWER(username) = LOWER($1)",
+            [candidate]
+        );
+        if (exists.rowCount === 0) return candidate;
+
         const tail = "_" + suffix++;
         candidate = base.slice(0, 24 - tail.length) + tail;
+        if (suffix > 100000) {
+            throw new OAuthError("A unique username could not be generated.");
+        }
     }
-    return candidate;
 }
 
 async function fetchJson(url, options = {}) {
@@ -250,49 +259,73 @@ async function githubIdentity(code, verifier) {
 }
 
 async function findOrCreateAccount(identity) {
-    const generatedPasswordHash = await hashPassword(crypto.randomBytes(48).toString("hex"));
-    db.exec("BEGIN IMMEDIATE");
+    const generatedPasswordHash = await hashPassword(
+        crypto.randomBytes(48).toString("hex")
+    );
+
     try {
-        let user = db.prepare(
-            "SELECT users.id, users.username, users.email, users.role, users.email_verified " +
-            "FROM oauth_accounts JOIN users ON users.id = oauth_accounts.user_id " +
-            "WHERE oauth_accounts.provider = ? AND oauth_accounts.provider_user_id = ?"
-        ).get(identity.provider, identity.providerUserId);
-
-        if (!user) {
-            user = db.prepare(
-                "SELECT id, username, email, role, email_verified FROM users WHERE email = ? COLLATE NOCASE"
-            ).get(identity.email);
-
-            if (user && !user.email_verified) {
-                throw new OAuthError("Verify the email address on your existing NEXHOST account before linking this provider.");
-            }
+        return await withTransaction(async client => {
+            let result = await client.query(
+                `SELECT users.id, users.username, users.email, users.role, users.email_verified
+                 FROM oauth_accounts
+                 JOIN users ON users.id = oauth_accounts.user_id
+                 WHERE oauth_accounts.provider = $1
+                   AND oauth_accounts.provider_user_id = $2
+                 FOR UPDATE OF users`,
+                [identity.provider, identity.providerUserId]
+            );
+            let user = result.rows[0] || null;
 
             if (!user) {
-                const userId = crypto.randomUUID();
-                const username = randomUsername(identity.email);
-                db.prepare(
-                    "INSERT INTO users (id, username, email, password_hash, email_verified) VALUES (?, ?, ?, ?, 1)"
-                ).run(userId, username, identity.email, generatedPasswordHash);
-                user = db.prepare(
-                    "SELECT id, username, email, role, email_verified FROM users WHERE id = ?"
-                ).get(userId);
+                result = await client.query(
+                    `SELECT id, username, email, role, email_verified
+                     FROM users
+                     WHERE LOWER(email) = LOWER($1)
+                     FOR UPDATE`,
+                    [identity.email]
+                );
+                user = result.rows[0] || null;
+
+                if (user && !user.email_verified) {
+                    throw new OAuthError(
+                        "Verify the email address on your existing NEXHOST account before linking this provider."
+                    );
+                }
+
+                if (!user) {
+                    const userId = crypto.randomUUID();
+                    const username = await randomUsername(client, identity.email);
+                    result = await client.query(
+                        `INSERT INTO users
+                         (id, username, email, password_hash, email_verified)
+                         VALUES ($1, $2, $3, $4, 1)
+                         RETURNING id, username, email, role, email_verified`,
+                        [userId, username, identity.email, generatedPasswordHash]
+                    );
+                    user = result.rows[0];
+                }
+
+                await client.query(
+                    `INSERT INTO oauth_accounts
+                     (provider, provider_user_id, user_id)
+                     VALUES ($1, $2, $3)`,
+                    [identity.provider, identity.providerUserId, user.id]
+                );
             }
 
-            db.prepare(
-                "INSERT INTO oauth_accounts (provider, provider_user_id, user_id) VALUES (?, ?, ?)"
-            ).run(identity.provider, identity.providerUserId, user.id);
-        }
+            if (!user || !user.email_verified) {
+                throw new OAuthError(
+                    "This NEXHOST account is not eligible for provider sign-in."
+                );
+            }
 
-        if (!user || !user.email_verified) {
-            throw new OAuthError("This NEXHOST account is not eligible for provider sign-in.");
-        }
-        db.exec("COMMIT");
-        return user;
+            return user;
+        }, { isolationLevel: "SERIALIZABLE" });
     } catch (error) {
-        db.exec("ROLLBACK");
-        if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
-            throw new OAuthError("This provider identity is already linked to another NEXHOST account. Sign in with the linked account.");
+        if (error.code === "23505") {
+            throw new OAuthError(
+                "This provider identity or email is already linked to another NEXHOST account. Sign in with the linked account."
+            );
         }
         throw error;
     }
@@ -314,7 +347,7 @@ function callback(provider) {
                 ? await googleIdentity(code, verifier)
                 : await githubIdentity(code, verifier);
             const user = await findOrCreateAccount(identity);
-            const session = createSession(user.id);
+            const session = await createSession(user.id);
             return res.redirect(302,
                 publicBaseUrl() + "/#oauth_token=" + encodeURIComponent(session.token));
         } catch (error) {
