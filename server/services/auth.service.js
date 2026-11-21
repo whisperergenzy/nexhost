@@ -79,7 +79,7 @@ function hashToken(token) {
         .digest("hex");
 }
 
-async function createSession(userId) {
+async function createSession(userId, client = null) {
     const token = crypto.randomBytes(32).toString("hex");
     const tokenHash = hashToken(token);
     const id = crypto.randomUUID();
@@ -88,7 +88,8 @@ async function createSession(userId) {
         Date.now() + 7 * 24 * 60 * 60 * 1000
     ).toISOString();
 
-    await query(
+    const executor = client || { query };
+    await executor.query(
         `INSERT INTO sessions (
             id,
             user_id,
@@ -99,10 +100,7 @@ async function createSession(userId) {
         [id, userId, tokenHash, expiresAt]
     );
 
-    return {
-        token,
-        expiresAt
-    };
+    return { token, expiresAt };
 }
 
 async function findSession(token) {
@@ -156,6 +154,14 @@ async function createPasswordResetToken(userId) {
     ).toISOString();
 
     await withTransaction(async client => {
+        const account = await client.query(
+            "SELECT id FROM users WHERE id = $1 FOR UPDATE",
+            [userId]
+        );
+        if (account.rowCount !== 1) {
+            throw new Error("User account was not found.");
+        }
+
         await client.query(
             `DELETE FROM password_reset_tokens
              WHERE user_id = $1
