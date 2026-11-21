@@ -1,5 +1,5 @@
 const crypto = require("node:crypto");
-const { db } = require("../../database/db");
+const { query, withTransaction } = require("../../database/postgres");
 const { sendSupportTicketEmails } = require("../services/email.service");
 
 const categories = [
@@ -33,29 +33,31 @@ async function createTicket(req, res) {
         }
 
         const id = crypto.randomUUID();
+        const userMessageId = crypto.randomUUID();
 
-        db.prepare(`
-            INSERT INTO support_tickets
-            (id, user_id, subject, category, priority)
-            VALUES (?, ?, ?, ?, ?)
-        `).run(id, req.user.id, subject.trim(), category, priority);
+        const user = await withTransaction(async client => {
+            await client.query(
+                `INSERT INTO support_tickets
+                    (id, user_id, subject, category, priority)
+                 VALUES ($1, $2, $3, $4, $5)`,
+                [id, req.user.id, subject.trim(), category, priority]
+            );
 
-        db.prepare(`
-            INSERT INTO support_messages
-            (id, ticket_id, sender_id, message)
-            VALUES (?, ?, ?, ?)
-        `).run(
-            crypto.randomUUID(),
-            id,
-            req.user.id,
-            message.trim()
-        );
+            await client.query(
+                `INSERT INTO support_messages
+                    (id, ticket_id, sender_id, message)
+                 VALUES ($1, $2, $3, $4)`,
+                [userMessageId, id, req.user.id, message.trim()]
+            );
 
-        const user = db.prepare(
-            "SELECT email FROM users WHERE id = ?"
-        ).get(req.user.id);
+            const result = await client.query(
+                "SELECT email FROM users WHERE id = $1",
+                [req.user.id]
+            );
+            return result.rows[0] || null;
+        });
 
-        if (user && user.email) {
+        if (user?.email) {
             try {
                 await sendSupportTicketEmails({
                     id,
@@ -65,13 +67,9 @@ async function createTicket(req, res) {
                     priority,
                     userEmail: user.email
                 });
-
                 console.log(`[SUPPORT] Ticket emails sent: ${id}`);
             } catch (emailError) {
-                console.error(
-                    `[SUPPORT EMAIL] Ticket ${id}:`,
-                    emailError.message
-                );
+                console.error(`[SUPPORT EMAIL] Ticket ${id}:`, emailError.message);
             }
         }
 
@@ -89,29 +87,28 @@ async function createTicket(req, res) {
     }
 }
 
-function listTickets(req, res) {
+async function listTickets(req, res) {
     try {
         const isAdmin = req.user.role === "admin";
-
-        const tickets = isAdmin
-            ? db.prepare(`
+        const result = isAdmin
+            ? await query(`
                 SELECT t.*, u.email AS user_email,
-                    (SELECT COUNT(*) FROM support_messages m
+                    (SELECT COUNT(*)::int FROM support_messages m
                      WHERE m.ticket_id = t.id) AS message_count
                 FROM support_tickets t
                 JOIN users u ON u.id = t.user_id
                 ORDER BY t.updated_at DESC
-            `).all()
-            : db.prepare(`
-                SELECT *,
-                    (SELECT COUNT(*) FROM support_messages m
-                     WHERE m.ticket_id = support_tickets.id) AS message_count
-                FROM support_tickets
-                WHERE user_id = ?
-                ORDER BY updated_at DESC
-            `).all(req.user.id);
+            `)
+            : await query(`
+                SELECT t.*,
+                    (SELECT COUNT(*)::int FROM support_messages m
+                     WHERE m.ticket_id = t.id) AS message_count
+                FROM support_tickets t
+                WHERE t.user_id = $1
+                ORDER BY t.updated_at DESC
+            `, [req.user.id]);
 
-        return res.json({ success: true, tickets });
+        return res.json({ success: true, tickets: result.rows });
     } catch (error) {
         console.error("[SUPPORT LIST]", error.message);
         return res.status(500).json({
@@ -121,23 +118,23 @@ function listTickets(req, res) {
     }
 }
 
-function getTicket(req, res) {
+async function getTicket(req, res) {
     try {
         const isAdmin = req.user.role === "admin";
-
-        const ticket = isAdmin
-            ? db.prepare(`
+        const result = isAdmin
+            ? await query(`
                 SELECT t.*, u.email AS user_email
                 FROM support_tickets t
                 JOIN users u ON u.id = t.user_id
-                WHERE t.id = ?
-            `).get(req.params.id)
-            : db.prepare(`
+                WHERE t.id = $1
+            `, [req.params.id])
+            : await query(`
                 SELECT *
                 FROM support_tickets
-                WHERE id = ? AND user_id = ?
-            `).get(req.params.id, req.user.id);
+                WHERE id = $1 AND user_id = $2
+            `, [req.params.id, req.user.id]);
 
+        const ticket = result.rows[0];
         if (!ticket) {
             return res.status(404).json({
                 success: false,
@@ -145,19 +142,19 @@ function getTicket(req, res) {
             });
         }
 
-        const messages = db.prepare(`
+        const messagesResult = await query(`
             SELECT m.id, m.message, m.created_at,
                    u.email AS sender_email, u.role AS sender_role
             FROM support_messages m
             JOIN users u ON u.id = m.sender_id
-            WHERE m.ticket_id = ?
+            WHERE m.ticket_id = $1
             ORDER BY m.created_at ASC
-        `).all(ticket.id);
+        `, [ticket.id]);
 
         return res.json({
             success: true,
             ticket,
-            messages
+            messages: messagesResult.rows
         });
     } catch (error) {
         console.error("[SUPPORT DETAIL]", error.message);
@@ -168,7 +165,7 @@ function getTicket(req, res) {
     }
 }
 
-function replyTicket(req, res) {
+async function replyTicket(req, res) {
     try {
         const { message } = req.body || {};
 
@@ -183,46 +180,49 @@ function replyTicket(req, res) {
             });
         }
 
-        const ticket = req.user.role === "admin"
-            ? db.prepare("SELECT * FROM support_tickets WHERE id = ?")
-                .get(req.params.id)
-            : db.prepare("SELECT * FROM support_tickets WHERE id = ? AND user_id = ?")
-                .get(req.params.id, req.user.id);
+        const result = await withTransaction(async client => {
+            const ticketResult = req.user.role === "admin"
+                ? await client.query(
+                    "SELECT * FROM support_tickets WHERE id = $1 FOR UPDATE",
+                    [req.params.id]
+                )
+                : await client.query(
+                    "SELECT * FROM support_tickets WHERE id = $1 AND user_id = $2 FOR UPDATE",
+                    [req.params.id, req.user.id]
+                );
 
-        if (!ticket) {
+            const ticket = ticketResult.rows[0];
+            if (!ticket) return { kind: "missing" };
+            if (ticket.status === "closed") return { kind: "closed" };
+
+            await client.query(`
+                INSERT INTO support_messages
+                    (id, ticket_id, sender_id, message)
+                VALUES ($1, $2, $3, $4)
+            `, [crypto.randomUUID(), ticket.id, req.user.id, message.trim()]);
+
+            const nextStatus = req.user.role === "admin" ? "in_progress" : "open";
+            await client.query(`
+                UPDATE support_tickets
+                SET status = $1, updated_at = CURRENT_TIMESTAMP
+                WHERE id = $2
+            `, [nextStatus, ticket.id]);
+
+            return { kind: "success" };
+        });
+
+        if (result.kind === "missing") {
             return res.status(404).json({
                 success: false,
                 message: "Support ticket not found."
             });
         }
-
-        if (ticket.status === "closed") {
+        if (result.kind === "closed") {
             return res.status(400).json({
                 success: false,
                 message: "This ticket is closed."
             });
         }
-
-        db.prepare(`
-            INSERT INTO support_messages
-            (id, ticket_id, sender_id, message)
-            VALUES (?, ?, ?, ?)
-        `).run(
-            crypto.randomUUID(),
-            ticket.id,
-            req.user.id,
-            message.trim()
-        );
-
-        const nextStatus = req.user.role === "admin"
-            ? "in_progress"
-            : "open";
-
-        db.prepare(`
-            UPDATE support_tickets
-            SET status = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-        `).run(nextStatus, ticket.id);
 
         return res.status(201).json({
             success: true,
@@ -237,7 +237,7 @@ function replyTicket(req, res) {
     }
 }
 
-function updateTicketStatus(req, res) {
+async function updateTicketStatus(req, res) {
     try {
         if (req.user.role !== "admin") {
             return res.status(403).json({
@@ -247,7 +247,6 @@ function updateTicketStatus(req, res) {
         }
 
         const { status } = req.body || {};
-
         if (!["open", "in_progress", "resolved", "closed"].includes(status)) {
             return res.status(400).json({
                 success: false,
@@ -255,13 +254,13 @@ function updateTicketStatus(req, res) {
             });
         }
 
-        const result = db.prepare(`
+        const result = await query(`
             UPDATE support_tickets
-            SET status = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-        `).run(status, req.params.id);
+            SET status = $1, updated_at = CURRENT_TIMESTAMP
+            WHERE id = $2
+        `, [status, req.params.id]);
 
-        if (!result.changes) {
+        if (result.rowCount === 0) {
             return res.status(404).json({
                 success: false,
                 message: "Support ticket not found."
@@ -281,8 +280,7 @@ function updateTicketStatus(req, res) {
     }
 }
 
-
-function getOwnerDashboard(req, res) {
+async function getOwnerDashboard(req, res) {
     try {
         if (req.user.role !== "admin") {
             return res.status(403).json({
@@ -291,55 +289,52 @@ function getOwnerDashboard(req, res) {
             });
         }
 
-        const statistics = db.prepare(`
-            SELECT
-                COUNT(*) AS total_tickets,
-                SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open_tickets,
-                SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) AS in_progress_tickets,
-                SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END) AS resolved_tickets,
-                SUM(CASE WHEN status = 'closed' THEN 1 ELSE 0 END) AS closed_tickets
-            FROM support_tickets
-        `).get();
-
-        const customerStats = db.prepare(`
-            SELECT COUNT(*) AS total_customers
-            FROM users
-        `).get();
-
-        const customers = db.prepare(`
-            SELECT
-                u.id,
-                u.username,
-                u.email,
-                u.role,
-                u.created_at,
-                COUNT(t.id) AS ticket_count
-            FROM users u
-            LEFT JOIN support_tickets t ON t.user_id = u.id
-            GROUP BY u.id
-            ORDER BY u.created_at DESC, u.id
-        `).all();
-
-        const recentTickets = db.prepare(`
-            SELECT
-                t.*,
-                u.email AS user_email,
-                (SELECT COUNT(*) FROM support_messages m
-                 WHERE m.ticket_id = t.id) AS message_count
-            FROM support_tickets t
-            JOIN users u ON u.id = t.user_id
-            ORDER BY t.updated_at DESC
-            LIMIT 20
-        `).all();
+        const [statisticsResult, customerStatsResult, customersResult, ticketsResult] =
+            await Promise.all([
+                query(`
+                    SELECT
+                        COUNT(*)::int AS total_tickets,
+                        COUNT(*) FILTER (WHERE status = 'open')::int AS open_tickets,
+                        COUNT(*) FILTER (WHERE status = 'in_progress')::int AS in_progress_tickets,
+                        COUNT(*) FILTER (WHERE status = 'resolved')::int AS resolved_tickets,
+                        COUNT(*) FILTER (WHERE status = 'closed')::int AS closed_tickets
+                    FROM support_tickets
+                `),
+                query("SELECT COUNT(*)::int AS total_customers FROM users"),
+                query(`
+                    SELECT
+                        u.id,
+                        u.username,
+                        u.email,
+                        u.role,
+                        u.created_at,
+                        COUNT(t.id)::int AS ticket_count
+                    FROM users u
+                    LEFT JOIN support_tickets t ON t.user_id = u.id
+                    GROUP BY u.id
+                    ORDER BY u.created_at DESC, u.id
+                `),
+                query(`
+                    SELECT
+                        t.*,
+                        u.email AS user_email,
+                        (SELECT COUNT(*)::int FROM support_messages m
+                         WHERE m.ticket_id = t.id) AS message_count
+                    FROM support_tickets t
+                    JOIN users u ON u.id = t.user_id
+                    ORDER BY t.updated_at DESC
+                    LIMIT 20
+                `)
+            ]);
 
         return res.json({
             success: true,
             statistics: {
-                ...statistics,
-                total_customers: customerStats.total_customers
+                ...statisticsResult.rows[0],
+                total_customers: customerStatsResult.rows[0].total_customers
             },
-            customers,
-            recentTickets
+            customers: customersResult.rows,
+            recentTickets: ticketsResult.rows
         });
     } catch (error) {
         console.error("[OWNER DASHBOARD]", error.message);
