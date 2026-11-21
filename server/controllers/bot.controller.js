@@ -480,18 +480,18 @@ async function uploadBotFiles(req, res) {
             deployment
         );
 
-        db.prepare(`
-            UPDATE deployments
-            SET status = 'stopped',
-                finished_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-        `).run(deployment.id);
+        await query(
+            `UPDATE deployments
+             SET status = 'stopped', finished_at = CURRENT_TIMESTAMP
+             WHERE id = $1`,
+            [deployment.id]
+        );
 
-        db.prepare(`
-            UPDATE bots
-            SET updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND owner_id = ?
-        `).run(bot.id, req.user.id);
+        await query(
+            `UPDATE bots SET updated_at = CURRENT_TIMESTAMP
+             WHERE id = $1 AND owner_id = $2`,
+            [bot.id, req.user.id]
+        );
 
         return res.json({
             success: true,
@@ -595,18 +595,18 @@ async function importGitHubRepository(req, res) {
             { stripRoot: true }
         );
 
-        db.prepare(`
-            UPDATE deployments
-            SET status = 'stopped',
-                finished_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-        `).run(deployment.id);
+        await query(
+            `UPDATE deployments
+             SET status = 'stopped', finished_at = CURRENT_TIMESTAMP
+             WHERE id = $1`,
+            [deployment.id]
+        );
 
-        db.prepare(`
-            UPDATE bots
-            SET updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND owner_id = ?
-        `).run(bot.id, req.user.id);
+        await query(
+            `UPDATE bots SET updated_at = CURRENT_TIMESTAMP
+             WHERE id = $1 AND owner_id = $2`,
+            [bot.id, req.user.id]
+        );
 
         return res.json({
             success: true,
@@ -769,18 +769,18 @@ async function rollbackDeployment(req, res) {
 
         const result = await restoreBotArchive(bot, archive, { stripRoot: original.source_type === "git" });
 
-        db.prepare(`
-            UPDATE deployments
-            SET status = 'stopped',
-                finished_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-        `).run(rollback.id);
+        await query(
+            `UPDATE deployments
+             SET status = 'stopped', finished_at = CURRENT_TIMESTAMP
+             WHERE id = $1`,
+            [rollback.id]
+        );
 
-        db.prepare(`
-            UPDATE bots
-            SET updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND owner_id = ?
-        `).run(bot.id, req.user.id);
+        await query(
+            `UPDATE bots SET updated_at = CURRENT_TIMESTAMP
+             WHERE id = $1 AND owner_id = $2`,
+            [bot.id, req.user.id]
+        );
 
         return res.json({
             success: true,
