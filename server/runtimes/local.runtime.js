@@ -5,8 +5,9 @@ const path = require("node:path");
 const { query } = require("../../database/postgres");
 const botConfigService = require("../services/bot-config.service");
 
-const BOTS_DIR = path.resolve(__dirname, "../../storage/bots");
-const LOGS_DIR = path.resolve(__dirname, "../../storage/logs");
+const storage = require("../../storage/paths");
+const BOTS_DIR = storage.bots;
+const LOGS_DIR = storage.logs;
 
 const BOT_MAX_OLD_SPACE_MB = Number(
     process.env.BOT_MAX_OLD_SPACE_MB || 256
