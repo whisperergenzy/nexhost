@@ -336,7 +336,7 @@ async function startBotInternal(botId, ownerId) {
     }
 
     const { botDir, entryFile } = resolveBotEntry(bot);
-    const runtimeConfig = botConfigService.getRuntimeConfig(botId);
+    const runtimeConfig = await botConfigService.getRuntimeConfig(botId);
 
     if (
         !Number.isSafeInteger(OLD_SPACE_MB) ||
