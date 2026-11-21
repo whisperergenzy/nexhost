@@ -3,8 +3,9 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { query, withTransaction } = require("../../database/postgres");
 
-const STORAGE = path.resolve(__dirname, "../../storage");
-const KEY_FILE = path.join(STORAGE, "config-encryption.key");
+const storage = require("../../storage/paths");
+const STORAGE = storage.root;
+const KEY_FILE = storage.encryptionKey;
 
 function encryptionKey() {
     const configuredKey = process.env.NEXHOST_CONFIG_ENCRYPTION_KEY;
