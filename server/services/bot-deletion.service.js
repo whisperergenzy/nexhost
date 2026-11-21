@@ -4,11 +4,12 @@ const crypto = require("node:crypto");
 const { query, withTransaction } = require("../../database/postgres");
 const manager = require("./process-manager");
 
-const STORAGE = path.resolve(__dirname, "../../storage");
-const BOTS = path.join(STORAGE, "bots");
-const SNAPSHOTS = path.join(STORAGE, "snapshots");
-const LOGS = path.join(STORAGE, "logs");
-const QUARANTINE = path.join(STORAGE, ".delete-quarantine");
+const storage = require("../../storage/paths");
+const STORAGE = storage.root;
+const BOTS = storage.bots;
+const SNAPSHOTS = storage.snapshots;
+const LOGS = storage.logs;
+const QUARANTINE = storage.quarantine;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
