@@ -11,9 +11,9 @@ const {
     closeDatabase
 } = require("./postgres");
 
+const storage = require("../storage/paths");
 const SQLITE_PATH = path.resolve(
-    process.env.NEXHOST_SQLITE_PATH ||
-    path.join(__dirname, "../storage/nexhost.sqlite")
+    process.env.NEXHOST_SQLITE_PATH || storage.sqlite
 );
 
 const TABLES = [
