@@ -1,7 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { db } = require("../../database/db");
+const { query, withTransaction } = require("../../database/postgres");
 
 const STORAGE = path.resolve(__dirname, "../../storage");
 const KEY_FILE = path.join(STORAGE, "config-encryption.key");
@@ -82,10 +82,13 @@ function validateValue(value) {
         !value.includes("\0");
 }
 
-function getConfig(botId) {
-    const bot = db.prepare(`
-        SELECT startup_args FROM bots WHERE id = ?
-    `).get(botId);
+async function getConfig(botId) {
+    const botResult = await query(
+        "SELECT startup_args FROM bots WHERE id = $1",
+        [botId]
+    );
+
+    const bot = botResult.rows[0];
 
     if (!bot) throw new Error("Bot not found.");
 
@@ -97,16 +100,18 @@ function getConfig(botId) {
         startupArgs = [];
     }
 
-    const variables = db.prepare(`
-        SELECT name FROM bot_environment_variables
-        WHERE bot_id = ?
-        ORDER BY name
-    `).all(botId).map(row => row.name);
+    const variables = await query(
+        "SELECT name FROM bot_environment_variables WHERE bot_id = $1 ORDER BY name",
+        [botId]
+    );
 
-    return { startupArgs, environmentVariableNames: variables };
+    return {
+        startupArgs,
+        environmentVariableNames: variables.rows.map(row => row.name)
+    };
 }
 
-function updateStartupArgs(botId, args) {
+async function updateStartupArgs(botId, args) {
     if (
         !Array.isArray(args) ||
         args.length > 32 ||
@@ -119,21 +124,30 @@ function updateStartupArgs(botId, args) {
         throw new Error("Startup arguments must be an array of at most 32 strings.");
     }
 
-    const result = db.prepare(`
-        UPDATE bots SET startup_args = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND status = 'stopped'
-    `).run(JSON.stringify(args), botId);
+    await withTransaction(async client => {
+        const result = await client.query(
+            `UPDATE bots
+             SET startup_args = $1, updated_at = CURRENT_TIMESTAMP
+             WHERE id = $2 AND status = 'stopped'
+             RETURNING id`,
+            [JSON.stringify(args), botId]
+        );
 
-    if (!result.changes) {
-        const bot = db.prepare("SELECT id, status FROM bots WHERE id = ?").get(botId);
-        if (!bot) throw new Error("Bot not found.");
+        if (result.rowCount) return;
+
+        const bot = await client.query(
+            "SELECT id FROM bots WHERE id = $1",
+            [botId]
+        );
+
+        if (!bot.rows[0]) throw new Error("Bot not found.");
         throw new Error("Stop the bot before changing startup settings.");
-    }
+    });
 
     return getConfig(botId);
 }
 
-function setEnvironmentVariables(botId, variables) {
+function validateEnvironmentVariables(variables) {
     if (
         !variables ||
         typeof variables !== "object" ||
@@ -158,85 +172,96 @@ function setEnvironmentVariables(botId, variables) {
         }
     }
 
-    const bot = db.prepare(`
-        SELECT id, status FROM bots WHERE id = ?
-    `).get(botId);
+    return entries;
+}
 
-    if (!bot) throw new Error("Bot not found.");
-    if (bot.status !== "stopped") {
-        throw new Error("Stop the bot before changing environment variables.");
-    }
+async function setEnvironmentVariables(botId, variables) {
+    const entries = validateEnvironmentVariables(variables);
 
-    db.exec("BEGIN IMMEDIATE");
+    await withTransaction(async client => {
+        const result = await client.query(
+            "SELECT status FROM bots WHERE id = $1 FOR UPDATE",
+            [botId]
+        );
 
-    try {
-        const save = db.prepare(`
-            INSERT INTO bot_environment_variables
-                (bot_id, name, iv, auth_tag, ciphertext)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(bot_id, name) DO UPDATE SET
-                iv = excluded.iv,
-                auth_tag = excluded.auth_tag,
-                ciphertext = excluded.ciphertext,
-                updated_at = CURRENT_TIMESTAMP
-        `);
+        const bot = result.rows[0];
+
+        if (!bot) throw new Error("Bot not found.");
+        if (bot.status !== "stopped") {
+            throw new Error("Stop the bot before changing environment variables.");
+        }
 
         for (const [name, value] of entries) {
             const encrypted = encrypt(value);
-            save.run(
-                botId,
-                name,
-                encrypted.iv,
-                encrypted.authTag,
-                encrypted.ciphertext
+
+            await client.query(
+                `INSERT INTO bot_environment_variables
+                    (bot_id, name, iv, auth_tag, ciphertext)
+                 VALUES ($1, $2, $3, $4, $5)
+                 ON CONFLICT (bot_id, name) DO UPDATE SET
+                    iv = EXCLUDED.iv,
+                    auth_tag = EXCLUDED.auth_tag,
+                    ciphertext = EXCLUDED.ciphertext,
+                    updated_at = CURRENT_TIMESTAMP`,
+                [
+                    botId,
+                    name,
+                    encrypted.iv,
+                    encrypted.authTag,
+                    encrypted.ciphertext
+                ]
             );
         }
-
-        db.exec("COMMIT");
-    } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-    }
+    });
 
     return getConfig(botId);
 }
 
-function deleteEnvironmentVariable(botId, name) {
+async function deleteEnvironmentVariable(botId, name) {
     if (!validateKey(name)) throw new Error("Invalid environment variable name.");
 
-    const bot = db.prepare(`
-        SELECT id, status FROM bots WHERE id = ?
-    `).get(botId);
+    await withTransaction(async client => {
+        const result = await client.query(
+            "SELECT status FROM bots WHERE id = $1 FOR UPDATE",
+            [botId]
+        );
 
-    if (!bot) throw new Error("Bot not found.");
-    if (bot.status !== "stopped") {
-        throw new Error("Stop the bot before changing environment variables.");
-    }
+        const bot = result.rows[0];
 
-    db.prepare(`
-        DELETE FROM bot_environment_variables
-        WHERE bot_id = ? AND name = ?
-    `).run(botId, name);
+        if (!bot) throw new Error("Bot not found.");
+        if (bot.status !== "stopped") {
+            throw new Error("Stop the bot before changing environment variables.");
+        }
+
+        await client.query(
+            "DELETE FROM bot_environment_variables WHERE bot_id = $1 AND name = $2",
+            [botId, name]
+        );
+    });
 
     return getConfig(botId);
 }
 
-function getRuntimeConfig(botId) {
-    const bot = db.prepare(`
-        SELECT startup_args FROM bots WHERE id = ?
-    `).get(botId);
+async function getRuntimeConfig(botId) {
+    const botResult = await query(
+        "SELECT startup_args FROM bots WHERE id = $1",
+        [botId]
+    );
+
+    const bot = botResult.rows[0];
 
     if (!bot) throw new Error("Bot not found.");
 
-    const rows = db.prepare(`
-        SELECT name, iv, auth_tag, ciphertext
-        FROM bot_environment_variables
-        WHERE bot_id = ?
-    `).all(botId);
+    const rows = await query(
+        `SELECT name, iv, auth_tag, ciphertext
+         FROM bot_environment_variables
+         WHERE bot_id = $1`,
+        [botId]
+    );
 
     const environment = {};
 
-    for (const row of rows) {
+    for (const row of rows.rows) {
         environment[row.name] = decrypt(row);
     }
 
