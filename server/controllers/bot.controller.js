@@ -458,7 +458,7 @@ async function uploadBotFiles(req, res) {
             });
         }
 
-        deployment = deploymentService.createUploadDeployment(
+        deployment = await deploymentService.createUploadDeployment(
             bot.id,
             req.file.buffer
         );
@@ -507,7 +507,7 @@ async function uploadBotFiles(req, res) {
     } catch (error) {
         if (deployment) {
             try {
-                deploymentService.markDeploymentFailed(
+                await deploymentService.markDeploymentFailed(
                     deployment.id,
                     error
                 );
@@ -566,7 +566,7 @@ async function importGitHubRepository(req, res) {
             token
         );
 
-        deployment = deploymentService.createGitDeployment(
+        deployment = await deploymentService.createGitDeployment(
             bot.id,
             imported.buffer,
             {
@@ -618,7 +618,7 @@ async function importGitHubRepository(req, res) {
     } catch (error) {
         if (deployment) {
             try {
-                deploymentService.markDeploymentFailed(deployment.id, error);
+                await deploymentService.markDeploymentFailed(deployment.id, error);
             } catch (markError) {
                 console.error("[GITHUB DEPLOYMENT FAILURE]", markError.message);
             }
@@ -633,7 +633,7 @@ async function importGitHubRepository(req, res) {
     }
 }
 
-function listDeployments(req, res) {
+async function listDeployments(req, res) {
     try {
         const bot = db.prepare(`
             SELECT id
@@ -648,7 +648,7 @@ function listDeployments(req, res) {
             });
         }
 
-        const deployments = deploymentService.listDeployments(bot.id);
+        const deployments = await deploymentService.listDeployments(bot.id);
 
         return res.json({
             success: true,
@@ -748,7 +748,7 @@ async function rollbackDeployment(req, res) {
             throw new Error("Snapshot integrity verification failed.");
         }
 
-        rollback = deploymentService.createRollbackDeployment(
+        rollback = await deploymentService.createRollbackDeployment(
             bot.id,
             original
         );
@@ -786,7 +786,7 @@ async function rollbackDeployment(req, res) {
     } catch (error) {
         if (rollback) {
             try {
-                deploymentService.markDeploymentFailed(
+                await deploymentService.markDeploymentFailed(
                     rollback.id,
                     error
                 );
