@@ -5,8 +5,9 @@ const path = require("node:path");
 const { query } = require("../../database/postgres");
 const botConfigService = require("../services/bot-config.service");
 
-const BOTS_DIR = path.resolve(__dirname, "../../storage/bots");
-const LOGS_DIR = path.resolve(__dirname, "../../storage/logs");
+const storage = require("../../storage/paths");
+const BOTS_DIR = storage.bots;
+const LOGS_DIR = storage.logs;
 
 const DOCKER_IMAGE = process.env.NEXHOST_DOCKER_IMAGE || "node:22-alpine";
 const MEMORY_LIMIT = process.env.DOCKER_BOT_MEMORY || "512m";
