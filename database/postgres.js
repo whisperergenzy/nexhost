@@ -1,5 +1,4 @@
 const { Pool } = require("pg");
-const fs = require("node:fs");
 const { runPostgresMigrations } = require("./postgres-migrations");
 
 const pool = new Pool({
@@ -92,12 +91,11 @@ async function initializeDatabase() {
     assertConfigured();
 
     // SAFETY GATE:
-    // The PostgreSQL schema is still a draft. Never create tables or mark
-    // historical SQLite migrations as applied automatically. Startup stays
-    // blocked until validated, ordered PostgreSQL migrations and a data
-    // migration procedure are implemented and reviewed.
+    // Ordered PostgreSQL schema migrations now exist, but the SQLite data
+    // transfer and persistent-storage cutover are not implemented or verified.
+    // Do not start against an empty PostgreSQL database and strand existing data.
     throw new Error(
-        "PostgreSQL migration is not ready. Startup is blocked until the validated migration runner is installed."
+        "PostgreSQL cutover is not ready. Startup remains blocked until data and persistent storage migration are verified."
     );
 }
 
