@@ -281,9 +281,11 @@ async function deleteBot(req, res) {
 
 async function getBotConfig(req, res) {
     try {
-        const bot = db.prepare(
-            "SELECT id FROM bots WHERE id = ? AND owner_id = ?"
-        ).get(req.params.id, req.user.id);
+        const botResult = await query(
+            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -307,9 +309,11 @@ async function getBotConfig(req, res) {
 
 async function updateBotStartupConfig(req, res) {
     try {
-        const bot = db.prepare(
-            "SELECT id FROM bots WHERE id = ? AND owner_id = ?"
-        ).get(req.params.id, req.user.id);
+        const botResult = await query(
+            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -341,9 +345,11 @@ async function updateBotStartupConfig(req, res) {
 
 async function updateBotEnvironment(req, res) {
     try {
-        const bot = db.prepare(
-            "SELECT id FROM bots WHERE id = ? AND owner_id = ?"
-        ).get(req.params.id, req.user.id);
+        const botResult = await query(
+            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -377,9 +383,11 @@ async function updateBotEnvironment(req, res) {
 
 async function deleteBotEnvironment(req, res) {
     try {
-        const bot = db.prepare(
-            "SELECT id FROM bots WHERE id = ? AND owner_id = ?"
-        ).get(req.params.id, req.user.id);
+        const botResult = await query(
+            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -431,11 +439,12 @@ async function uploadBotFiles(req, res) {
     let deployment = null;
 
     try {
-        const bot = db.prepare(`
-            SELECT id, owner_id, entry_file, status
-            FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(req.params.id, req.user.id);
+        const botResult = await query(
+            `SELECT id, owner_id, entry_file, status
+             FROM bots WHERE id = $1 AND owner_id = $2`,
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -531,11 +540,12 @@ async function importGitHubRepository(req, res) {
     let deployment;
 
     try {
-        const bot = db.prepare(`
-            SELECT id, owner_id, name, runtime, entry_file, status
-            FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(req.params.id, req.user.id);
+        const botResult = await query(
+            `SELECT id, owner_id, name, runtime, entry_file, status
+             FROM bots WHERE id = $1 AND owner_id = $2`,
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -635,11 +645,11 @@ async function importGitHubRepository(req, res) {
 
 async function listDeployments(req, res) {
     try {
-        const bot = db.prepare(`
-            SELECT id
-            FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(req.params.id, req.user.id);
+        const botResult = await query(
+            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -676,11 +686,12 @@ async function rollbackDeployment(req, res) {
         const path = require("node:path");
         const crypto = require("node:crypto");
 
-        const bot = db.prepare(`
-            SELECT id, owner_id, entry_file, status
-            FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(req.params.id, req.user.id);
+        const botResult = await query(
+            `SELECT id, owner_id, entry_file, status
+             FROM bots WHERE id = $1 AND owner_id = $2`,
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -696,11 +707,12 @@ async function rollbackDeployment(req, res) {
             });
         }
 
-        const original = db.prepare(`
-            SELECT id, bot_id, version, source_type, source_ref
-            FROM deployments
-            WHERE id = ? AND bot_id = ?
-        `).get(req.params.deploymentId, bot.id);
+        const originalResult = await query(
+            `SELECT id, bot_id, version, source_type, source_ref
+             FROM deployments WHERE id = $1 AND bot_id = $2`,
+            [req.params.deploymentId, bot.id]
+        );
+        const original = originalResult.rows[0];
 
         if (!original) {
             return res.status(404).json({
