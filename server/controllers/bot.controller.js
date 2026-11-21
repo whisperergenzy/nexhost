@@ -17,7 +17,7 @@ const botFields = `
     updated_at
 `;
 
-function createBot(req, res) {
+async function createBot(req, res) {
     try {
         const { name, entryFile = "index.js", runtime = "node" } = req.body;
 
@@ -47,7 +47,7 @@ function createBot(req, res) {
 
         const id = crypto.randomUUID();
 
-        resourceQuotaService.createBotRecord({
+        await resourceQuotaService.createBotRecord({
             id,
             ownerId: req.user.id,
             name,
@@ -75,7 +75,7 @@ function createBot(req, res) {
             });
         }
 
-        if (error.code === "ERR_SQLITE_ERROR" && error.message.includes("UNIQUE")) {
+        if (error.code === "23505") {
             return res.status(409).json({
                 success: false,
                 message: "You already have a bot with this name."
