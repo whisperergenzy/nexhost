@@ -2,9 +2,9 @@ name: Node.js checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/postgresql-migration]
   push:
-    branches: [main]
+    branches: [main, feature/postgresql-migration]
 
 permissions:
   contents: read
