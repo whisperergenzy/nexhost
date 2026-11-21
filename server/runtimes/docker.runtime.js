@@ -286,9 +286,9 @@ function resolveBotEntry(bot) {
     };
 }
 
-function clearMissingDockerContainer(botId, bot) {
+async function clearMissingDockerContainer(botId, bot) {
     containers.delete(botId);
-    resourceQuotaService.releaseBotReservation(botId);
+    await resourceQuotaService.releaseBotReservation(botId);
 
     if (bot.status === "running") {
         updateStatus(botId, "crashed");
@@ -299,11 +299,11 @@ function clearMissingDockerContainer(botId, bot) {
     }
 }
 
-function finalizeContainer(botId, container) {
+async function finalizeContainer(botId, container) {
     if (!container || container.State.Running) return;
 
     containers.delete(botId);
-    resourceQuotaService.releaseBotReservation(botId);
+    await resourceQuotaService.releaseBotReservation(botId);
 
     const successful = container.State.ExitCode === 0;
     const status = successful ? "stopped" : "crashed";
@@ -398,7 +398,7 @@ async function startBotInternal(botId, ownerId) {
         }
 
         containers.set(botId, true);
-        resourceQuotaService.markBotRunning(botId);
+        await resourceQuotaService.markBotRunning(botId);
 
         updateStatus(botId, "running");
         updateLatestDeployment(botId, "running");
@@ -441,17 +441,17 @@ async function startBot(botId, ownerId) {
     }
 
     if (existing) {
-        finalizeContainer(botId, existing);
+        await finalizeContainer(botId, existing);
     } else {
-        clearMissingDockerContainer(botId, bot);
+        await clearMissingDockerContainer(botId, bot);
     }
 
-    resourceQuotaService.reserveBotStart(botId, ownerId);
+    await resourceQuotaService.reserveBotStart(botId, ownerId);
 
     try {
         return await startBotInternal(botId, ownerId);
     } catch (error) {
-        resourceQuotaService.releaseBotReservation(botId);
+        await resourceQuotaService.releaseBotReservation(botId);
         throw error;
     }
 }
@@ -475,7 +475,7 @@ async function stopBot(botId, ownerId) {
 
     await removeDockerNetwork(botId);
     containers.delete(botId);
-    resourceQuotaService.releaseBotReservation(botId);
+    await resourceQuotaService.releaseBotReservation(botId);
     updateStatus(botId, "stopped");
     updateLatestDeployment(botId, "stopped", { finished: true });
 
@@ -487,7 +487,7 @@ async function getBotStatus(botId, ownerId) {
     const container = await inspectContainer(botId);
 
     if (!container) {
-        clearMissingDockerContainer(botId, bot);
+        await clearMissingDockerContainer(botId, bot);
 
         return {
             botId,
@@ -499,7 +499,7 @@ async function getBotStatus(botId, ownerId) {
     }
 
     if (!container.State.Running) {
-        finalizeContainer(botId, container);
+        await finalizeContainer(botId, container);
     } else {
         containers.set(botId, true);
         updateStatus(botId, "running");
@@ -802,7 +802,7 @@ async function recoverStaleBots() {
             }
 
             if (container) {
-                finalizeContainer(bot.id, container);
+                await finalizeContainer(bot.id, container);
             } else {
                 updateStatus(bot.id, "crashed");
                 updateLatestDeployment(bot.id, "failed", {
@@ -816,7 +816,7 @@ async function recoverStaleBots() {
     }
 
 
-    resourceQuotaService.reconcileBotReservations();
+    await resourceQuotaService.reconcileBotReservations();
 }
 
 async function stopAll() {
