@@ -15,11 +15,14 @@ async function main(){
  const source=new URL(sourceUrl), target=new URL(targetUrl);
  if(source.pathname===target.pathname&&source.hostname===target.hostname&&source.port===target.port) throw new Error("Restore target must be a different database from DATABASE_URL.");
  const sidecar=dump+".sha256";
- if(fs.existsSync(sidecar)){
-  const expected=fs.readFileSync(sidecar,"utf8").trim().split(/\s+/)[0];
-  const actual=await hashFile(dump);
-  if(expected!==actual) throw new Error("Backup SHA-256 sidecar mismatch.");
+ if(!fs.existsSync(sidecar)||!fs.lstatSync(sidecar).isFile()||fs.lstatSync(sidecar).isSymbolicLink()) {
+  throw new Error("A regular SHA-256 sidecar is required for restore rehearsal.");
  }
+ const sidecarText=fs.readFileSync(sidecar,"utf8").trim();
+ const match=sidecarText.match(/^([a-f0-9]{64})\\s+(.+)$/i);
+ if(!match||match[2]!==path.basename(dump)) throw new Error("Backup SHA-256 sidecar format or filename is invalid.");
+ const actual=await hashFile(dump);
+ if(match[1].toLowerCase()!==actual) throw new Error("Backup SHA-256 sidecar mismatch.");
  const list=spawnSync("pg_restore",["--list",dump],{encoding:"utf8",stdio:["ignore","pipe","pipe"]});
  if(list.error||list.status!==0) throw new Error("Backup listing validation failed: "+(list.stderr||list.error?.message||list.status));
  const apply=process.argv.includes("--apply");
