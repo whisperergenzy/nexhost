@@ -7,6 +7,27 @@ const enabled = process.env.POSTGRES_INTEGRATION === "true" &&
     typeof process.env.DATABASE_URL === "string" &&
     process.env.DATABASE_URL.trim();
 
+function migrationDatabase(pool) {
+    return {
+        query: (...args) => pool.query(...args),
+        async withTransaction(callback) {
+            return pool.connect().then(async client => {
+                try {
+                    await client.query("BEGIN");
+                    const value = await callback(client);
+                    await client.query("COMMIT");
+                    return value;
+                } catch (error) {
+                    await client.query("ROLLBACK").catch(() => {});
+                    throw error;
+                } finally {
+                    client.release();
+                }
+            });
+        }
+    };
+}
+
 test("PostgreSQL integration suite is explicitly enabled", {
     skip: !enabled && "Requires POSTGRES_INTEGRATION=true and DATABASE_URL"
 }, async () => {
@@ -18,17 +39,14 @@ test("real PostgreSQL applies all migrations and reruns idempotently", {
 }, async () => {
     const pool = new Pool({ connectionString: process.env.DATABASE_URL });
     try {
-        await runPostgresMigrations({\n            query: (...args) => pool.query(...args),\n            async withTransaction(callback) {\n                const client = await pool.connect();\n                try {\n                    await client.query("BEGIN");\n                    const value = await callback(client);\n                    await client.query("COMMIT");\n                    return value;\n                } catch (error) {\n                    await client.query("ROLLBACK").catch(() => {});\n                    throw error;\n                } finally {\n                    client.release();\n                }\n            }\n        });
-        const result = await pool.query(
-            "SELECT version FROM schema_migrations ORDER BY version"
-        );
-        assert.deepEqual(
-            result.rows.map(row => Number(row.version)),
-            Array.from({ length: 13 }, (_, index) => index + 1)
-        );
+        const database = migrationDatabase(pool);
+        await runPostgresMigrations(database);
+        const result = await pool.query("SELECT version FROM schema_migrations ORDER BY version");
+        assert.deepEqual(result.rows.map(row => Number(row.version)),
+            Array.from({ length: 13 }, (_, index) => index + 1));
 
         const before = await pool.query("SELECT COUNT(*)::int AS count FROM schema_migrations");
-        await runPostgresMigrations(pool);
+        await runPostgresMigrations(database);
         const after = await pool.query("SELECT COUNT(*)::int AS count FROM schema_migrations");
         assert.equal(after.rows[0].count, before.rows[0].count);
 
@@ -37,10 +55,8 @@ test("real PostgreSQL applies all migrations and reruns idempotently", {
             WHERE table_schema = current_schema()
               AND table_name IN ('users', 'bots', 'deployments', 'sessions', 'oauth_accounts')
         `);
-        assert.deepEqual(
-            tables.rows.map(row => row.table_name).sort(),
-            ["bots", "deployments", "oauth_accounts", "sessions", "users"].sort()
-        );
+        assert.deepEqual(tables.rows.map(row => row.table_name).sort(),
+            ["bots", "deployments", "oauth_accounts", "sessions", "users"].sort());
     } finally {
         await pool.end();
     }
@@ -65,18 +81,13 @@ test("real PostgreSQL enforces key uniqueness and foreign keys", {
         );
 
         await assert.rejects(
-            client.query(
-                "INSERT INTO bots (id,owner_id,name) VALUES ($1,$2,$3)",
-                [botId + "_dup", userId, "integration-bot"]
-            ),
+            client.query("INSERT INTO bots (id,owner_id,name) VALUES ($1,$2,$3)",
+                [botId + "_dup", userId, "integration-bot"]),
             error => error && error.code === "23505"
         );
-
         await assert.rejects(
-            client.query(
-                "INSERT INTO bots (id,owner_id,name) VALUES ($1,$2,$3)",
-                [botId + "_orphan", userId + "_missing", "orphan"]
-            ),
+            client.query("INSERT INTO bots (id,owner_id,name) VALUES ($1,$2,$3)",
+                [botId + "_orphan", userId + "_missing", "orphan"]),
             error => error && error.code === "23503"
         );
     } finally {
