@@ -92,7 +92,11 @@ function normalizeImportedRow(table, row) {
         if (value instanceof Date) return value.toISOString();
         if (value === null || value === undefined) return null;
         if (DATE_COLUMNS.has(column) && typeof value === "string") {
-            const parsed = new Date(value.includes("T") ? value : value.replace(" ", "T") + "Z");
+            // SQLite timestamps without an explicit timezone are treated as UTC,
+            // regardless of the host timezone running the migration.
+            const normalized = value.replace(" ", "T");
+            const hasTimezone = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(normalized);
+            const parsed = new Date(hasTimezone ? normalized : normalized + "Z");
             if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
         }
         if (INTEGER_COLUMNS.has(column)) {
@@ -275,7 +279,7 @@ async function importRows(database, client, table, expectedCount) {
     for (const row of select.iterate()) {
         await client.query(
             insert,
-            columns.map(column => row[column])
+            normalizeImportedRow(table, row)
         );
         imported++;
     }
