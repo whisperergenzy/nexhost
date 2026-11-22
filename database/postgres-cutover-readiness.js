@@ -8,7 +8,7 @@ const { randomUUID } = require("node:crypto");
 const { MIGRATIONS } = require("./postgres-migrations");
 const storage = require("../storage/paths");
 
-const REQUIRED_TABLES = [
+function outsideDirectory(parent, candidate) {\n    const relative = path.relative(parent, candidate);\n    return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative) ? false : relative !== "";\n}\n\nconst REQUIRED_TABLES = [
     "users", "bots", "deployments", "sessions", "password_reset_tokens",
     "support_tickets", "support_messages", "email_verification_codes",
     "bot_environment_variables", "deployment_git_sources",
@@ -72,7 +72,7 @@ function checkBackupPrerequisites() {
 function checkStorage() {
     const repoRoot = path.resolve(__dirname, "..");
     const root = path.resolve(storage.root);
-    const outsideRepo = root !== repoRoot && !root.startsWith(repoRoot + path.sep);
+    const outsideRepo = outsideDirectory(repoRoot, root);
     const checks = [];
 
     checks.push({
