@@ -7,7 +7,7 @@ const pool = new Pool({
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
     ssl: process.env.DATABASE_SSL === "true"
-        ? { rejectUnauthorized: false }
+        ? { rejectUnauthorized: true }
         : undefined
 });
 
