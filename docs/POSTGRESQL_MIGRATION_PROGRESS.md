@@ -5,10 +5,10 @@ Last updated: 2026-11-22
 
 ## Fixes completed
 - [x] PostgreSQL TLS certificate validation enabled when `DATABASE_SSL=true` (commit `4126e621`).
-- [x] SQLite import verifies complete row contents in addition to row counts, with timestamp normalization (commits `06305870`, `fda81f93`). Source database remains read-only and import verification remains inside the transaction.
+- [x] SQLite import verifies complete row contents in addition to row counts, with timestamp and integer normalization (commits `06305870`, `fda81f93`, `4b7818dd`). Source database remains read-only and import verification remains inside the transaction.
 
 ## Remaining work
-- [ ] Add and run genuine PostgreSQL integration tests (current migration tests mock DB behavior).
+- [x] Added PostgreSQL-backed migration integration tests for all 13 migrations, idempotent reruns, uniqueness, and foreign-key constraints; CI now provisions PostgreSQL 16 (`dd0fceda`, `f2f9a2cd`, `de0e3f4a`, `67d2e090`). Awaiting CI execution result.
 - [ ] Validate import checksums on real sample data with timestamps/nulls and encrypted config rows; review timestamp normalization assumptions.
 - [ ] Review importer memory usage for large datasets (currently comparison materializes/sorts table rows).
 - [ ] Audit application startup/readiness gate and implement safe cutover readiness checks; do not bypass the current block before cutover is verified.
