@@ -284,13 +284,29 @@ async function applyImport(database, source) {
 
         for (const table of TABLES) {
             const result = await client.query(
-                `SELECT COUNT(*)::bigint AS total FROM ${quoteIdentifier(table.name)}`
+                `SELECT ${table.columns.map(quoteIdentifier).join(", ")}
+                 FROM ${quoteIdentifier(table.name)}`
             );
+            if (result.rows.length !== source.counts[table.name]) {
+                throw new Error(`PostgreSQL verification failed for table ${table.name} row count.`);
+            }
 
-            if (Number(result.rows[0].total) !== source.counts[table.name]) {
-                throw new Error(
-                    `PostgreSQL verification failed for table ${table.name}.`
-                );
+            // Compare complete imported rows, not only counts. Values are serialized
+            // consistently; PostgreSQL timestamps are normalized to ISO strings.
+            const normalize = row => table.columns.map(column => {
+                const value = row[column];
+                if (value instanceof Date) return value.toISOString();
+                if (value === null || value === undefined) return null;
+                return value;
+            });
+            const sourceRows = database.prepare(
+                `SELECT ${table.columns.map(quoteIdentifier).join(", ")}
+                 FROM ${quoteIdentifier(table.name)} ORDER BY rowid`
+            ).all().map(normalize).map(row => JSON.stringify(row)).sort();
+            const destinationRows = result.rows.map(normalize).map(row => JSON.stringify(row)).sort();
+            if (sourceRows.length !== destinationRows.length ||
+                sourceRows.some((row, index) => row !== destinationRows[index])) {
+                throw new Error(`PostgreSQL content verification failed for table ${table.name}.`);
             }
         }
 
