@@ -12,7 +12,7 @@ Last updated: 2026-11-22
 - [x] Fixed the constraint-test transaction handling: each expected uniqueness/FK failure is isolated with a savepoint and rolled back, so the foreign-key check can actually execute after the uniqueness error (`af8eb158`).
 - [x] Added SQLite fixture tests covering source fingerprints, nullable encrypted-config fields, missing migrations, and import-row normalization for timestamps, nulls, integers, and unsafe values (`d2abfe24`, `29dd876b`, `9ef4329d`, `6e2062e8`, `013e1b57`). These exercise inspection/normalization helpers only; full SQLite-to-PostgreSQL import validation remains pending.
 - [ ] Validate import checksums on real sample data with timestamps/nulls and encrypted config rows; review timestamp normalization assumptions.
-- [x] Audited importer memory use: source and destination verification currently materialize and sort full table contents, which can consume substantial memory on large datasets.
+- [x] Audited importer memory use and identified the full-table materialization/sorting issue (addressed by streaming verification below).
 - [x] Reworked importer content verification to stream SQLite rows and compare PostgreSQL rows in bounded 500-row batches using order-independent SHA-256 digest aggregates, avoiding full-table array materialization/sorting (`436ea75d`). Runtime performance still unverified.
 - [x] Audited startup flow: initialization runs before session cleanup, bot recovery, support listener, and HTTP listen; the current PostgreSQL safety gate blocks startup.
 - [x] Added read-only cutover diagnostics (`npm run db:postgres:readiness`) for PostgreSQL connection, migration versions, required tables, durable-storage location/directories, and encryption-key file shape. This is reporting only; it does not unlock startup (`26d45570`, `90a57b4c`).
@@ -22,10 +22,11 @@ Last updated: 2026-11-22
 - [ ] Re-run CI and review all results before proposing merge.
 
 ## Audit notes
-- Import attempts now use a PostgreSQL advisory transaction lock to serialize concurrent import attempts and reduce risk of two operators racing through preflight/empty-table checks (`fa1b8a7f`).
+- Import attempts use a PostgreSQL advisory transaction lock to serialize concurrent attempts (`fa1b8a7f`).
+- SQLite preflight rejects missing or unsupported migration-history versions (`24617cb7`).
 - Readiness report additionally checks for the import marker and a valid fingerprint format (`c3484a66`); it explicitly does not claim the marker proves content correctness.
 - Added `database/postgres-cutover-readiness.js`, a read-only diagnostic script. It performs only SELECTs against PostgreSQL and checks storage prerequisites; it does not apply migrations or change application startup.
-- Importer verification uses full-table `.all()`/PostgreSQL `SELECT` results and sorts normalized row JSON in memory; large tables may cause memory pressure. Optimization is still pending.
+- Importer verification now streams source rows and reads PostgreSQL in bounded batches, comparing order-independent SHA-256 digest aggregates (`436ea75d`); code presence verified through GitHub, but tests/runtime are intentionally deferred.
 - Startup gate is currently a hard throw in `initializeDatabase()` and is reached before the server starts listening. No bypass should be introduced until cutover readiness is proven.
 
 ## Safety status
