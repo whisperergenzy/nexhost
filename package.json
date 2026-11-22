@@ -8,7 +8,8 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "db:check": "node database/check.js",
-    "db:migrate:sqlite": "node database/migrate-sqlite-to-postgres.js"
+    "db:migrate:sqlite": "node database/migrate-sqlite-to-postgres.js",
+    "db:postgres:readiness": "node database/postgres-cutover-readiness.js"
   },
   "repository": {
     "type": "git",
