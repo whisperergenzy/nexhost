@@ -176,26 +176,42 @@ async function checkDatabase(pool) {
         }
     }
 
-    const versionsResult = await pool.query("SELECT version FROM schema_migrations ORDER BY version");
-    const versions = versionsResult.rows.map(row => Number(row.version));
-    const versionsOk = expectedVersions.every(v => versions.includes(v)) &&
-        versions.every(v => expectedVersions.includes(v));
-    checks.push({
-        name: "all supported schema versions applied (no extras)",
-        ok: versionsOk,
-        detail: versions.join(", ")
-    });
+    try {
+        const versionsResult = await pool.query("SELECT version FROM schema_migrations ORDER BY version");
+        const versions = versionsResult.rows.map(row => Number(row.version));
+        const versionsOk = expectedVersions.every(v => versions.includes(v)) &&
+            versions.every(v => expectedVersions.includes(v));
+        checks.push({
+            name: "all supported schema versions applied (no extras)",
+            ok: versionsOk,
+            detail: versions.join(", ")
+        });
+    } catch (error) {
+        checks.push({
+            name: "all supported schema versions applied (no extras)",
+            ok: false,
+            detail: "Migration-version inspection failed: " + error.message
+        });
+    }
 
-    const tablesResult = await pool.query(
-        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
-    );
-    const tables = new Set(tablesResult.rows.map(row => row.table_name));
-    const missing = REQUIRED_TABLES.filter(table => !tables.has(table));
-    checks.push({
-        name: "required application tables exist",
-        ok: missing.length === 0,
-        detail: missing.length ? "Missing: " + missing.join(", ") : "All 13 tables present"
-    });
+    try {
+        const tablesResult = await pool.query(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
+        );
+        const tables = new Set(tablesResult.rows.map(row => row.table_name));
+        const missing = REQUIRED_TABLES.filter(table => !tables.has(table));
+        checks.push({
+            name: "required application tables exist",
+            ok: missing.length === 0,
+            detail: missing.length ? "Missing: " + missing.join(", ") : "All 13 tables present"
+        });
+    } catch (error) {
+        checks.push({
+            name: "required application tables exist",
+            ok: false,
+            detail: "Table inspection failed: " + error.message
+        });
+    }
     return checks;
 }
 
