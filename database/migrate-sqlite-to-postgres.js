@@ -305,6 +305,10 @@ async function applyImport(database, source) {
                     const parsed = new Date(value.includes("T") ? value : value.replace(" ", "T") + "Z");
                     if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
                 }
+                if (["attempts", "uid", "version", "email_verified", "deletion_pending"].includes(column)) {
+                    const numeric = Number(value);
+                    if (Number.isSafeInteger(numeric)) return numeric;
+                }
                 return value;
             });
             const sourceRows = database.prepare(
