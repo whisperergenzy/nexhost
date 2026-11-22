@@ -3,6 +3,7 @@ require("dotenv").config();
 const fs = require("node:fs");
 const path = require("node:path");
 const { Pool } = require("pg");
+const { execFileSync } = require("node:child_process");
 const { MIGRATIONS } = require("./postgres-migrations");
 const storage = require("../storage/paths");
 
@@ -12,6 +13,52 @@ const REQUIRED_TABLES = [
     "bot_environment_variables", "deployment_git_sources",
     "support_email_events", "bot_runtime_reservations", "oauth_accounts"
 ];
+
+function checkBackupPrerequisites() {
+    const checks = [];
+    const repoRoot = path.resolve(__dirname, "..");
+    const configured = process.env.NEXHOST_BACKUP_DIR;
+    const backupRoot = configured ? path.resolve(configured) : "";
+    const outsideRepo = Boolean(backupRoot) &&
+        backupRoot !== repoRoot && !backupRoot.startsWith(repoRoot + path.sep);
+    checks.push({
+        name: "backup directory configured outside repository",
+        ok: outsideRepo,
+        detail: configured || "Set NEXHOST_BACKUP_DIR to a dedicated backup location."
+    });
+
+    let directoryOk = false;
+    let writableOk = false;
+    if (backupRoot) {
+        try {
+            const stat = fs.lstatSync(backupRoot);
+            directoryOk = stat.isDirectory() && !stat.isSymbolicLink();
+            if (directoryOk) fs.accessSync(backupRoot, fs.constants.W_OK);
+            writableOk = directoryOk;
+        } catch {}
+    }
+    checks.push({
+        name: "backup directory exists and is not a symlink",
+        ok: directoryOk,
+        detail: backupRoot || "Not configured"
+    });
+    checks.push({
+        name: "backup directory writable",
+        ok: writableOk,
+        detail: backupRoot || "Not configured"
+    });
+
+    for (const binary of ["pg_dump", "pg_restore"]) {
+        let available = false;
+        let detail = "Not found on PATH";
+        try {
+            detail = execFileSync(binary, ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+            available = true;
+        } catch {}
+        checks.push({ name: binary + " available", ok: available, detail });
+    }
+    return checks;
+}
 
 function checkStorage() {
     const repoRoot = path.resolve(__dirname, "..");
@@ -128,7 +175,7 @@ async function checkDatabase(pool) {
 }
 
 async function main() {
-    const checks = checkStorage();
+    const checks = [...checkStorage(), ...checkBackupPrerequisites()];
     if (!process.env.DATABASE_URL) {
         checks.push({ name: "DATABASE_URL configured", ok: false, detail: "Missing environment variable" });
     } else {
@@ -151,7 +198,7 @@ async function main() {
     }
     const failed = checks.filter(check => !check.ok);
     console.log("\n" + failed.length + " of " + checks.length + " checks failed.");
-    console.log("This report does not verify backups, data-import fingerprints, file transfer, or restore/rollback readiness.");
+    console.log("Backup prerequisites are checked, but this report does not verify an actual backup artifact, data-import fingerprints, file transfer, or restore/rollback readiness.");
     console.log("Application startup remains blocked pending the full cutover review.");
     if (failed.length) process.exitCode = 1;
 }
