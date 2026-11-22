@@ -26,7 +26,7 @@ Last updated: 2026-11-22
 - SQLite preflight rejects missing or unsupported migration-history versions (`24617cb7`).
 - Readiness report additionally checks for the import marker and a valid fingerprint format (`c3484a66`); it explicitly does not claim the marker proves content correctness.
 - Added `database/postgres-cutover-readiness.js`, a read-only diagnostic script. It performs only SELECTs against PostgreSQL and checks storage prerequisites; it does not apply migrations or change application startup.
-- Importer verification now streams source rows and reads PostgreSQL in bounded batches, comparing order-independent SHA-256 digest aggregates (`436ea75d`); code presence verified through GitHub, but tests/runtime are intentionally deferred.
+- Importer verification now streams source rows and reads PostgreSQL in bounded batches, comparing order-independent SHA-256 digest aggregates (`436ea75d`); import transaction uses REPEATABLE READ so paged reads share a stable snapshot (`40856aae`). Code presence verified through GitHub; runtime is intentionally deferred.
 - Startup gate is currently a hard throw in `initializeDatabase()` and is reached before the server starts listening. No bypass should be introduced until cutover readiness is proven.
 
 ## Safety status
