@@ -103,6 +103,31 @@ function normalizeImportedRow(table, row) {
     });
 }
 
+const DIGEST_MODULUS = 1n << 256n;
+function createRowDigest() {
+    let count = 0;
+    let sum = 0n;
+    let xor = 0n;
+    return {
+        add(row) {
+            const digest = BigInt("0x" + crypto.createHash("sha256")
+                .update(JSON.stringify(row))
+                .digest("hex"));
+            count++;
+            sum = (sum + digest) % DIGEST_MODULUS;
+            xor ^= digest;
+        },
+        matches(other) {
+            return count === other.countValue() &&
+                sum === other.sumValue() &&
+                xor === other.xorValue();
+        },
+        countValue() { return count; },
+        sumValue() { return sum; },
+        xorValue() { return xor; }
+    };
+}
+
 function openSourceDatabase() {
     if (!fs.existsSync(SQLITE_PATH)) {
         throw new Error(
@@ -308,24 +333,39 @@ async function applyImport(database, source) {
         }
 
         for (const table of TABLES) {
-            const result = await client.query(
-                `SELECT ${table.columns.map(quoteIdentifier).join(", ")}
-                 FROM ${quoteIdentifier(table.name)}`
+            const countResult = await client.query(
+                `SELECT COUNT(*)::bigint AS total FROM ${quoteIdentifier(table.name)}`
             );
-            if (result.rows.length !== source.counts[table.name]) {
+            if (Number(countResult.rows[0].total) !== source.counts[table.name]) {
                 throw new Error(`PostgreSQL verification failed for table ${table.name} row count.`);
             }
 
-            // Compare complete imported rows, not only counts. Values are serialized
-            // consistently; PostgreSQL timestamps are normalized to ISO strings.
-            const normalize = row => normalizeImportedRow(table, row);
-            const sourceRows = database.prepare(
+            // Streaming, order-independent content verification. SQLite is iterated
+            // row-by-row and PostgreSQL is fetched in bounded batches; no full
+            // table arrays or sorting are retained in memory.
+            const sourceDigest = createRowDigest();
+            const sourceSelect = database.prepare(
                 `SELECT ${table.columns.map(quoteIdentifier).join(", ")}
                  FROM ${quoteIdentifier(table.name)} ORDER BY rowid`
-            ).all().map(normalize).map(row => JSON.stringify(row)).sort();
-            const destinationRows = result.rows.map(normalize).map(row => JSON.stringify(row)).sort();
-            if (sourceRows.length !== destinationRows.length ||
-                sourceRows.some((row, index) => row !== destinationRows[index])) {
+            );
+            for (const row of sourceSelect.iterate()) {
+                sourceDigest.add(normalizeImportedRow(table, row));
+            }
+
+            const destinationDigest = createRowDigest();
+            const batchSize = 500;
+            for (let offset = 0; offset < source.counts[table.name]; offset += batchSize) {
+                const result = await client.query(
+                    `SELECT ${table.columns.map(quoteIdentifier).join(", ")}
+                     FROM ${quoteIdentifier(table.name)} LIMIT $1 OFFSET $2`,
+                    [batchSize, offset]
+                );
+                for (const row of result.rows) {
+                    destinationDigest.add(normalizeImportedRow(table, row));
+                }
+            }
+
+            if (!sourceDigest.matches(destinationDigest)) {
                 throw new Error(`PostgreSQL content verification failed for table ${table.name}.`);
             }
         }
