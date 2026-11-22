@@ -154,18 +154,26 @@ async function checkDatabase(pool) {
         detail: "This is a marker-table check only; it does not verify imported contents."
     });
     if (dataImportTableExists) {
-        const markerRows = await pool.query(
-            "SELECT migration_key, source_fingerprint FROM nexhost_data_migrations WHERE migration_key = $1",
-            ["sqlite-main"]
-        );
-        const markerOk = markerRows.rows.length === 1 &&
-            typeof markerRows.rows[0].source_fingerprint === "string" &&
-            /^[a-f0-9]{64}$/.test(markerRows.rows[0].source_fingerprint);
-        checks.push({
-            name: "SQLite import fingerprint marker present",
-            ok: markerOk,
-            detail: markerOk ? "Fingerprint format is valid; source-to-destination content still requires independent verification." : "Missing or malformed import marker."
-        });
+        try {
+            const markerRows = await pool.query(
+                "SELECT migration_key, source_fingerprint FROM nexhost_data_migrations WHERE migration_key = $1",
+                ["sqlite-main"]
+            );
+            const markerOk = markerRows.rows.length === 1 &&
+                typeof markerRows.rows[0].source_fingerprint === "string" &&
+                /^[a-f0-9]{64}$/.test(markerRows.rows[0].source_fingerprint);
+            checks.push({
+                name: "SQLite import fingerprint marker present",
+                ok: markerOk,
+                detail: markerOk ? "Fingerprint format is valid; source-to-destination content still requires independent verification." : "Missing or malformed import marker."
+            });
+        } catch (error) {
+            checks.push({
+                name: "SQLite import fingerprint marker present",
+                ok: false,
+                detail: "Marker inspection failed: " + error.message
+            });
+        }
     }
 
     const versionsResult = await pool.query("SELECT version FROM schema_migrations ORDER BY version");
