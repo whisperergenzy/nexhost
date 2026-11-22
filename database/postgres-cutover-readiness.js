@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { Pool } = require("pg");
 const { execFileSync } = require("node:child_process");
+const { randomUUID } = require("node:crypto");
 const { MIGRATIONS } = require("./postgres-migrations");
 const storage = require("../storage/paths");
 
@@ -33,8 +34,16 @@ function checkBackupPrerequisites() {
         try {
             const stat = fs.lstatSync(backupRoot);
             directoryOk = stat.isDirectory() && !stat.isSymbolicLink();
-            if (directoryOk) fs.accessSync(backupRoot, fs.constants.W_OK);
-            writableOk = directoryOk;
+            if (directoryOk) {
+                const probe = path.join(backupRoot, ".nexhost-write-check-" + randomUUID());
+                try {
+                    fs.writeFileSync(probe, "probe", { flag: "wx", mode: 0o600 });
+                    fs.unlinkSync(probe);
+                    writableOk = true;
+                } catch {
+                    try { fs.unlinkSync(probe); } catch {}
+                }
+            }
         } catch {}
     }
     checks.push({
@@ -83,8 +92,16 @@ function checkStorage() {
         try {
             const stat = fs.lstatSync(target);
             existsOk = stat.isDirectory() && !stat.isSymbolicLink();
-            if (existsOk) fs.accessSync(target, fs.constants.W_OK);
-            writableOk = existsOk;
+            if (existsOk) {
+                const probe = path.join(target, ".nexhost-write-check-" + randomUUID());
+                try {
+                    fs.writeFileSync(probe, "probe", { flag: "wx", mode: 0o600 });
+                    fs.unlinkSync(probe);
+                    writableOk = true;
+                } catch {
+                    try { fs.unlinkSync(probe); } catch {}
+                }
+            }
         } catch {}
         checks.push({ name: name + " directory exists and is not a symlink", ok: existsOk, detail: target });
         checks.push({ name: name + " directory writable", ok: writableOk, detail: target });
