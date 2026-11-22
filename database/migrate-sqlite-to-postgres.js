@@ -387,7 +387,7 @@ async function applyImport(database, source) {
         );
 
         console.log("[POSTGRES IMPORT] Verified row counts:", importedCounts);
-    });
+    }, { isolationLevel: "REPEATABLE READ" });
 }
 
 async function main() {
