@@ -17,6 +17,7 @@ Last updated: 2026-11-22
 - [x] Audited startup flow: initialization runs before session cleanup, bot recovery, support listener, and HTTP listen; the current PostgreSQL safety gate blocks startup.
 - [x] Added read-only cutover diagnostics (`npm run db:postgres:readiness`) for PostgreSQL connection, migration versions, required tables, durable-storage location/directories, and encryption-key file shape. This is reporting only; it does not unlock startup (`26d45570`, `90a57b4c`).
 - [ ] Enforce and complete end-to-end cutover readiness; diagnostics now check the import marker and fingerprint format, but do not prove data transfer, backups, or restore safety.
+- [x] Enhanced storage readiness diagnostics to verify configured storage directories are real (non-symlink) directories and writable, in addition to existing existence checks (`ac762e62`).
 - [ ] Verify durable file transfer (bot source, snapshots, logs, quarantine, encryption key) and restart persistence.
 - [ ] Perform production-like backup, restore, rollback, and migration rerun tests.
 - [ ] Re-run CI and review all results before proposing merge.
