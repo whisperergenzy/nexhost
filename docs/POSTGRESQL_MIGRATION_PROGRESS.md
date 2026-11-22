@@ -21,6 +21,7 @@ Last updated: 2026-11-22
 - [x] Readiness diagnostics verify actual write access by creating and removing unique probe files in each configured storage/backup directory, rather than relying only on permission-bit checks (`90a14843`).
 - [x] Readiness diagnostics now catch failures querying the import marker and report them as failed checks instead of aborting the entire report (`9aa1841f`).
 - [x] Readiness diagnostics also catch schema-version and required-table introspection errors individually, preserving the report and marking the affected check failed (`b03c596f`).
+- [x] Importer now inserts normalized rows consistently with content verification, and treats SQLite timestamps without timezone offsets as UTC independent of host timezone (`8b93b270`, `94214466`). Runtime remains unverified because tests were skipped.
 - [ ] Verify durable file transfer (bot source, snapshots, logs, quarantine, encryption key) and restart persistence.
 - [x] Added backup prerequisites to readiness diagnostics: external backup directory configured, directory exists/not symlinked/writable, and `pg_dump`/`pg_restore` availability (`3b682efa`). Actual backup and restore remain unverified.
 - [ ] Perform production-like backup, restore, rollback, and migration rerun tests.
