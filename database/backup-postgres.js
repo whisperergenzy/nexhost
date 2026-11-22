@@ -71,7 +71,7 @@ async function main() {
         }
 
         const digest = await hashFile(tmp);
-        fs.writeFileSync(sidecarTmp, digest + "  " + path.basename(out) + "\\n", {
+        fs.writeFileSync(sidecarTmp, digest + "  " + path.basename(out) + "\n", {
             flag: "wx", mode: 0o600
         });
         fs.renameSync(tmp, out);
