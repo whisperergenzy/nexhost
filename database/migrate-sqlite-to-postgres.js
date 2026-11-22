@@ -78,6 +78,31 @@ function quoteIdentifier(value) {
     return '"' + value + '"';
 }
 
+const DATE_COLUMNS = new Set([
+    "created_at", "updated_at", "expires_at", "revoked_at",
+    "used_at", "last_sent_at", "started_at", "finished_at"
+]);
+const INTEGER_COLUMNS = new Set([
+    "attempts", "uid", "version", "email_verified", "deletion_pending"
+]);
+
+function normalizeImportedRow(table, row) {
+    return table.columns.map(column => {
+        const value = row[column];
+        if (value instanceof Date) return value.toISOString();
+        if (value === null || value === undefined) return null;
+        if (DATE_COLUMNS.has(column) && typeof value === "string") {
+            const parsed = new Date(value.includes("T") ? value : value.replace(" ", "T") + "Z");
+            if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
+        }
+        if (INTEGER_COLUMNS.has(column)) {
+            const numeric = Number(value);
+            if (Number.isSafeInteger(numeric)) return numeric;
+        }
+        return value;
+    });
+}
+
 function openSourceDatabase() {
     if (!fs.existsSync(SQLITE_PATH)) {
         throw new Error(
@@ -293,24 +318,7 @@ async function applyImport(database, source) {
 
             // Compare complete imported rows, not only counts. Values are serialized
             // consistently; PostgreSQL timestamps are normalized to ISO strings.
-            const dateColumns = new Set([
-                "created_at", "updated_at", "expires_at", "revoked_at",
-                "used_at", "last_sent_at", "started_at", "finished_at"
-            ]);
-            const normalize = row => table.columns.map(column => {
-                const value = row[column];
-                if (value instanceof Date) return value.toISOString();
-                if (value === null || value === undefined) return null;
-                if (dateColumns.has(column) && typeof value === "string") {
-                    const parsed = new Date(value.includes("T") ? value : value.replace(" ", "T") + "Z");
-                    if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
-                }
-                if (["attempts", "uid", "version", "email_verified", "deletion_pending"].includes(column)) {
-                    const numeric = Number(value);
-                    if (Number.isSafeInteger(numeric)) return numeric;
-                }
-                return value;
-            });
+            const normalize = normalizeImportedRow(table, row);
             const sourceRows = database.prepare(
                 `SELECT ${table.columns.map(quoteIdentifier).join(", ")}
                  FROM ${quoteIdentifier(table.name)} ORDER BY rowid`
@@ -403,4 +411,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { TABLES, inspectSource };
+module.exports = { TABLES, inspectSource, normalizeImportedRow };
