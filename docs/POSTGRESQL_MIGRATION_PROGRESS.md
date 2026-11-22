@@ -19,6 +19,7 @@ Last updated: 2026-11-22
 - [ ] Enforce and complete end-to-end cutover readiness; diagnostics now check the import marker and fingerprint format, but do not prove data transfer, backups, or restore safety.
 - [x] Enhanced storage readiness diagnostics to verify configured storage directories are real (non-symlink) directories and writable, in addition to existing existence checks (`ac762e62`).
 - [ ] Verify durable file transfer (bot source, snapshots, logs, quarantine, encryption key) and restart persistence.
+- [x] Added backup prerequisites to readiness diagnostics: external backup directory configured, directory exists/not symlinked/writable, and `pg_dump`/`pg_restore` availability (`3b682efa`). Actual backup and restore remain unverified.
 - [ ] Perform production-like backup, restore, rollback, and migration rerun tests.
 - [ ] Re-run CI and review all results before proposing merge.
 
