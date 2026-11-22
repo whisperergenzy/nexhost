@@ -80,16 +80,23 @@ test("real PostgreSQL enforces key uniqueness and foreign keys", {
             [botId, userId, "integration-bot"]
         );
 
+        await client.query("SAVEPOINT uniqueness_check");
         await assert.rejects(
             client.query("INSERT INTO bots (id,owner_id,name) VALUES ($1,$2,$3)",
                 [botId + "_dup", userId, "integration-bot"]),
             error => error && error.code === "23505"
         );
+        await client.query("ROLLBACK TO SAVEPOINT uniqueness_check");
+        await client.query("RELEASE SAVEPOINT uniqueness_check");
+
+        await client.query("SAVEPOINT foreign_key_check");
         await assert.rejects(
             client.query("INSERT INTO bots (id,owner_id,name) VALUES ($1,$2,$3)",
                 [botId + "_orphan", userId + "_missing", "orphan"]),
             error => error && error.code === "23503"
         );
+        await client.query("ROLLBACK TO SAVEPOINT foreign_key_check");
+        await client.query("RELEASE SAVEPOINT foreign_key_check");
     } finally {
         await client.query("ROLLBACK").catch(() => {});
         client.release();
