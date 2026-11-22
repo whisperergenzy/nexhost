@@ -61,6 +61,8 @@ async function main() {
         if (!fs.existsSync(tmp) || fs.statSync(tmp).size === 0) {
             throw new Error("Dump artifact is missing or empty.");
         }
+        // Dumps contain the full database, so force owner-only permissions before validation/publication.
+        fs.chmodSync(tmp, 0o600);
 
         const list = spawnSync("pg_restore", ["--list", tmp], {
             encoding: "utf8",
