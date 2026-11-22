@@ -13,13 +13,14 @@ async function main(){
  const dump=path.resolve(fileArg.slice(7));
  if(!fs.existsSync(dump)||!fs.lstatSync(dump).isFile()||fs.lstatSync(dump).isSymbolicLink()) throw new Error("Backup must be a regular file.");
  const source=new URL(sourceUrl), target=new URL(targetUrl);
- const sourcePort=source.port||"5432", targetPort=target.port||"5432";\n if(source.pathname===target.pathname&&source.hostname.toLowerCase()===target.hostname.toLowerCase()&&sourcePort===targetPort) throw new Error("Restore target must be a different database from DATABASE_URL.");
+ const sourcePort=source.port||"5432", targetPort=target.port||"5432";
+ if(source.pathname===target.pathname&&source.hostname.toLowerCase()===target.hostname.toLowerCase()&&sourcePort===targetPort) throw new Error("Restore target must be a different database from DATABASE_URL.");
  const sidecar=dump+".sha256";
  if(!fs.existsSync(sidecar)||!fs.lstatSync(sidecar).isFile()||fs.lstatSync(sidecar).isSymbolicLink()) {
   throw new Error("A regular SHA-256 sidecar is required for restore rehearsal.");
  }
  const sidecarText=fs.readFileSync(sidecar,"utf8").trim();
- const match=sidecarText.match(/^([a-f0-9]{64})\\s+(.+)$/i);
+ const match=sidecarText.match(/^([a-f0-9]{64})\s+(.+)$/i);
  if(!match||match[2]!==path.basename(dump)) throw new Error("Backup SHA-256 sidecar format or filename is invalid.");
  const actual=await hashFile(dump);
  if(match[1].toLowerCase()!==actual) throw new Error("Backup SHA-256 sidecar mismatch.");
