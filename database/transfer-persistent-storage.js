@@ -10,9 +10,14 @@ function inside(parent, candidate) {
     return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
+// Runtime dependencies are reproducible from manifests/lockfiles and are
+// platform-specific. Do not transfer installed dependency trees or venvs.
+const EXCLUDED_DIRS = new Set(["node_modules", ".venv"]);
+
 function files(root, rel = "") {
     const out = [];
     for (const entry of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
+        if (entry.isDirectory() && EXCLUDED_DIRS.has(entry.name)) continue;
         const p = path.join(rel, entry.name);
         const abs = path.join(root, p);
         if (entry.isSymbolicLink()) throw new Error("Symlink refused: " + abs);
