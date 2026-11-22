@@ -152,9 +152,14 @@ function inspectSource(database) {
     ).all().map(row => Number(row.version));
 
     const requiredVersions = Array.from({ length: 13 }, (_, index) => index + 1);
-    if (requiredVersions.some(version => !versions.includes(version))) {
+    const missingVersions = requiredVersions.filter(version => !versions.includes(version));
+    const unsupportedVersions = versions.filter(version => !requiredVersions.includes(version));
+    if (missingVersions.length || unsupportedVersions.length) {
+        const details = [];
+        if (missingVersions.length) details.push("missing: " + missingVersions.join(", "));
+        if (unsupportedVersions.length) details.push("unsupported: " + unsupportedVersions.join(", "));
         throw new Error(
-            "SQLite source is missing one or more migrations (1–13). Refusing a partial data transfer."
+            "SQLite migration history is incompatible (" + details.join("; ") + "). Refusing data transfer."
         );
     }
 
