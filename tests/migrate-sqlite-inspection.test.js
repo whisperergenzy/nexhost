@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { DatabaseSync } = require("node:sqlite");
-const { TABLES, inspectSource } = require("../database/migrate-sqlite-to-postgres");
+const { TABLES, inspectSource, normalizeImportedRow } = require("../database/migrate-sqlite-to-postgres");
 
 function fixture() {
     const db = new DatabaseSync(":memory:");
@@ -23,7 +23,7 @@ function fixture() {
     return db;
 }
 
-test("SQLite inspection fingerprints fixture rows with nullable encrypted config fields", () => {
+test("SQLite inspection fingerprints fixture rows with nullable encrypted-config fields", () => {
     const db = fixture();
     try {
         const result = inspectSource(db);
@@ -49,4 +49,27 @@ test("SQLite inspection rejects missing migration version", () => {
         db.prepare("DELETE FROM schema_migrations WHERE version = 13").run();
         assert.throws(() => inspectSource(db), /missing one or more migrations/);
     } finally { db.close(); }
+});
+
+test("import row normalization preserves nulls and normalizes timestamps and integers", () => {
+    const table = { columns: ["created_at", "revoked_at", "attempts", "uid", "ciphertext"] };
+    const normalized = normalizeImportedRow(table, {
+        created_at: "2026-01-02 03:04:05",
+        revoked_at: null,
+        attempts: "4",
+        uid: 17,
+        ciphertext: "encrypted-data"
+    });
+    assert.deepEqual(normalized, [
+        "2026-01-02T03:04:05.000Z", null, 4, 17, "encrypted-data"
+    ]);
+});
+
+test("import row normalization leaves invalid timestamp text and unsafe integers unchanged", () => {
+    const table = { columns: ["created_at", "attempts"] };
+    const normalized = normalizeImportedRow(table, {
+        created_at: "not-a-timestamp",
+        attempts: "9007199254740993"
+    });
+    assert.deepEqual(normalized, ["not-a-timestamp", "9007199254740993"]);
 });
