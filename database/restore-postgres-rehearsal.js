@@ -32,8 +32,16 @@ async function main(){
  const client=new Client({connectionString:targetUrl,ssl:process.env.DATABASE_SSL==="true"?{rejectUnauthorized:true}:undefined});
  await client.connect();
  try{
-  const r=await client.query("SELECT count(*)::int AS tables FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'");
-  if(Number(r.rows[0].tables)!==0) throw new Error("Restore target has existing public tables; refusing to restore.");
+  const r=await client.query(`
+   SELECT (
+    (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+     WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','S','f')) +
+    (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public') +
+    (SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
+     WHERE n.nspname='public' AND t.typtype <> 'p')
+   )::int AS objects
+  `);
+  if(Number(r.rows[0].objects)!==0) throw new Error("Restore target has existing public schema objects; refusing to restore.");
  }finally{await client.end();}
  const result=spawnSync("pg_restore",["--exit-on-error","--single-transaction","--no-owner","--no-privileges","--dbname",targetUrl,dump],{stdio:"inherit"});
  if(result.error) throw result.error;
