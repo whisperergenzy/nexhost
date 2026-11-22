@@ -298,7 +298,7 @@ async function applyImport(database, source) {
 
     await withTransaction(async client => {
         // Serialize migration/import attempts to prevent two operators from racing
-        through the empty-table and migration-marker checks.
+        // through the empty-table and migration-marker checks.
         await client.query("SELECT pg_advisory_xact_lock(721, 14)");
 
         await client.query(`
