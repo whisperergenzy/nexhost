@@ -12,11 +12,17 @@ Last updated: 2026-11-22
 - [x] Fixed the constraint-test transaction handling: each expected uniqueness/FK failure is isolated with a savepoint and rolled back, so the foreign-key check can actually execute after the uniqueness error (`af8eb158`).
 - [x] Added SQLite fixture tests covering source fingerprints, nullable encrypted-config fields, missing migrations, and import-row normalization for timestamps, nulls, integers, and unsafe values (`d2abfe24`, `29dd876b`, `9ef4329d`, `6e2062e8`, `013e1b57`). These exercise inspection/normalization helpers only; full SQLite-to-PostgreSQL import validation remains pending.
 - [ ] Validate import checksums on real sample data with timestamps/nulls and encrypted config rows; review timestamp normalization assumptions.
-- [ ] Review importer memory usage for large datasets (currently comparison materializes/sorts table rows).
-- [ ] Audit application startup/readiness gate and implement safe cutover readiness checks; do not bypass the current block before cutover is verified.
+- [x] Audited importer memory use: source and destination verification currently materialize and sort full table contents, which can consume substantial memory on large datasets.
+- [ ] Reduce importer verification memory usage for large datasets without weakening content verification.
+- [x] Audited startup flow: initialization runs before session cleanup, bot recovery, support listener, and HTTP listen; the current PostgreSQL safety gate blocks startup.
+- [ ] Implement explicit cutover readiness checks; keep startup blocked until migration and storage verification are confirmed.
 - [ ] Verify durable file transfer (bot source, snapshots, logs, quarantine, encryption key) and restart persistence.
 - [ ] Perform production-like backup, restore, rollback, and migration rerun tests.
 - [ ] Re-run CI and review all results before proposing merge.
+
+## Audit notes
+- Importer verification uses full-table `.all()`/PostgreSQL `SELECT` results and sorts normalized row JSON in memory; large tables may cause memory pressure. Optimization is still pending.
+- Startup gate is currently a hard throw in `initializeDatabase()` and is reached before the server starts listening. No bypass should be introduced until cutover readiness is proven.
 
 ## Safety status
 - No production database was accessed or migrated.
