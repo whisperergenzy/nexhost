@@ -16,24 +16,24 @@ function files(root, rel="") {
  }
  return out.sort();
 }
-function hash(file){return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");}
-function makeManifest(){
+function hash(file){return new Promise((resolve,reject)=>{const h=crypto.createHash("sha256"),s=fs.createReadStream(file);s.on("error",reject);s.on("data",d=>h.update(d));s.on("end",()=>resolve(h.digest("hex")));});}
+async function makeManifest(){
  const manifest={};
  for(const key of ["bots","snapshots","logs","quarantine"]){
   const source=storage[key];
   const stat=fs.lstatSync(source);
   if(!stat.isDirectory()||stat.isSymbolicLink()) throw new Error("Expected real directory: "+source);
-  for(const file of files(source)) manifest[key+"/"+file.split(path.sep).join("/")]=hash(path.join(source,file));
+  for(const file of files(source)) manifest[key+"/"+file.split(path.sep).join("/")]=await hash(path.join(source,file));
  }
  const keyPath=storage.encryptionKey;
  if(fs.existsSync(keyPath)){
   const stat=fs.lstatSync(keyPath);
   if(!stat.isFile()||stat.isSymbolicLink()) throw new Error("Encryption key must be a regular file.");
-  manifest[path.basename(keyPath)]=hash(keyPath);
+  manifest[path.basename(keyPath)]=await hash(keyPath);
  }
  return manifest;
 }
-function main(){
+async function main(){
  const destArg=process.argv.find(a=>a.startsWith("--dest="));
  const destination=destArg?path.resolve(destArg.slice(7)):"";
  const apply=process.argv.includes("--apply");
@@ -41,7 +41,7 @@ function main(){
  if(!destination) throw new Error("Specify --dest=/absolute/path.");
  if(destination===sourceRoot||inside(sourceRoot,destination)||inside(destination,sourceRoot)||inside(REPO_ROOT,destination)) throw new Error("Source/destination must not overlap and destination must be outside repository.");
  if(!fs.existsSync(sourceRoot)||!fs.lstatSync(sourceRoot).isDirectory()) throw new Error("Storage root is missing or not a directory.");
- const expected=makeManifest();
+ const expected=await makeManifest();
  console.log("Source:",sourceRoot,"\nDestination:",destination,"\nFiles:",Object.keys(expected).length);
  if(!apply){console.log("Dry run only. Review destination then rerun with --apply.");return;}
  if(fs.existsSync(destination)){
@@ -66,11 +66,11 @@ function main(){
  const actual={};
  for(const key of ["bots","snapshots","logs","quarantine"])
   for(const rel of files(path.join(destination,key)))
-   actual[key+"/"+rel.split(path.sep).join("/")]=hash(path.join(destination,key,rel));
+   actual[key+"/"+rel.split(path.sep).join("/")]=await hash(path.join(destination,key,rel));
  const keyDst=path.join(destination,path.basename(storage.encryptionKey));
- if(fs.existsSync(keyDst)) actual[path.basename(keyDst)]=hash(keyDst);
+ if(fs.existsSync(keyDst)) actual[path.basename(keyDst)]=await hash(keyDst);
  if(JSON.stringify(expected)!==JSON.stringify(actual)) throw new Error("SHA-256 transfer verification failed. Keep both copies and investigate.");
  fs.writeFileSync(path.join(destination,".nexhost-transfer-manifest.json"),JSON.stringify({createdAt:new Date().toISOString(),sourceRoot,files:actual,verified:true},null,2),{flag:"wx",mode:0o600});
  console.log("Copied and SHA-256 verified",Object.keys(actual).length,"files. Source remains unchanged.");
 }
-if(require.main===module){try{main();}catch(e){console.error("[STORAGE TRANSFER]",e.message);process.exitCode=1;}}
+if(require.main===module){main().catch(e=>{console.error("[STORAGE TRANSFER]",e.message);process.exitCode=1;});}
