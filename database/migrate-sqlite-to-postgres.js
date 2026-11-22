@@ -95,7 +95,7 @@ function normalizeImportedRow(table, row) {
             // SQLite timestamps without an explicit timezone are treated as UTC,
             // regardless of the host timezone running the migration.
             const normalized = value.replace(" ", "T");
-            const hasTimezone = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(normalized);
+            const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
             const parsed = new Date(hasTimezone ? normalized : normalized + "Z");
             if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
         }
