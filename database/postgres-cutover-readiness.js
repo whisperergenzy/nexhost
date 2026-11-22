@@ -1,0 +1,131 @@
+require("dotenv").config();
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { Pool } = require("pg");
+const { MIGRATIONS } = require("./postgres-migrations");
+const storage = require("../storage/paths");
+
+const REQUIRED_TABLES = [
+    "users", "bots", "deployments", "sessions", "password_reset_tokens",
+    "support_tickets", "support_messages", "email_verification_codes",
+    "bot_environment_variables", "deployment_git_sources",
+    "support_email_events", "bot_runtime_reservations", "oauth_accounts"
+];
+
+function checkStorage() {
+    const repoRoot = path.resolve(__dirname, "..");
+    const root = path.resolve(storage.root);
+    const outsideRepo = root !== repoRoot && !root.startsWith(repoRoot + path.sep);
+    const checks = [];
+
+    checks.push({
+        name: "storage root configured outside repository",
+        ok: outsideRepo,
+        detail: root
+    });
+
+    for (const [name, target] of Object.entries({
+        bots: storage.bots,
+        snapshots: storage.snapshots,
+        logs: storage.logs,
+        quarantine: storage.quarantine
+    })) {
+        let ok = false;
+        try {
+            const stat = fs.statSync(target);
+            ok = stat.isDirectory();
+        } catch {}
+        checks.push({ name: name + " directory exists", ok, detail: target });
+    }
+
+    const keyPath = storage.encryptionKey;
+    let keyOk = false;
+    try {
+        const stat = fs.lstatSync(keyPath);
+        keyOk = stat.isFile() && !stat.isSymbolicLink() && fs.readFileSync(keyPath).length === 32;
+    } catch {}
+    checks.push({
+        name: "configuration encryption key is a regular 32-byte file",
+        ok: keyOk,
+        detail: keyPath
+    });
+
+    return checks;
+}
+
+async function checkDatabase(pool) {
+    const checks = [];
+    const expectedVersions = MIGRATIONS.map(m => m.version);
+
+    let migrationTableExists = false;
+    try {
+        const result = await pool.query(
+            "SELECT to_regclass('public.schema_migrations') AS table_name"
+        );
+        migrationTableExists = Boolean(result.rows[0].table_name);
+    } catch (error) {
+        checks.push({ name: "PostgreSQL connection", ok: false, detail: error.message });
+        return checks;
+    }
+
+    checks.push({ name: "PostgreSQL connection", ok: true, detail: "Read-only inspection succeeded" });
+    checks.push({ name: "schema_migrations table exists", ok: migrationTableExists, detail: "" });
+    if (!migrationTableExists) return checks;
+
+    const versionsResult = await pool.query("SELECT version FROM schema_migrations ORDER BY version");
+    const versions = versionsResult.rows.map(row => Number(row.version));
+    const versionsOk = expectedVersions.every(v => versions.includes(v)) &&
+        versions.every(v => expectedVersions.includes(v));
+    checks.push({
+        name: "all supported schema versions applied (no extras)",
+        ok: versionsOk,
+        detail: versions.join(", ")
+    });
+
+    const tablesResult = await pool.query(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
+    );
+    const tables = new Set(tablesResult.rows.map(row => row.table_name));
+    const missing = REQUIRED_TABLES.filter(table => !tables.has(table));
+    checks.push({
+        name: "required application tables exist",
+        ok: missing.length === 0,
+        detail: missing.length ? "Missing: " + missing.join(", ") : "All 13 tables present"
+    });
+    return checks;
+}
+
+async function main() {
+    const checks = checkStorage();
+    if (!process.env.DATABASE_URL) {
+        checks.push({ name: "DATABASE_URL configured", ok: false, detail: "Missing environment variable" });
+    } else {
+        const pool = new Pool({
+            connectionString: process.env.DATABASE_URL,
+            max: 1,
+            connectionTimeoutMillis: 5000,
+            ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : undefined
+        });
+        try {
+            checks.push(...await checkDatabase(pool));
+        } finally {
+            await pool.end();
+        }
+    }
+
+    console.log("\nPostgreSQL cutover readiness diagnostics (read-only; does not enable startup)\n");
+    for (const check of checks) {
+        console.log((check.ok ? "[PASS] " : "[FAIL] ") + check.name + (check.detail ? " — " + check.detail : ""));
+    }
+    const failed = checks.filter(check => !check.ok);
+    console.log("\n" + failed.length + " of " + checks.length + " checks failed.");
+    console.log("This report does not verify backups, data-import fingerprints, file transfer, or restore/rollback readiness.");
+    console.log("Application startup remains blocked pending the full cutover review.");
+    if (failed.length) process.exitCode = 1;
+}
+
+main().catch(error => {
+    console.error("[CUTOVER READINESS]", error.message);
+    process.exitCode = 1;
+});
