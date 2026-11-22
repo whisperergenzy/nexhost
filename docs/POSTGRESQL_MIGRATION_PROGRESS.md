@@ -10,7 +10,7 @@ Last updated: 2026-11-22
 ## Remaining work
 - [x] Added PostgreSQL-backed integration tests for all 13 migrations, rerun idempotency, and schema constraints; CI provisions PostgreSQL 16 (`dd0fceda`, `f2f9a2cd`, `de0e3f4a`, `67d2e090`).
 - [x] Fixed the constraint-test transaction handling: each expected uniqueness/FK failure is isolated with a savepoint and rolled back, so the foreign-key check can actually execute after the uniqueness error (`af8eb158`).
-- [x] Added SQLite inspection fixture tests covering row fingerprints, nullable encrypted-config fields, data-change detection, and missing migration versions (`d2abfe24`, `29dd876b`). These test preflight inspection only; full SQLite-to-PostgreSQL import validation with real timestamp/encryption scenarios remains pending.
+- [x] Added SQLite fixture tests covering source fingerprints, nullable encrypted-config fields, missing migrations, and import-row normalization for timestamps, nulls, integers, and unsafe values (`d2abfe24`, `29dd876b`, `9ef4329d`, `6e2062e8`, `013e1b57`). These exercise inspection/normalization helpers only; full SQLite-to-PostgreSQL import validation remains pending.
 - [ ] Validate import checksums on real sample data with timestamps/nulls and encrypted config rows; review timestamp normalization assumptions.
 - [ ] Review importer memory usage for large datasets (currently comparison materializes/sorts table rows).
 - [ ] Audit application startup/readiness gate and implement safe cutover readiness checks; do not bypass the current block before cutover is verified.
