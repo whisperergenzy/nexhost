@@ -40,7 +40,9 @@ async function main(){
  const sourceRoot=path.resolve(storage.root);
  if(!destination) throw new Error("Specify --dest=/absolute/path.");
  if(destination===sourceRoot||inside(sourceRoot,destination)||inside(destination,sourceRoot)||inside(REPO_ROOT,destination)) throw new Error("Source/destination must not overlap and destination must be outside repository.");
- if(!fs.existsSync(sourceRoot)||!fs.lstatSync(sourceRoot).isDirectory()) throw new Error("Storage root is missing or not a directory.");
+ if(!fs.existsSync(sourceRoot)) throw new Error("Storage root is missing.");
+ const sourceStat=fs.lstatSync(sourceRoot);
+ if(!sourceStat.isDirectory()||sourceStat.isSymbolicLink()) throw new Error("Storage root must be a real directory, not a symlink.");
  const expected=await makeManifest();
  console.log("Source:",sourceRoot,"\nDestination:",destination,"\nFiles:",Object.keys(expected).length);
  if(!apply){console.log("Dry run only. Review destination then rerun with --apply.");return;}
@@ -50,17 +52,19 @@ async function main(){
  }else fs.mkdirSync(destination,{recursive:true,mode:0o700});
  for(const key of ["bots","snapshots","logs","quarantine"]){
   const src=storage[key], dst=path.join(destination,key);
-  fs.mkdirSync(dst,{recursive:true,mode:0o700});
+  if(!fs.existsSync(dst)){fs.mkdirSync(dst,{recursive:true,mode:0o700});createdDirs.push(dst);}
   for(const rel of files(src)){
    const s=path.join(src,rel), d=path.join(dst,rel);
-   fs.mkdirSync(path.dirname(d),{recursive:true,mode:0o700});
+   if(!fs.existsSync(path.dirname(d))){fs.mkdirSync(path.dirname(d),{recursive:true,mode:0o700});createdDirs.push(path.dirname(d));}
    fs.copyFileSync(s,d,fs.constants.COPYFILE_EXCL);
+   createdFiles.push(d);
    fs.chmodSync(d,fs.statSync(s).mode&0o777);
   }
  }
  if(fs.existsSync(storage.encryptionKey)){
   const keyDst=path.join(destination,path.basename(storage.encryptionKey));
   fs.copyFileSync(storage.encryptionKey,keyDst,fs.constants.COPYFILE_EXCL);
+  createdFiles.push(keyDst);
   fs.chmodSync(keyDst,0o600);
  }
  const actual={};
@@ -70,7 +74,14 @@ async function main(){
  const keyDst=path.join(destination,path.basename(storage.encryptionKey));
  if(fs.existsSync(keyDst)) actual[path.basename(keyDst)]=await hash(keyDst);
  if(JSON.stringify(expected)!==JSON.stringify(actual)) throw new Error("SHA-256 transfer verification failed. Keep both copies and investigate.");
- fs.writeFileSync(path.join(destination,".nexhost-transfer-manifest.json"),JSON.stringify({createdAt:new Date().toISOString(),sourceRoot,files:actual,verified:true},null,2),{flag:"wx",mode:0o600});
+ const manifestPath=path.join(destination,".nexhost-transfer-manifest.json");
+ fs.writeFileSync(manifestPath,JSON.stringify({createdAt:new Date().toISOString(),sourceRoot,files:actual,verified:true},null,2),{flag:"wx",mode:0o600});
+ createdFiles.push(manifestPath);
  console.log("Copied and SHA-256 verified",Object.keys(actual).length,"files. Source remains unchanged.");
+ } catch(error) {
+  for(const file of createdFiles.reverse()) { try { fs.rmSync(file,{force:true}); } catch {} }
+  for(const dir of createdDirs.reverse()) { try { fs.rmdirSync(dir); } catch {} }
+  throw error;
+ }
 }
 if(require.main===module){main().catch(e=>{console.error("[STORAGE TRANSFER]",e.message);process.exitCode=1;});}
