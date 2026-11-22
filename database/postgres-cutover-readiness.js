@@ -20,6 +20,22 @@ const REQUIRED_TABLES = [
     "support_email_events", "bot_runtime_reservations", "oauth_accounts"
 ];
 
+const REQUIRED_COLUMNS = {
+    users: ["id", "username", "email", "password_hash", "role", "email_verified", "deletion_pending", "created_at", "updated_at"],
+    bots: ["id", "owner_id", "name", "runtime", "entry_file", "startup_args", "status", "created_at", "updated_at"],
+    deployments: ["id", "bot_id", "version", "status", "source_type", "source_ref", "rollback_of", "started_at", "finished_at", "error_message", "created_at"],
+    sessions: ["id", "user_id", "token_hash", "expires_at", "revoked_at", "created_at"],
+    password_reset_tokens: ["id", "user_id", "token_hash", "expires_at", "used_at", "created_at"],
+    support_tickets: ["id", "user_id", "subject", "category", "priority", "status", "created_at", "updated_at"],
+    support_messages: ["id", "ticket_id", "sender_id", "message", "created_at"],
+    email_verification_codes: ["user_id", "code_hash", "salt", "expires_at", "attempts", "last_sent_at", "created_at"],
+    bot_environment_variables: ["bot_id", "name", "iv", "auth_tag", "ciphertext", "updated_at"],
+    deployment_git_sources: ["deployment_id", "repo_url", "branch", "commit_sha"],
+    support_email_events: ["id", "message_id", "mailbox", "uid_validity", "uid", "ticket_id", "created_at"],
+    bot_runtime_reservations: ["bot_id", "owner_id", "state", "created_at"],
+    oauth_accounts: ["provider", "provider_user_id", "user_id", "created_at"]
+};
+
 function checkBackupPrerequisites() {
     const checks = [];
     const repoRoot = path.resolve(__dirname, "..");
@@ -214,6 +230,35 @@ async function checkDatabase(pool) {
             name: "required application tables exist",
             ok: false,
             detail: "Table inspection failed: " + error.message
+        });
+    }
+
+    try {
+        const columnsResult = await pool.query(
+            "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'"
+        );
+        const columnsByTable = new Map();
+        for (const row of columnsResult.rows) {
+            if (!columnsByTable.has(row.table_name)) columnsByTable.set(row.table_name, new Set());
+            columnsByTable.get(row.table_name).add(row.column_name);
+        }
+        const missingColumns = [];
+        for (const [table, required] of Object.entries(REQUIRED_COLUMNS)) {
+            const actual = columnsByTable.get(table) || new Set();
+            for (const column of required) {
+                if (!actual.has(column)) missingColumns.push(table + "." + column);
+            }
+        }
+        checks.push({
+            name: "required application columns exist",
+            ok: missingColumns.length === 0,
+            detail: missingColumns.length ? "Missing: " + missingColumns.join(", ") : "All required columns present across 13 tables"
+        });
+    } catch (error) {
+        checks.push({
+            name: "required application columns exist",
+            ok: false,
+            detail: "Column inspection failed: " + error.message
         });
     }
     return checks;
