@@ -25,7 +25,8 @@ async function main() {
     const root = path.resolve(configured);
     const repoRoot = path.resolve(__dirname, "..");
     const rel = path.relative(repoRoot, root);
-    if (root === repoRoot || (!rel.startsWith("..") && !path.isAbsolute(rel))) {
+    const isInsideRepository = rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    if (isInsideRepository) {
         throw new Error("Backup directory must be outside the repository.");
     }
     const stat = fs.lstatSync(root);
