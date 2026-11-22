@@ -396,7 +396,11 @@ async function main() {
     }
 }
 
-main().catch(error => {
-    console.error("[SQLITE TO POSTGRES MIGRATION]", error.message);
-    process.exitCode = 1;
-});
+if (require.main === module) {
+    main().catch(error => {
+        console.error("[SQLITE TO POSTGRES MIGRATION]", error.message);
+        process.exitCode = 1;
+    });
+}
+
+module.exports = { TABLES, inspectSource };
