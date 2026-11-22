@@ -18,6 +18,7 @@ Last updated: 2026-11-22
 - [x] Added read-only cutover diagnostics (`npm run db:postgres:readiness`) for PostgreSQL connection, migration versions, required tables, durable-storage location/directories, and encryption-key file shape. This is reporting only; it does not unlock startup (`26d45570`, `90a57b4c`).
 - [ ] Enforce and complete end-to-end cutover readiness; diagnostics now check the import marker and fingerprint format, but do not prove data transfer, backups, or restore safety.
 - [x] Enhanced storage readiness diagnostics to verify configured storage directories are real (non-symlink) directories and writable, in addition to existing existence checks (`ac762e62`).
+- [x] Readiness diagnostics verify actual write access by creating and removing unique probe files in each configured storage/backup directory, rather than relying only on permission-bit checks (`90a14843`).
 - [ ] Verify durable file transfer (bot source, snapshots, logs, quarantine, encryption key) and restart persistence.
 - [x] Added backup prerequisites to readiness diagnostics: external backup directory configured, directory exists/not symlinked/writable, and `pg_dump`/`pg_restore` availability (`3b682efa`). Actual backup and restore remain unverified.
 - [ ] Perform production-like backup, restore, rollback, and migration rerun tests.
@@ -27,7 +28,7 @@ Last updated: 2026-11-22
 - Import attempts use a PostgreSQL advisory transaction lock to serialize concurrent attempts (`fa1b8a7f`).
 - SQLite preflight rejects missing or unsupported migration-history versions (`24617cb7`).
 - Readiness report additionally checks for the import marker and a valid fingerprint format (`c3484a66`); it explicitly does not claim the marker proves content correctness.
-- Added `database/postgres-cutover-readiness.js`, a read-only diagnostic script. It performs only SELECTs against PostgreSQL and checks storage prerequisites; it does not apply migrations or change application startup.
+- Added `database/postgres-cutover-readiness.js`, a diagnostic script. It performs only SELECTs against PostgreSQL and transient write probes on configured storage/backup directories; it does not apply migrations or change application startup.
 - Importer verification now streams source rows and reads PostgreSQL in bounded batches, comparing order-independent SHA-256 digest aggregates (`436ea75d`); import transaction uses REPEATABLE READ so paged reads share a stable snapshot (`40856aae`). Code presence verified through GitHub; runtime is intentionally deferred.
 - Startup gate is currently a hard throw in `initializeDatabase()` and is reached before the server starts listening. No bypass should be introduced until cutover readiness is proven.
 
