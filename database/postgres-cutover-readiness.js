@@ -31,12 +31,16 @@ function checkStorage() {
         logs: storage.logs,
         quarantine: storage.quarantine
     })) {
-        let ok = false;
+        let existsOk = false;
+        let writableOk = false;
         try {
-            const stat = fs.statSync(target);
-            ok = stat.isDirectory();
+            const stat = fs.lstatSync(target);
+            existsOk = stat.isDirectory() && !stat.isSymbolicLink();
+            if (existsOk) fs.accessSync(target, fs.constants.W_OK);
+            writableOk = existsOk;
         } catch {}
-        checks.push({ name: name + " directory exists", ok, detail: target });
+        checks.push({ name: name + " directory exists and is not a symlink", ok: existsOk, detail: target });
+        checks.push({ name: name + " directory writable", ok: writableOk, detail: target });
     }
 
     const keyPath = storage.encryptionKey;
