@@ -318,7 +318,7 @@ async function applyImport(database, source) {
 
             // Compare complete imported rows, not only counts. Values are serialized
             // consistently; PostgreSQL timestamps are normalized to ISO strings.
-            const normalize = normalizeImportedRow(table, row);
+            const normalize = row => normalizeImportedRow(table, row);
             const sourceRows = database.prepare(
                 `SELECT ${table.columns.map(quoteIdentifier).join(", ")}
                  FROM ${quoteIdentifier(table.name)} ORDER BY rowid`
