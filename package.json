@@ -9,7 +9,10 @@
     "dev": "node --watch server/index.js",
     "db:check": "node database/check.js",
     "db:migrate:sqlite": "node database/migrate-sqlite-to-postgres.js",
-    "db:postgres:readiness": "node database/postgres-cutover-readiness.js"
+    "db:postgres:readiness": "node database/postgres-cutover-readiness.js",
+    "db:storage-transfer": "node database/transfer-persistent-storage.js",
+    "db:postgres:backup": "node database/backup-postgres.js",
+    "db:postgres:restore-rehearsal": "node database/restore-postgres-rehearsal.js"
   },
   "repository": {
     "type": "git",
