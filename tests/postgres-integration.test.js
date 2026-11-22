@@ -18,7 +18,7 @@ test("real PostgreSQL applies all migrations and reruns idempotently", {
 }, async () => {
     const pool = new Pool({ connectionString: process.env.DATABASE_URL });
     try {
-        await runPostgresMigrations(pool);
+        await runPostgresMigrations({\n            query: (...args) => pool.query(...args),\n            async withTransaction(callback) {\n                const client = await pool.connect();\n                try {\n                    await client.query("BEGIN");\n                    const value = await callback(client);\n                    await client.query("COMMIT");\n                    return value;\n                } catch (error) {\n                    await client.query("ROLLBACK").catch(() => {});\n                    throw error;\n                } finally {\n                    client.release();\n                }\n            }\n        });
         const result = await pool.query(
             "SELECT version FROM schema_migrations ORDER BY version"
         );
