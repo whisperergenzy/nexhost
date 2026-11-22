@@ -293,10 +293,18 @@ async function applyImport(database, source) {
 
             // Compare complete imported rows, not only counts. Values are serialized
             // consistently; PostgreSQL timestamps are normalized to ISO strings.
+            const dateColumns = new Set([
+                "created_at", "updated_at", "expires_at", "revoked_at",
+                "used_at", "last_sent_at", "started_at", "finished_at"
+            ]);
             const normalize = row => table.columns.map(column => {
                 const value = row[column];
                 if (value instanceof Date) return value.toISOString();
                 if (value === null || value === undefined) return null;
+                if (dateColumns.has(column) && typeof value === "string") {
+                    const parsed = new Date(value.includes("T") ? value : value.replace(" ", "T") + "Z");
+                    if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
+                }
                 return value;
             });
             const sourceRows = database.prepare(
