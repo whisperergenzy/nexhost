@@ -1,0 +1,22 @@
+# PostgreSQL Migration Progress
+
+Branch: `feature/postgresql-migration`
+Last updated: 2026-11-22
+
+## Fixes completed
+- [x] PostgreSQL TLS certificate validation enabled when `DATABASE_SSL=true` (commit `4126e621`).
+- [x] SQLite import verifies complete row contents in addition to row counts, with timestamp normalization (commits `06305870`, `fda81f93`). Source database remains read-only and import verification remains inside the transaction.
+
+## Remaining work
+- [ ] Add and run genuine PostgreSQL integration tests (current migration tests mock DB behavior).
+- [ ] Validate import checksums on real sample data with timestamps/nulls and encrypted config rows; review timestamp normalization assumptions.
+- [ ] Review importer memory usage for large datasets (currently comparison materializes/sorts table rows).
+- [ ] Audit application startup/readiness gate and implement safe cutover readiness checks; do not bypass the current block before cutover is verified.
+- [ ] Verify durable file transfer (bot source, snapshots, logs, quarantine, encryption key) and restart persistence.
+- [ ] Perform production-like backup, restore, rollback, and migration rerun tests.
+- [ ] Re-run CI and review all results before proposing merge.
+
+## Safety status
+- No production database was accessed or migrated.
+- No startup gate was removed.
+- No merge to `main` has occurred.
