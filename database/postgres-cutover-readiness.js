@@ -25,8 +25,7 @@ function checkBackupPrerequisites() {
     const repoRoot = path.resolve(__dirname, "..");
     const configured = process.env.NEXHOST_BACKUP_DIR;
     const backupRoot = configured ? path.resolve(configured) : "";
-    const outsideRepo = Boolean(backupRoot) &&
-        backupRoot !== repoRoot && !backupRoot.startsWith(repoRoot + path.sep);
+    const outsideRepo = Boolean(backupRoot) && outsideDirectory(repoRoot, backupRoot);
     checks.push({
         name: "backup directory configured outside repository",
         ok: outsideRepo,
