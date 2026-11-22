@@ -22,9 +22,13 @@ Last updated: 2026-11-22
 - [x] Readiness diagnostics now catch failures querying the import marker and report them as failed checks instead of aborting the entire report (`9aa1841f`).
 - [x] Readiness diagnostics also catch schema-version and required-table introspection errors individually, preserving the report and marking the affected check failed (`b03c596f`).
 - [x] Importer now inserts normalized rows consistently with content verification, and treats SQLite timestamps without timezone offsets as UTC independent of host timezone (`8b93b270`, `94214466`). Runtime remains unverified because tests were skipped.
-- [ ] Verify durable file transfer (bot source, snapshots, logs, quarantine, encryption key) and restart persistence.
-- [x] Added backup prerequisites to readiness diagnostics: external backup directory configured, directory exists/not symlinked/writable, and `pg_dump`/`pg_restore` availability (`3b682efa`). Actual backup and restore remain unverified.
-- [ ] Perform production-like backup, restore, rollback, and migration rerun tests.
+- [x] Added `database/transfer-persistent-storage.js`: dry-run by default, copies bots/snapshots/logs/quarantine and encryption key to an empty destination outside the repository, rejects symlinks, and SHA-256 verifies copied files (`20807b83`). Actual transfer and restart-persistence check remain pending.
+- [x] Added backup prerequisites to readiness diagnostics: external backup directory configured, directory exists/not symlinked/writable, and `pg_dump`/`pg_restore` availability (`3b682efa`).
+- [x] Added `database/backup-postgres.js`: custom-format `pg_dump`, temporary-file workflow, `pg_restore --list` structural validation, SHA-256 sidecar, and no-overwrite behavior (`59d3374e`). Actual backup execution remains pending.
+- [x] Added `database/restore-postgres-rehearsal.js`: requires separate restore target, refuses non-empty public schema, validates backup listing and optional SHA-256 sidecar, and runs restore only with explicit `--apply` (`28a0ad34`). Actual restore rehearsal and application-level verification remain pending.
+- [ ] Execute storage transfer, verify hashes and restart persistence in the deployment environment.
+- [ ] Execute a PostgreSQL backup and restore rehearsal into a separate empty test database; validate restored application data and rollback procedure.
+- [ ] Perform production-like rollback and migration rerun checks.
 - [ ] Re-run CI and review all results before proposing merge.
 
 ## Audit notes
