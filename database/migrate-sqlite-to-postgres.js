@@ -288,6 +288,10 @@ async function applyImport(database, source) {
     await migratePostgresSchema();
 
     await withTransaction(async client => {
+        // Serialize migration/import attempts to prevent two operators from racing
+        through the empty-table and migration-marker checks.
+        await client.query("SELECT pg_advisory_xact_lock(721, 14)");
+
         await client.query(`
             CREATE TABLE IF NOT EXISTS nexhost_data_migrations (
                 migration_key TEXT PRIMARY KEY,
