@@ -47,7 +47,7 @@ test("SQLite inspection rejects missing migration version", () => {
     const db = fixture();
     try {
         db.prepare("DELETE FROM schema_migrations WHERE version = 13").run();
-        assert.throws(() => inspectSource(db), /missing one or more migrations/);
+        assert.throws(() => inspectSource(db), /missing: 13/);
     } finally { db.close(); }
 });
 
