@@ -21,7 +21,8 @@ if (!["http:", "https:"].includes(origin.protocol)) {
     process.exit(2);
 }
 
-origin.pathname = origin.pathname.replace(/\\/+$/, "") + "/";
+while (origin.pathname.endsWith("/")) origin.pathname = origin.pathname.slice(0, -1);
+origin.pathname += "/";
 origin.search = "";
 origin.hash = "";
 
