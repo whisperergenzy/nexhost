@@ -11,6 +11,8 @@ Last updated: 2026-11-22
 - [x] SQLite import verifies complete row contents in addition to row counts, with timestamp and integer normalization (commits `06305870`, `fda81f93`, `4b7818dd`). Source database remains read-only and import verification remains inside the transaction.
 
 ## Remaining work
+
+- [x] Added production infrastructure/configuration checklist covering Linux/Node/Docker prerequisites, durable volume layout, PostgreSQL TLS/private networking, secrets, HTTPS reverse proxy, health/readiness separation, and deployment acceptance gates (`docs/PRODUCTION_INFRASTRUCTURE.md`). Actual host/provider provisioning remains external and is not marked complete.
 - [x] Added PostgreSQL-backed integration tests for all 13 migrations, rerun idempotency, and schema constraints; CI provisions PostgreSQL 16 (`dd0fceda`, `f2f9a2cd`, `de0e3f4a`, `67d2e090`).
 - [x] Fixed the constraint-test transaction handling: each expected uniqueness/FK failure is isolated with a savepoint and rolled back, so the foreign-key check can actually execute after the uniqueness error (`af8eb158`).
 - [x] Added SQLite fixture tests covering source fingerprints, nullable encrypted-config fields, missing migrations, and import-row normalization for timestamps, nulls, integers, and unsafe values (`d2abfe24`, `29dd876b`, `9ef4329d`, `6e2062e8`, `013e1b57`). These exercise inspection/normalization helpers only; full SQLite-to-PostgreSQL import validation remains pending.
