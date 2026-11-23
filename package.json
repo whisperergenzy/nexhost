@@ -12,7 +12,8 @@
     "db:postgres:readiness": "node database/postgres-cutover-readiness.js",
     "db:storage-transfer": "node database/transfer-persistent-storage.js",
     "db:postgres:backup": "node database/backup-postgres.js",
-    "db:postgres:restore-rehearsal": "node database/restore-postgres-rehearsal.js"
+    "db:postgres:restore-rehearsal": "node database/restore-postgres-rehearsal.js",
+    "smoke:deployment": "node scripts/deployment-smoke.js"
   },
   "repository": {
     "type": "git",
