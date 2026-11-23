@@ -11,6 +11,7 @@ Last updated: 2026-11-22
 - [x] SQLite import verifies complete row contents in addition to row counts, with timestamp and integer normalization (commits `06305870`, `fda81f93`, `4b7818dd`). Source database remains read-only and import verification remains inside the transaction.
 
 ## Remaining work
+- [x] Added a deployment smoke script checking HTTP API health JSON and public landing-page HTML, npm command, and manually triggered GitHub Actions workflow for running checks against a deployment (`scripts/deployment-smoke.js`, `.github/workflows/deployment-smoke.yml`). Actual deployment and live smoke run remain pending because no production URL/host is configured.
 
 - [x] Added production infrastructure/configuration checklist covering Linux/Node/Docker prerequisites, durable volume layout, PostgreSQL TLS/private networking, secrets, HTTPS reverse proxy, health/readiness separation, and deployment acceptance gates (`docs/PRODUCTION_INFRASTRUCTURE.md`). Actual host/provider provisioning remains external and is not marked complete.
 - [x] Added PostgreSQL-backed integration tests for all 13 migrations, rerun idempotency, and schema constraints; CI provisions PostgreSQL 16 (`dd0fceda`, `f2f9a2cd`, `de0e3f4a`, `67d2e090`).
