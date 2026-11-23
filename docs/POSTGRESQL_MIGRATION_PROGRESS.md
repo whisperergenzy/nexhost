@@ -4,6 +4,7 @@ Branch: `feature/postgresql-migration`
 Last updated: 2026-11-22
 
 ## Fixes completed
+- [x] File manager now uses the configured `NEXHOST_STORAGE_DIR` bot storage path instead of hard-coding the repository-local `storage/bots` directory, aligning file browsing/editing with production persistent storage (`62528114`).
 - [x] PostgreSQL TLS certificate validation enabled when `DATABASE_SSL=true` (commit `4126e621`).
 - [x] SQLite import verifies complete row contents in addition to row counts, with timestamp and integer normalization (commits `06305870`, `fda81f93`, `4b7818dd`). Source database remains read-only and import verification remains inside the transaction.
 
