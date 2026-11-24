@@ -130,9 +130,11 @@ function runDocker(args, label, timeout = BUILD_TIMEOUT) {
         child.stderr.on("data", capture);
 
         child.once("error", error => {
-            finish(new Error(
+            const wrapped = new Error(
                 `Could not execute Docker for ${label}: ${error.message}`
-            ));
+            );
+            wrapped.code = error.code;
+            finish(wrapped);
         });
 
         child.once("close", (code, signal) => {
@@ -199,6 +201,8 @@ async function runBuilder(directory, image, command, label) {
     const network = `nexhost-build-net-${id}`;
     const botId = path.basename(directory);
 
+    let dockerUnavailable = false;
+
     try {
         await runDocker([
             "network",
@@ -242,8 +246,13 @@ async function runBuilder(directory, image, command, label) {
 
         return await runDocker(args, label, BUILD_TIMEOUT);
 
+    } catch (error) {
+        dockerUnavailable = error.code === "ENOENT";
+        throw error;
     } finally {
-        await cleanupBuilder(container, network);
+        if (!dockerUnavailable) {
+            await cleanupBuilder(container, network);
+        }
     }
 }
 
@@ -341,11 +350,47 @@ async function installPythonDependencies(directory) {
 async function installDependencies(directory) {
     const absoluteDirectory = await validateBotDirectory(directory);
 
-    const node = await installNodeDependencies(absoluteDirectory);
-    const python = await installPythonDependencies(absoluteDirectory);
+    let node;
+    let python;
+
+    try {
+        node = await installNodeDependencies(absoluteDirectory);
+        python = await installPythonDependencies(absoluteDirectory);
+    } catch (error) {
+        if (error.code !== "ENOENT") {
+            throw error;
+        }
+
+        const nodeDetected = await fs.promises
+            .lstat(path.join(absoluteDirectory, "package.json"))
+            .then(stat => stat.isFile() && !stat.isSymbolicLink())
+            .catch(() => false);
+
+        const pythonDetected = await fs.promises
+            .lstat(path.join(absoluteDirectory, "requirements.txt"))
+            .then(stat => stat.isFile() && !stat.isSymbolicLink())
+            .catch(() => false);
+
+        return {
+            installed: false,
+            deferred: true,
+            reason: "Docker is unavailable. Dependencies were not installed; retry on a Linux host with Docker.",
+            node: {
+                detected: nodeDetected,
+                installed: false,
+                deferred: nodeDetected
+            },
+            python: {
+                detected: pythonDetected,
+                installed: false,
+                deferred: pythonDetected
+            }
+        };
+    }
 
     return {
         installed: node.installed || python.installed,
+        deferred: false,
         node,
         python
     };

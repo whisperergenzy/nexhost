@@ -110,7 +110,8 @@ function findSession(token) {
             sessions.id AS session_id,
             sessions.user_id,
             users.email,
-            users.role
+            users.role,
+            users.deletion_pending
         FROM sessions
         JOIN users ON users.id = sessions.user_id
         WHERE sessions.token_hash = ?

@@ -15,6 +15,7 @@ const PID_LIMIT = Number(process.env.DOCKER_BOT_PIDS || 128);
 const OLD_SPACE_MB = Number(process.env.BOT_MAX_OLD_SPACE_MB || 256);
 
 const containers = new Map();
+const terminalCommands = new Set();
 
 fs.mkdirSync(LOGS_DIR, { recursive: true });
 
@@ -534,6 +535,179 @@ async function getBotLogs(botId, ownerId, lines = 50) {
     }
 }
 
+
+async function runBotTerminalCommand(botId, ownerId, command, onStart, onOutput, signal) {
+    getOwnedBot(botId, ownerId);
+
+    if (
+        typeof command !== "string" ||
+        !command.trim() ||
+        command.length > 1500 ||
+        command.includes("\0")
+    ) {
+        throw new Error("Enter a command of up to 1,500 characters.");
+    }
+
+    const container = await inspectContainer(botId);
+
+    if (!container || !container.State.Running) {
+        const error = new Error("Start this bot before using its terminal.");
+        error.code = "BOT_NOT_RUNNING";
+        throw error;
+    }
+
+    const labels = container.Config?.Labels || {};
+
+    if (
+        labels["com.nexhost.managed"] !== "true" ||
+        labels["com.nexhost.bot-id"] !== botId
+    ) {
+        throw new Error("Terminal access denied: container ownership could not be verified.");
+    }
+
+    if (terminalCommands.has(botId)) {
+        const error = new Error("A terminal command is already running for this bot.");
+        error.code = "BOT_TERMINAL_BUSY";
+        throw error;
+    }
+
+    terminalCommands.add(botId);
+
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        let timedOut = false;
+        let outputLimited = false;
+        let outputBytes = 0;
+        let forceKillTimer = null;
+
+        const maxOutputBytes = 256 * 1024;
+
+        function finish(error, result) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeoutTimer);
+            if (forceKillTimer) clearTimeout(forceKillTimer);
+            if (signal) signal.removeEventListener("abort", abortCommand);
+            terminalCommands.delete(botId);
+
+            if (error) reject(error);
+            else resolve(result);
+        }
+
+        function abortCommand() {
+            child.kill("SIGTERM");
+            forceKillTimer = setTimeout(() => child.kill("SIGKILL"), 500);
+        }
+
+        const child = spawn("docker", [
+            "exec",
+            "--user", "10001:10001",
+            "--workdir", "/app",
+            containerName(botId),
+            "/bin/sh",
+            "-lc",
+            "/bin/busybox timeout 15s /bin/sh -lc \"$1\"",
+            "nexhost-terminal",
+            command
+        ], {
+            windowsHide: true,
+            stdio: ["ignore", "pipe", "pipe"]
+        });
+
+        if (typeof onStart === "function") onStart();
+
+        function forward(stream, chunk) {
+            if (settled) return;
+
+            const remaining = maxOutputBytes - outputBytes;
+            if (remaining <= 0) {
+                outputLimited = true;
+                child.kill("SIGTERM");
+                return;
+            }
+
+            const allowed = chunk.subarray(0, remaining);
+            outputBytes += allowed.length;
+
+            if (allowed.length && typeof onOutput === "function") {
+                onOutput(allowed.toString("utf8"), stream);
+            }
+
+            if (allowed.length < chunk.length) {
+                outputLimited = true;
+                child.kill("SIGTERM");
+            }
+        }
+
+        child.stdout.on("data", chunk => forward("stdout", chunk));
+        child.stderr.on("data", chunk => forward("stderr", chunk));
+        child.on("error", error => finish(error));
+        child.on("close", (code, childSignal) => {
+            finish(null, {
+                exitCode: code,
+                signal: childSignal,
+                timedOut: timedOut || code === 124,
+                outputLimited
+            });
+        });
+
+        const timeoutTimer = setTimeout(() => {
+            timedOut = true;
+            child.kill("SIGTERM");
+            forceKillTimer = setTimeout(() => child.kill("SIGKILL"), 500);
+        }, 18000);
+
+        if (signal) {
+            if (signal.aborted) abortCommand();
+            else signal.addEventListener("abort", abortCommand, { once: true });
+        }
+    });
+}
+
+
+const storageUsageCache = new Map();
+async function measureBotStorage(botId) {
+    const cached = storageUsageCache.get(botId);
+    if (cached && Date.now() - cached.checkedAt < 30000) return cached.bytes;
+
+    const root = path.resolve(BOTS_DIR, botId);
+    if (!root.startsWith(BOTS_DIR + path.sep)) return null;
+
+    let totalBytes = 0;
+    let visited = 0;
+    const pending = [root];
+
+    while (pending.length && visited < 20000) {
+        const directory = pending.pop();
+        let entries;
+        try {
+            entries = await fs.promises.readdir(directory, { withFileTypes: true });
+        } catch (error) {
+            if (error.code === "ENOENT") continue;
+            throw error;
+        }
+
+        for (const entry of entries) {
+            visited++;
+            if (visited > 20000) break;
+            const fullPath = path.join(directory, entry.name);
+            if (entry.isDirectory()) {
+                pending.push(fullPath);
+            } else if (entry.isFile()) {
+                try {
+                    totalBytes += (await fs.promises.stat(fullPath)).size;
+                } catch (error) {
+                    if (error.code !== "ENOENT") throw error;
+                }
+            }
+        }
+    }
+
+    if (visited >= 20000) return null;
+    storageUsageCache.set(botId, { bytes: totalBytes, checkedAt: Date.now() });
+    return totalBytes;
+}
+
 async function getBotResourceUsage(botId, ownerId) {
     const bot = getOwnedBot(botId, ownerId);
     const container = await inspectContainer(botId);
@@ -553,6 +727,9 @@ async function getBotResourceUsage(botId, ownerId) {
             pid: null,
             cpuPercent: null,
             memoryMB: null,
+            networkRxBytes: null,
+            networkTxBytes: null,
+            diskBytes: await measureBotStorage(botId),
             uptimeSeconds: null
         };
     }
@@ -561,11 +738,19 @@ async function getBotResourceUsage(botId, ownerId) {
         "stats",
         "--no-stream",
         "--format",
-        "{{.CPUPerc}}|{{.MemUsage}}",
+        "{{.CPUPerc}}|{{.MemUsage}}|{{.NetIO}}",
         containerName(botId)
     ], { timeout: 15000 });
 
-    const [cpuText, memoryText] = output.split("|");
+    const [cpuText, memoryText, networkText] = output.split("|");
+    const networkValues = networkText && [...networkText.matchAll(/([\d.]+)\s*(B|kB|MB|GB|TB|KiB|MiB|GiB|TiB)/gi)];
+    const networkMultipliers = {
+        B: 1, kB: 1000, MB: 1000 ** 2, GB: 1000 ** 3, TB: 1000 ** 4,
+        KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3, TiB: 1024 ** 4
+    };
+    const networkBytes = networkValues && networkValues.length >= 2
+        ? networkValues.slice(0, 2).map(match => Number(match[1]) * networkMultipliers[match[2]])
+        : [null, null];
 
     const cpuPercent = Number.parseFloat(cpuText);
     const memoryMatch = memoryText && memoryText.match(/^([\d.]+)\s*(B|KiB|MiB|GiB)/i);
@@ -594,6 +779,9 @@ async function getBotResourceUsage(botId, ownerId) {
         pid: container.State.Pid,
         cpuPercent: Number.isFinite(cpuPercent) ? cpuPercent : null,
         memoryMB: memoryMB === null ? null : Number(memoryMB.toFixed(2)),
+        networkRxBytes: Number.isFinite(networkBytes[0]) ? networkBytes[0] : null,
+        networkTxBytes: Number.isFinite(networkBytes[1]) ? networkBytes[1] : null,
+        diskBytes: await measureBotStorage(botId),
         uptimeSeconds
     };
 }
@@ -661,6 +849,7 @@ module.exports = {
     stopBot,
     getBotStatus,
     getBotLogs,
+    runBotTerminalCommand,
     getBotResourceUsage,
     recoverStaleBots,
     stopAll

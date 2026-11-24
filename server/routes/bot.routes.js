@@ -9,7 +9,7 @@ const multer = require("multer");
 const fileUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 const processController = require("../controllers/process.controller");
 const uploadBotFile = require("../middleware/bot-upload");
-const { uploadLimiter } = require("../middleware/rate-limit");
+const { uploadLimiter, terminalLimiter } = require("../middleware/rate-limit");
 
 router.use(authenticate);
 
@@ -47,6 +47,8 @@ router.get("/:id/status", processController.status);
 router.get("/:id/resources", processController.resources);
 router.get("/:id/deployments", botController.listDeployments);
 router.get("/:id/logs", processController.logs);
+router.get("/:id/terminal/status", processController.terminalStatus);
+router.post("/:id/terminal", terminalLimiter, processController.terminal);
 
 router.patch("/:id", botMutationLock, botController.updateBot);
 router.delete("/:id", botMutationLock, botController.deleteBot);

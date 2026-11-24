@@ -22,6 +22,17 @@ const authLimiter = rateLimit({
     }
 });
 
+const terminalLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 20,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: "Terminal command limit reached. Wait a minute before trying again."
+    }
+});
+
 const uploadLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 5,
@@ -70,6 +81,7 @@ module.exports = {
     apiLimiter,
     authLimiter,
     uploadLimiter,
+    terminalLimiter,
     passwordResetLimiter,
     emailVerificationLimiter,
     verificationResendLimiter

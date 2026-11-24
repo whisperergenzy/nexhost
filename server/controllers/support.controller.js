@@ -302,23 +302,22 @@ function getOwnerDashboard(req, res) {
         `).get();
 
         const customerStats = db.prepare(`
-            SELECT
-                COUNT(*) AS total_customers
+            SELECT COUNT(*) AS total_customers
             FROM users
-            WHERE role = 'user'
         `).get();
 
         const customers = db.prepare(`
             SELECT
                 u.id,
+                u.username,
                 u.email,
+                u.role,
                 u.created_at,
                 COUNT(t.id) AS ticket_count
             FROM users u
             LEFT JOIN support_tickets t ON t.user_id = u.id
-            WHERE u.role = 'user'
             GROUP BY u.id
-            ORDER BY u.created_at DESC
+            ORDER BY u.created_at DESC, u.id
         `).all();
 
         const recentTickets = db.prepare(`
