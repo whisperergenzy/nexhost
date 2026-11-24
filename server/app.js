@@ -20,13 +20,15 @@ app.use(express.json({
 
 app.use("/api", apiLimiter);
 
-
 app.use(express.static(path.resolve(__dirname, "../public")));
 
 app.get("/reset-password", (req, res) => {
     res.sendFile(path.resolve(__dirname, "../public/index.html"));
 });
 
+app.get("/console", (req, res) => {
+    res.sendFile(path.resolve(__dirname, "../public/console.html"));
+});
 
 app.get("/api/health", (req, res) => {
     res.json({
