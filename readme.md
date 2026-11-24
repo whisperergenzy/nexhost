@@ -1,32 +1,44 @@
 # NEXHOST
 
-**Universal Node.js Bot Hosting Platform** — an active, local-first hosting engine for deploying and operating Node.js bots.
+**Universal Node.js Bot Hosting Platform** — an active, local-first platform for deploying, managing, monitoring, and operating Node.js bots.
 
 ## Current status
 
-NEXHOST is in active development and is currently a functional MVP / early beta. The `main` branch contains a working Express 5 API, a SQLite-backed data layer, an embedded web dashboard, bot lifecycle controls, deployment history, file management, Docker and local runtimes, password-reset and email verification flows, support tickets, and support email import.
+NEXHOST is under active development and is currently a functional MVP / early beta.
 
-The server starts on port `3000` by default and binds to `0.0.0.0`. It identifies itself as **NEXHOST v0.3.0**. Startup recovery is performed before the HTTP server begins listening.
+- Repository: [whisperergenzy/nexhost](https://github.com/whisperergenzy/nexhost)
+- Visibility: private
+- Default branch: `main`
+- Latest `main` work: authentication redesign merge and hosting-console updates
+- Open issues: none currently reported
+- Active development branch: `feature/postgresql-migration`
+- Runtime banner: NEXHOST v0.3.0
+- Package name and version: `nexhost` / `1.0.0`
+- License metadata: ISC
 
-Repository composition:
+Repository language composition:
 
-- JavaScript: 75.3%
-- CSS: 12.6%
-- HTML: 12.1%
+- JavaScript: 357,150 bytes (75.3%)
+- CSS: 73,921 bytes (12.6%)
+- HTML: 38,621 bytes (12.1%)
+
+The server binds to `0.0.0.0` and uses port `3000` by default. Startup recovery runs before the HTTP server begins listening.
 
 ## Implemented features
 
-- **Authentication:** registration, login, logout, session handling, password changes, password resets, email verification, and verification resend
-- **Bot management:** create, list, inspect, update, delete, upload archives, and import from GitHub
-- **Runtime management:** start, stop, restart, status, resource reporting, process logs, stale-bot recovery, lifecycle locking, and atomic account/platform quotas
-- **Runtime drivers:** Docker by default, with a production guard against the local driver; `BOT_RUNTIME_DRIVER=local` is available in development
+- **Authentication:** registration, login, logout, sessions, password changes, password resets, email verification, and verification resend
+- **Bot management:** create, list, inspect, update, delete, archive upload, and GitHub import
+- **Bot runtime:** start, stop, restart, status, resource reporting, process logs, stale-bot recovery, lifecycle locking, and account/platform quota enforcement
+- **Hosting console:** live metrics, resource cards, process controls, session history, server overview, Console, Files, and Terminal workspaces
+- **Container terminal:** isolated Docker-terminal execution, authenticated streaming, command rate limits, null-byte rejection, cancellation, and runtime-status reporting
+- **Runtime drivers:** Docker by default; local process execution is available only in development
 - **Deployment tools:** deployment history and rollback metadata
 - **Bot configuration:** startup arguments and encrypted environment variables
-- **File management:** list, read, download, create, upload, rename, and delete bot files
+- **File management:** list, read, download, create, upload, rename, and delete files belonging to a bot
 - **Database:** SQLite persistence with schema initialization and versioned migrations
 - **Support:** support tickets and SMTP/IMAP email integration
-- **Web UI:** static dashboard served from `public/`
-- **Security:** Helmet, API rate limiting, authentication middleware, upload validation, and bot lifecycle locking
+- **Web UI:** embedded dashboard served by Express from `public/`
+- **Security:** Helmet, API rate limiting, authentication middleware, upload validation, lifecycle locking, and authenticated terminal routes
 
 ## Tech stack
 
@@ -34,10 +46,10 @@ Repository composition:
 - Express 5
 - SQLite via `node:sqlite`
 - Helmet and `express-rate-limit`
-- Multer and `yauzl` for archive and file uploads
-- Nodemailer, IMAPFlow, and Mailparser for email
+- Multer and `yauzl`
+- Nodemailer, IMAPFlow, and Mailparser
 - Docker runtime integration
-- HTML, CSS, and vanilla JavaScript for the dashboard
+- HTML, CSS, and vanilla JavaScript
 
 ## Project structure
 
@@ -51,15 +63,15 @@ Repository composition:
 │   ├── db.js          # SQLite initialization and migrations
 │   └── schema.sql     # Core schema
 ├── public/
-│   ├── index.html     # Single-page dashboard
+│   ├── index.html     # Dashboard shell
 │   ├── css/style.css
 │   └── js/app.js
 ├── server/
 │   ├── index.js       # Startup, shutdown, and runtime recovery
 │   ├── app.js         # Express middleware and route registration
 │   ├── controllers/   # HTTP request handling
-│   ├── middleware/    # Auth, rate limits, uploads, lifecycle locks
-│   ├── routes/        # Auth, bot, and support routes
+│   ├── middleware/    # Authentication, limits, uploads, lifecycle locks
+│   ├── routes/        # Authentication, bot, and support routes
 │   ├── runtimes/      # Docker and local process runtimes
 │   └── services/      # Domain and infrastructure services
 └── tests/
@@ -103,7 +115,7 @@ Repository composition:
 - `PUT /api/bots/:id/config/environment`
 - `DELETE /api/bots/:id/config/environment/:name`
 
-Bot files can also be listed, read, downloaded, created, uploaded, renamed, and deleted beneath `/api/bots/:id/files*` and `/api/bots/:id/file*`.
+Bot files are available beneath `/api/bots/:id/files*` and `/api/bots/:id/file*`. Dedicated container-console routes serve the authenticated terminal and terminal status features.
 
 ### Support
 
@@ -127,7 +139,7 @@ npm install
 cp .env.example .env
 ```
 
-The `.env.example` file includes:
+Example configuration:
 
 ```env
 PORT=3000
@@ -144,21 +156,16 @@ NEXHOST_PUBLIC_URL=https://your-domain.com
 NEXHOST_MAX_BOTS_PER_ACCOUNT=5
 NEXHOST_MAX_RUNNING_BOTS_PER_ACCOUNT=3
 NEXHOST_MAX_RUNNING_BOTS_PLATFORM=100
-```
-
-Runtime selection:
-
-```env
 BOT_RUNTIME_DRIVER=docker
 ```
 
 Use `BOT_RUNTIME_DRIVER=local` only for development. Local bot runtimes are rejected when `NODE_ENV=production`.
 
-Docker is the default runtime driver. Ensure Docker is installed and accessible before starting bots in Docker mode.
+Docker is the default runtime driver. Docker must be installed and accessible before starting bots in Docker mode.
 
 ### 3. Start the server
 
-Development with automatic Node process reload:
+Development mode:
 
 ```bash
 npm run dev
@@ -186,20 +193,21 @@ SQLite data is stored under `storage/nexhost.sqlite` and is created automaticall
 npm test
 ```
 
-The test suite covers bot lifecycle locking and isolated SQLite quota behavior, including per-account bot creation limits, per-account and platform-wide running limits, reservation release, and startup reconciliation. GitHub Actions also checks JavaScript syntax and runs `npm test` on pull requests.
+The test suite covers bot lifecycle locking and isolated SQLite quota behavior, including per-account bot creation limits, per-account and platform-wide running limits, reservation release, and quota consistency.
 
 ## Runtime behavior
 
 - Express binds to `0.0.0.0` and reports `http://127.0.0.1:<PORT>` in the startup banner.
-- Startup clears expired sessions, recovers stale bot states, and reconciles runtime quota reservations.
+- Startup clears expired sessions, recovers stale bot states, reconciles quota reservations, and starts the support email listener.
 - Shutdown stops the support email listener, stops managed bots, and closes SQLite.
-- Docker runtimes are isolated in containers; local runtimes execute bot processes directly on the host.
-- Upload and lifecycle endpoints are subject to authentication, rate limits, file validation, and lifecycle locking.
+- Docker runtimes execute bots in isolated containers; local runtimes execute processes directly on the host.
+- Terminal commands are authenticated, rate limited, streamed, cancellable, and rejected when the Docker runtime is unavailable or unsafe input is supplied.
+- Upload and lifecycle endpoints require authentication and are subject to validation and lifecycle locking.
 
 ## Development status
 
-NEXHOST is suitable for local development and single-instance self-hosting. It should not yet be treated as a hardened, multi-tenant cloud platform. Review authentication, secrets, runtime isolation, backup strategy, and operational monitoring before exposing it publicly.
+NEXHOST is suitable for local development and single-instance self-hosting. It should not yet be treated as a hardened, multi-tenant cloud platform. Authentication, secrets, runtime isolation, database resilience, backups, monitoring, and deployment hardening should be reviewed before production use.
 
 ## License
 
-Package metadata declares `ISC` as the project license.
+Package metadata declares ISC.
