@@ -326,12 +326,12 @@ async function sendServerCreatedEmail(userEmail, server) {
     await transporter.sendMail({
         from: config.from,
         to: userEmail,
-        subject: `Your NEXHOST server ${server.name} has been created`,
+        subject: `Your NEXHOST server ${server.name} is installed and ready`,
         text: [
             "Hello,",
             "",
-            `Your server "${server.name}" has been created successfully.`,
-            "Your server workspace is ready. No application has been installed or started yet.",
+            `Installation of your server "${server.name}" has completed successfully.`,
+            "Your server workspace is ready. No application source has been cloned and no application has been started.",
             "Open the server dashboard to connect a public or private GitHub repository, or upload a ZIP when you are ready.",
             "",
             `Open your NEXHOST dashboard: ${dashboardUrl}`,
@@ -340,10 +340,10 @@ async function sendServerCreatedEmail(userEmail, server) {
         ].join("\n"),
         html: `
             <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;color:#182033">
-                <h2>Your server has been created</h2>
+                <h2>Your server installation is complete</h2>
                 <p>Hello,</p>
-                <p>Your server <strong>${safeName}</strong> has been created successfully.</p>
-                <p>Your server workspace is ready. No application has been installed or started yet.</p>
+                <p>Installation of your server <strong>${safeName}</strong> has completed successfully.</p>
+                <p>Your empty server workspace is ready. No application source has been cloned and no application has been started.</p>
                 <p>When you are ready, open its dashboard to connect a public or private GitHub repository, or upload a ZIP archive.</p>
                 <p><a href="${dashboardUrl}" style="display:inline-block;padding:12px 18px;background:#6658e8;color:#fff;text-decoration:none;border-radius:8px">Open Server Dashboard</a></p>
                 <p style="color:#777;font-size:12px">NEXHOST Team</p>
