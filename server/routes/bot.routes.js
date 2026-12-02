@@ -40,6 +40,7 @@ router.delete("/:id/file", botMutationLock, fileManager.remove);
 
 
 router.get("/:id/config", botController.getBotConfig);
+router.put("/:id/config", botMutationLock, botController.updateBotRuntimeConfig);
 router.put("/:id/config/startup", botMutationLock, botController.updateBotStartupConfig);
 router.put("/:id/config/environment", botMutationLock, botController.updateBotEnvironment);
 router.delete("/:id/config/environment/:name", botMutationLock, botController.deleteBotEnvironment);
