@@ -1002,6 +1002,10 @@ async function createServer(event) {
             body: JSON.stringify(payload)
         });
 
+        $("#create-server-form").reset();
+        $("#server-entry").value = "index.js";
+        $("#server-modal").classList.add("hidden");
+
         if (sourceType === "zip") {
             const form = new FormData();
             form.append("file", zipFile);
@@ -1010,10 +1014,6 @@ async function createServer(event) {
                 body: form
             });
         }
-
-        $("#create-server-form").reset();
-        $("#server-entry").value = "index.js";
-        $("#server-modal").classList.add("hidden");
         notify("Server created. Installation is continuing in the background.");
         await loadServers();
         switchView("bots");
