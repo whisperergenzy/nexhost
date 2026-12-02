@@ -53,10 +53,6 @@ async function queueLifecycleOperation(req, res, action) {
     }
 
     const transitionalStatus = action === "restart" ? "restarting" : action === "stop" ? "stopping" : "starting";
-    await query(
-        "UPDATE bots SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND owner_id = $3",
-        [transitionalStatus, botId, ownerId]
-    );
 
     const operation = (async () => {
         try {
@@ -78,7 +74,7 @@ async function queueLifecycleOperation(req, res, action) {
         }
     })();
 
-    lifecycleOperations.set(botId, operation);
+    lifecycleOperations.set(botId, { status: transitionalStatus, promise: operation });
     return res.status(202).json({
         success: true,
         accepted: true,
@@ -107,10 +103,10 @@ async function stop(req, res) {
 
 async function status(req, res) {
     try {
-        return res.json({
-            success: true,
-            process: await manager.getBotStatus(req.params.id, req.user.id)
-        });
+        const process = await manager.getBotStatus(req.params.id, req.user.id);
+        const operation = lifecycleOperations.get(req.params.id);
+        if (operation) process.status = operation.status;
+        return res.json({ success: true, process });
     } catch (error) {
         return handleError(res, error);
     }
