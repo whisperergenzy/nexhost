@@ -663,29 +663,28 @@
                     <option value="python">Python</option>
                 </select>
 
-                <label for="server-entry">Entry file</label>
-                <input id="server-entry" value="index.js" required maxlength="120">
-
-                <label for="server-source-type">Application source</label>
-                <select id="server-source-type" required>
-                    <option value="github">GitHub repository</option>
-                    <option value="zip">Upload ZIP</option>
-                </select>
-
-                <div id="server-github-fields">
-                    <label for="server-github-url">Public GitHub repository URL</label>
-                    <input id="server-github-url" type="url" placeholder="https://github.com/owner/repository">
-                    <label for="server-github-branch">Branch</label>
-                    <input id="server-github-branch" value="main" maxlength="120">
-                </div>
-
-                <div id="server-zip-fields" class="hidden">
-                    <label for="server-zip-file">Application ZIP (max 25 MB)</label>
-                    <input id="server-zip-file" type="file" accept=".zip,application/zip">
-                </div>
-
-                <p class="muted">Installation runs in the background. You can leave this page while NEXHOST prepares your server.</p>
+                <p class="muted">This creates an empty, isolated server workspace. You can connect a repository or upload application files later from the server dashboard.</p>
                 <button class="primary-btn full-btn" type="submit">Create Server</button>
+            </form>
+        </div>
+    </div>
+
+
+    <div id="server-source-modal" class="modal hidden">
+        <div class="modal-card">
+            <div class="modal-heading">
+                <h2>Connect Application Source</h2>
+                <button class="close-btn" data-close="server-source-modal" type="button" aria-label="Close">×</button>
+            </div>
+            <p class="muted">Connect a GitHub repository or upload a ZIP. Deployment starts only after you connect a source.</p>
+            <form id="connect-github-form">
+                <input id="connect-github-server-id" type="hidden">
+                <label for="connect-github-url">GitHub repository URL</label>
+                <input id="connect-github-url" type="url" required placeholder="https://github.com/owner/repository">
+                <label for="connect-github-branch">Branch</label>
+                <input id="connect-github-branch" value="main" required maxlength="120">
+                <p class="muted">Public repositories are supported here. Private repositories require an authenticated GitHub connection, which will be added to the source connection flow.</p>
+                <button class="primary-btn full-btn" type="submit">Connect and Deploy</button>
             </form>
         </div>
     </div>
