@@ -434,6 +434,28 @@ const MIGRATIONS = [
             `);
         }
     },
+
+    {
+        version: 16,
+        name: "separate server workspace installation from source import",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE server_provisioning_jobs
+                    ADD COLUMN IF NOT EXISTS job_type TEXT NOT NULL DEFAULT 'source_import';
+                ALTER TABLE server_provisioning_jobs
+                    DROP CONSTRAINT IF EXISTS server_provisioning_jobs_job_type_check;
+                ALTER TABLE server_provisioning_jobs
+                    ADD CONSTRAINT server_provisioning_jobs_job_type_check
+                    CHECK (job_type IN ('server_install', 'source_import'));
+                CREATE INDEX IF NOT EXISTS idx_server_jobs_type_claim
+                    ON server_provisioning_jobs(job_type, status, available_at, created_at);
+            `);
+
+            // Existing queued jobs are application source imports. New server
+            // creation jobs are explicitly tagged server_install.
+        }
+    },
+
 ];
 
 async function runPostgresMigrations(database) {
