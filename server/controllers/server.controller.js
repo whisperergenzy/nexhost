@@ -249,7 +249,7 @@ async function retryServer(req, res) {
     try {
         const result = await provisioning.retryServer(req.params.id, req.user.id);
         if (!result) return res.status(404).json({ success: false, message: "Server not found." });
-        return res.status(202).json({ success: true, message: "Server installation retry queued." });
+        return res.status(202).json({ success: true, message: result.jobType === "server_install" ? "Server installation retry queued." : "Source import retry queued." });
     } catch (error) {
         const status = error.code === "SERVER_NOT_RETRYABLE" ? 409 : 500;
         return res.status(status).json({ success: false, message: error.message || "Unable to retry server installation." });
