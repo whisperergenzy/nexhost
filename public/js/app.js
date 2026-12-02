@@ -2990,6 +2990,7 @@ async function loadOwnerDashboard() {
 }
 
 async function banOwnerCustomer(userId) {
+    if (!confirm("Ban this user, revoke their sessions, and stop their hosted servers?")) return;
     const reason = prompt("Optional reason for banning this account:", "");
     if (reason === null) return;
     try {
