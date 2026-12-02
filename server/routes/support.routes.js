@@ -12,6 +12,7 @@ router.get("/owner/dashboard", support.getOwnerDashboard);
 router.post("/owner/users/:id/ban", support.banCustomer);
 router.post("/owner/users/:id/unban", support.unbanCustomer);
 router.delete("/owner/users/:id", support.deleteCustomer);
+router.post("/owner/restricted-emails/grant", support.grantEmailAccess);
 router.get("/:id", support.getTicket);
 router.post("/:id/replies", support.replyTicket);
 router.patch("/:id/status", support.updateTicketStatus);
