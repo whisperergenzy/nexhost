@@ -531,6 +531,10 @@ async function getBotStatus(botId, ownerId) {
 
 async function clearBotLogs(botId, ownerId) {
     await getOwnedBot(botId, ownerId);
+    const buildLog = path.join(LOGS_DIR, `build-${botId}.log`);
+    await fs.promises.truncate(buildLog, 0).catch(error => {
+        if (error.code !== "ENOENT") throw error;
+    });
     const container = await inspectContainer(botId);
     if (!container) return { cleared: true, mode: "empty" };
     const labels = container.Config?.Labels || {};
@@ -547,21 +551,21 @@ async function clearBotLogs(botId, ownerId) {
 
 async function getBotLogs(botId, ownerId, lines = 50) {
     await getOwnedBot(botId, ownerId);
-
     const count = Math.max(1, Math.min(Number(lines) || 50, 500));
-
+    let buildOutput = "";
     try {
-        return await docker([
-            "logs",
-            "--tail", String(count),
-            containerName(botId)
-        ], { timeout: 10000, maxBuffer: 2 * 1024 * 1024 });
+        buildOutput = await fs.promises.readFile(path.join(LOGS_DIR, `build-${botId}.log`), "utf8");
     } catch (error) {
-        if (/no such container/i.test(error.message)) return "";
-        throw error;
+        if (error.code !== "ENOENT") throw error;
     }
+    let runtimeOutput = "";
+    try {
+        runtimeOutput = await docker(["logs", "--tail", String(count), containerName(botId)], { timeout: 10000, maxBuffer: 2 * 1024 * 1024 });
+    } catch (error) {
+        if (!/no such container/i.test(error.message)) throw error;
+    }
+    return [buildOutput.trim(), runtimeOutput.trim()].filter(Boolean).join("\n");
 }
-
 
 async function runBotTerminalCommand(botId, ownerId, command, onStart, onOutput, signal) {
     await getOwnedBot(botId, ownerId);
