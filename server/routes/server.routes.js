@@ -1,6 +1,7 @@
 const express = require("express");
 const multer = require("multer");
 const authenticate = require("../middleware/auth");
+const botMutationLock = require("../middleware/bot-lifecycle-lock");
 const controller = require("../controllers/server.controller");
 const { uploadLimiter } = require("../middleware/rate-limit");
 
@@ -15,9 +16,9 @@ router.get("/", controller.listServers);
 router.post("/", controller.createServer);
 router.get("/:id", controller.getServer);
 router.get("/:id/installation", controller.getInstallation);
-router.post("/:id/start", controller.startServer);
-router.post("/:id/stop", controller.stopServer);
-router.post("/:id/restart", controller.restartServer);
+router.post("/:id/start", botMutationLock, controller.startServer);
+router.post("/:id/stop", botMutationLock, controller.stopServer);
+router.post("/:id/restart", botMutationLock, controller.restartServer);
 router.post("/:id/source", uploadLimiter, sourceUpload.single("file"), controller.uploadSource);
 
 module.exports = router;
