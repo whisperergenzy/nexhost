@@ -403,7 +403,7 @@ async function installLocalDependencies(directory, onOutput) {
 
     if (packageStat) {
         if (!packageStat.isFile() || packageStat.isSymbolicLink()) throw new Error("Invalid package.json file.");
-        onOutput("[NEXHOST] Installing Node.js dependencies with the local development runtime...\\n");
+        onOutput("[NEXHOST] Installing Node.js dependencies with the local development runtime...\n");
         const result = await runLocalCommand("npm", [
             "install", "--omit=dev", "--no-audit", "--no-fund", "--ignore-scripts"
         ], directory, "local npm install", onOutput);
@@ -412,7 +412,7 @@ async function installLocalDependencies(directory, onOutput) {
 
     if (requirementsStat) {
         if (!requirementsStat.isFile() || requirementsStat.isSymbolicLink()) throw new Error("Invalid requirements.txt file.");
-        onOutput("[NEXHOST] Installing Python dependencies in the local virtual environment...\\n");
+        onOutput("[NEXHOST] Installing Python dependencies in the local virtual environment...\n");
         await runLocalCommand("python3", ["-m", "venv", ".venv"], directory, "local Python virtual environment", onOutput);
         const result = await runLocalCommand(
             path.join(directory, ".venv", "bin", "python"),
@@ -432,7 +432,7 @@ async function installDependencies(directory) {
     const botId = path.basename(absoluteDirectory);
     await fs.promises.mkdir(BUILD_LOGS_DIR, { recursive: true, mode: 0o700 });
     const buildLog = path.join(BUILD_LOGS_DIR, `build-${botId}.log`);
-    await fs.promises.writeFile(buildLog, `[NEXHOST] Dependency installation started for ${botId}\\n`, { mode: 0o600 });
+    await fs.promises.writeFile(buildLog, `[NEXHOST] Dependency installation started for ${botId}\n`, { mode: 0o600 });
     const onOutput = chunk => {
         try {
             fs.appendFileSync(buildLog, chunk);
@@ -449,27 +449,27 @@ async function installDependencies(directory) {
     let node;
     let python;
     try {
-        onOutput("[NEXHOST] Detecting application dependencies...\\n");
+        onOutput("[NEXHOST] Detecting application dependencies...\n");
         node = await installNodeDependencies(absoluteDirectory, onOutput);
         python = await installPythonDependencies(absoluteDirectory, onOutput);
-        onOutput("[NEXHOST] Dependency installation checks completed.\\n");
+        onOutput("[NEXHOST] Dependency installation checks completed.\n");
     } catch (error) {
         if (error.code !== "ENOENT") {
-            onOutput("[NEXHOST] Dependency installation failed: " + error.message + "\\n");
+            onOutput("[NEXHOST] Dependency installation failed: " + error.message + "\n");
             throw error;
         }
 
         if ((process.env.BOT_RUNTIME_DRIVER || "").trim().toLowerCase() === "local") {
             try {
-                onOutput("[NEXHOST] Docker is unavailable; using the explicitly configured local development runtime.\\n");
+                onOutput("[NEXHOST] Docker is unavailable; using the explicitly configured local development runtime.\n");
                 return await installLocalDependencies(absoluteDirectory, onOutput);
             } catch (localError) {
-                onOutput("[NEXHOST] Local dependency installation failed: " + localError.message + "\\n");
+                onOutput("[NEXHOST] Local dependency installation failed: " + localError.message + "\n");
                 throw localError;
             }
         }
 
-        onOutput("[NEXHOST] Dependency installation deferred: " + error.message + "\\n");
+        onOutput("[NEXHOST] Dependency installation deferred: " + error.message + "\n");
         const nodeDetected = await fs.promises.lstat(path.join(absoluteDirectory, "package.json"))
             .then(stat => stat.isFile() && !stat.isSymbolicLink()).catch(() => false);
         const pythonDetected = await fs.promises.lstat(path.join(absoluteDirectory, "requirements.txt"))
