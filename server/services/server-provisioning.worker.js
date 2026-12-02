@@ -61,36 +61,71 @@ async function claimJob() {
 
 async function failJob(job, error) {
     const message = String(error?.message || error || "Provisioning failed").slice(0, 1800);
+    const state = await query(
+        "SELECT attempts, max_attempts FROM server_provisioning_jobs WHERE id = $1",
+        [job.job_id]
+    );
+    const attempts = Number(state.rows[0]?.attempts || 1);
+    const maxAttempts = Number(state.rows[0]?.max_attempts || 3);
+    const retry = attempts < maxAttempts;
+    const delayMs = Math.min(5 * 60 * 1000, 15000 * (2 ** Math.max(0, attempts - 1)));
+
     await withTransaction(async client => {
-        await client.query(`
-            UPDATE servers SET status = 'failed', progress = 100,
-                status_message = 'Installation failed', failure_message = $1,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = $2
-        `, [message, job.server_id]);
-        await client.query(`
-            UPDATE bots SET status = 'crashed', updated_at = CURRENT_TIMESTAMP
-            WHERE id = $1 AND status <> 'running'
-        `, [job.server_id]);
-        await client.query(`
-            UPDATE deployments SET status = 'failed', finished_at = CURRENT_TIMESTAMP,
-                error_message = $1
-            WHERE id = (SELECT id FROM deployments WHERE bot_id = $2 ORDER BY version DESC LIMIT 1)
-              AND status IN ('queued', 'starting', 'stopped')
-        `, [message, job.server_id]);
-        await client.query(`
-            UPDATE server_provisioning_jobs
-            SET status = 'failed', last_error = $1, locked_at = NULL,
-                locked_by = NULL, updated_at = CURRENT_TIMESTAMP
-            WHERE id = $2
-        `, [message, job.job_id]);
+        if (retry) {
+            await client.query(`
+                UPDATE servers SET status = 'queued', progress = 0,
+                    status_message = $1, failure_message = $2,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = $3
+            `, [`Installation failed; retry ${attempts + 1} of ${maxAttempts} is scheduled`, message, job.server_id]);
+            await client.query(`
+                UPDATE bots SET status = 'stopped', updated_at = CURRENT_TIMESTAMP
+                WHERE id = $1
+            `, [job.server_id]);
+            await client.query(`
+                UPDATE deployments SET status = 'failed', finished_at = CURRENT_TIMESTAMP,
+                    error_message = $1
+                WHERE bot_id = $2 AND status IN ('queued', 'installing', 'starting', 'stopped')
+            `, [message, job.server_id]);
+            await client.query(`
+                UPDATE server_provisioning_jobs
+                SET status = 'queued', last_error = $1,
+                    available_at = CURRENT_TIMESTAMP + ($2 * INTERVAL '1 millisecond'),
+                    locked_at = NULL, locked_by = NULL, updated_at = CURRENT_TIMESTAMP
+                WHERE id = $3
+            `, [message, delayMs, job.job_id]);
+        } else {
+            await client.query(`
+                UPDATE servers SET status = 'failed', progress = 100,
+                    status_message = 'Installation failed after retry attempts',
+                    failure_message = $1, updated_at = CURRENT_TIMESTAMP
+                WHERE id = $2
+            `, [message, job.server_id]);
+            await client.query(`
+                UPDATE bots SET status = 'crashed', updated_at = CURRENT_TIMESTAMP
+                WHERE id = $1 AND status <> 'running'
+            `, [job.server_id]);
+            await client.query(`
+                UPDATE deployments SET status = 'failed', finished_at = CURRENT_TIMESTAMP,
+                    error_message = $1
+                WHERE bot_id = $2 AND status IN ('queued', 'installing', 'starting', 'stopped')
+            `, [message, job.server_id]);
+            await client.query(`
+                UPDATE server_provisioning_jobs
+                SET status = 'failed', last_error = $1, locked_at = NULL,
+                    locked_by = NULL, updated_at = CURRENT_TIMESTAMP
+                WHERE id = $2
+            `, [message, job.job_id]);
+        }
         await client.query(`
             INSERT INTO server_installation_events
                 (server_id, job_id, phase, message, level, progress)
-            VALUES ($1, $2, 'failed', $3, 'error', 100)
-        `, [job.server_id, job.job_id, message]);
+            VALUES ($1, $2, $3, $4, $5, $6)
+        `, [job.server_id, job.job_id, retry ? "retry" : "failed",
+            retry ? `Attempt ${attempts} failed; retry scheduled: ${message}` : message,
+            retry ? "warning" : "error", retry ? 0 : 100]);
     });
-    console.error("[SERVER PROVISIONING]", job.server_id, message);
+    console.error("[SERVER PROVISIONING]", job.server_id, retry ? "retry scheduled:" : "failed:", message);
 }
 
 async function processJob(job) {
