@@ -262,12 +262,15 @@ async function renameServer(req, res) {
         if (!name || name.length > 80 || /[\\/\\\\\\0-\\x1f]/.test(name)) {
             return res.status(400).json({ success: false, message: "Server name must be 1–80 characters and cannot contain path separators or control characters." });
         }
+        const botResult = await query(
+            "UPDATE bots SET name = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND owner_id = $3 RETURNING id",
+            [name, req.params.id, req.user.id]
+        );
+        if (!botResult.rowCount) return res.status(404).json({ success: false, message: "Server not found." });
         const result = await query(
             "UPDATE servers SET name = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND owner_id = $3 RETURNING id, name",
             [name, req.params.id, req.user.id]
         );
-        if (!result.rowCount) return res.status(404).json({ success: false, message: "Server not found." });
-        await query("UPDATE bots SET name = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND user_id = $3", [name, req.params.id, req.user.id]);
         return res.json({ success: true, message: "Server renamed.", server: result.rows[0] });
     } catch (error) {
         console.error("[SERVER RENAME]", error.message);
