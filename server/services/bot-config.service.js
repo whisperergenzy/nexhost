@@ -148,32 +148,56 @@ async function getConfig(botId) {
 }
 
 async function updateRuntimeSettings(botId, actorId, settings) {
-    const { runtime, entryFile, nodeVersion = "22", pythonVersion = "3.12" } = settings || {};
+    const {
+        runtime,
+        entryFile,
+        nodeVersion = "22",
+        pythonVersion = "3.12",
+        startupArgs = []
+    } = settings || {};
     validateRuntimeSettings(runtime, entryFile, nodeVersion, pythonVersion);
+    validateStartupArgs(startupArgs);
 
     await withTransaction(async client => {
         const result = await client.query(
-            "SELECT runtime, entry_file, node_version, python_version FROM bots WHERE id = $1 FOR UPDATE",
+            "SELECT runtime, entry_file, node_version, python_version, startup_args FROM bots WHERE id = $1 FOR UPDATE",
             [botId]
         );
         const current = result.rows[0];
         if (!current) throw new Error("Bot not found.");
 
+        const changed = [];
+        if (current.runtime !== runtime) changed.push("runtime");
+        if (current.entry_file !== entryFile) changed.push("entryFile");
+        if (String(current.node_version || "22") !== nodeVersion) changed.push("nodeVersion");
+        if (String(current.python_version || "3.12") !== pythonVersion) changed.push("pythonVersion");
+        const previousArgs = JSON.parse(current.startup_args || "[]");
+        const argsChanged = JSON.stringify(previousArgs) !== JSON.stringify(startupArgs);
+
+        if (!changed.length && !argsChanged) return;
+
         await client.query(
             `UPDATE bots
              SET runtime = $1, entry_file = $2, node_version = $3, python_version = $4,
-                 config_revision = config_revision + 1, updated_at = CURRENT_TIMESTAMP
-             WHERE id = $5`,
-            [runtime, entryFile, nodeVersion, pythonVersion, botId]
+                 startup_args = $5, config_revision = config_revision + 1,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = $6`,
+            [runtime, entryFile, nodeVersion, pythonVersion, JSON.stringify(startupArgs), botId]
         );
-        await recordHistory(client, botId, actorId, "runtime", {
-            changed: Object.keys({ runtime, entryFile, nodeVersion, pythonVersion })
-                .filter(key => String(current[key === "entryFile" ? "entry_file" : key]) !== String(settings[key] ?? (key === "nodeVersion" ? "22" : key === "pythonVersion" ? "3.12" : ""))),
-            runtime,
-            entryFile,
-            nodeVersion,
-            pythonVersion
-        });
+        if (changed.length) {
+            await recordHistory(client, botId, actorId, "runtime", {
+                changed,
+                runtime,
+                entryFile,
+                nodeVersion,
+                pythonVersion
+            });
+        }
+        if (argsChanged) {
+            await recordHistory(client, botId, actorId, "startup_arguments", {
+                argumentCount: startupArgs.length
+            });
+        }
     });
     return getConfig(botId);
 }
@@ -187,8 +211,7 @@ async function updateStartupArgs(botId, args, actorId) {
         );
         if (!result.rowCount) throw new Error("Bot not found.");
         await recordHistory(client, botId, actorId, "startup_arguments", {
-            argumentCount: args.length,
-            arguments: args
+            argumentCount: args.length
         });
     });
     return getConfig(botId);
