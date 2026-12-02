@@ -2572,22 +2572,11 @@ $("#new-bot-btn").addEventListener("click", () => {
     $("#server-modal").classList.remove("hidden");
 });
 
-$("#server-runtime").addEventListener("change", event => {
-    $("#server-entry").value = event.target.value === "python" ? "main.py" : "index.js";
-});
-
 $("#server-type").addEventListener("change", event => {
     const requiresIngress = ["web", "api"].includes(event.target.value);
     $("#server-web-warning").classList.toggle("hidden", !requiresIngress);
 });
 
-$("#server-source-type").addEventListener("change", event => {
-    const useZip = event.target.value === "zip";
-    $("#server-github-fields").classList.toggle("hidden", useZip);
-    $("#server-zip-fields").classList.toggle("hidden", !useZip);
-    $("#server-github-url").required = !useZip;
-    $("#server-zip-file").required = useZip;
-});
 $("#logout-btn").addEventListener("click", () => logout(true));
 
 $("#mobile-menu-toggle").addEventListener("click", toggleMobileNav);
