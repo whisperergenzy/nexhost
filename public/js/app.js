@@ -1378,6 +1378,7 @@ async function processAction(id, action) {
     } finally {
         processAction.running = false;
         if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
+            updateConsoleProcessControls(currentStatus.replace(/^●\\s*/, ""));
             await loadBotConsoleResources();
         }
     }
