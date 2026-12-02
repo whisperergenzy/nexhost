@@ -9,7 +9,8 @@ const storage = require("../../storage/paths");
 const BOTS_DIR = storage.bots;
 const LOGS_DIR = storage.logs;
 
-const DOCKER_IMAGE = process.env.NEXHOST_DOCKER_IMAGE || "node:22-alpine";
+const NODE_RUNTIME_IMAGE = process.env.NEXHOST_DOCKER_IMAGE || "node:22-alpine";
+const PYTHON_RUNTIME_IMAGE = process.env.NEXHOST_PYTHON_RUNTIME_IMAGE || "python:3.12-alpine";
 const MEMORY_LIMIT = process.env.DOCKER_BOT_MEMORY || "512m";
 const CPU_LIMIT = process.env.DOCKER_BOT_CPUS || "1";
 const PID_LIMIT = Number(process.env.DOCKER_BOT_PIDS || 128);
@@ -335,6 +336,17 @@ async function startBotInternal(botId, ownerId) {
     const { botDir, entryFile } = resolveBotEntry(bot);
     const runtimeConfig = await botConfigService.getRuntimeConfig(botId);
 
+    if (!["node", "python"].includes(bot.runtime)) {
+        throw new Error("Unsupported application runtime. Choose Node.js or Python.");
+    }
+
+    const runtimeImage = bot.runtime === "python"
+        ? PYTHON_RUNTIME_IMAGE
+        : NODE_RUNTIME_IMAGE;
+    const runtimeCommand = bot.runtime === "python"
+        ? ["python", "-u", entryFile, ...runtimeConfig.startupArgs]
+        : [`--max-old-space-size=${OLD_SPACE_MB}`, entryFile, ...runtimeConfig.startupArgs];
+
     if (
         !Number.isSafeInteger(OLD_SPACE_MB) ||
         OLD_SPACE_MB < 64 ||
@@ -379,13 +391,12 @@ async function startBotInternal(botId, ownerId) {
             "--tmpfs", "/home/nexhost:rw,nosuid,nodev,size=64m,uid=10001,gid=10001",
             "--mount", `type=bind,source=${botDir},target=/app,readonly`,
             "--workdir", "/app",
+            ...(bot.runtime === "python" ? ["--env", "PYTHONUNBUFFERED=1"] : []),
             ...Object.entries(runtimeConfig.environment).flatMap(
                 ([key, value]) => ["--env", `${key}=${value}`]
             ),
-            DOCKER_IMAGE,
-            `--max-old-space-size=${OLD_SPACE_MB}`,
-            entryFile,
-            ...runtimeConfig.startupArgs
+            runtimeImage,
+            ...runtimeCommand
         ], { timeout: 120000 });
 
         const container = await inspectContainer(botId);
