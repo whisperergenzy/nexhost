@@ -86,13 +86,11 @@ function validateRuntimeSettings(runtime, entryFile, nodeVersion, pythonVersion)
             ? "Python entry file must be a .py filename."
             : "Node.js entry file must be a .js, .cjs or .mjs filename.");
     }
-    if (typeof nodeVersion !== "string" || !/^\d{1,2}$/.test(nodeVersion) ||
-        Number(nodeVersion) < 18 || Number(nodeVersion) > 26) {
-        throw new Error("Choose a supported Node.js major version (18–26).");
+    if (!["18", "20", "22", "24"].includes(nodeVersion)) {
+        throw new Error("Choose Node.js 18, 20, 22 or 24.");
     }
-    if (typeof pythonVersion !== "string" || !/^\d+\.\d+$/.test(pythonVersion) ||
-        Number(pythonVersion.split(".")[0]) < 3 || Number(pythonVersion.split(".")[0]) > 4) {
-        throw new Error("Choose a supported Python version such as 3.11, 3.12 or 3.13.");
+    if (!["3.10", "3.11", "3.12", "3.13"].includes(pythonVersion)) {
+        throw new Error("Choose Python 3.10, 3.11, 3.12 or 3.13.");
     }
 }
 
