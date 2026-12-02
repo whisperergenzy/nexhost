@@ -1317,27 +1317,69 @@ async function createBot(event) {
     }
 }
 
+function updateConsoleProcessControls(status, busyAction = null) {
+    const controls = document.querySelectorAll("#details-modal .console-process-controls [data-action]");
+    const normalized = String(status || "").toLowerCase();
+    const running = ["running", "online"].includes(normalized);
+    const transitioning = ["starting", "restarting", "stopping", "provisioning", "installing"].includes(normalized);
+
+    controls.forEach(button => {
+        const action = button.dataset.action;
+        const isBusy = Boolean(busyAction);
+        button.disabled = isBusy || transitioning ||
+            (action === "start" && running) ||
+            (["stop", "restart"].includes(action) && !running);
+
+        button.setAttribute("aria-disabled", String(button.disabled));
+        button.title = action === "start"
+            ? (running ? "The server is already running" : "Start the stopped server")
+            : action === "stop"
+                ? (running ? "Stop the running server" : "The server is not running")
+                : (running ? "Restart the running server" : "Start the server first");
+
+        if (busyAction === action) {
+            button.dataset.originalLabel ||= button.textContent;
+            button.textContent = action === "start" ? "Starting…" :
+                action === "stop" ? "Stopping…" : "Restarting…";
+        } else if (button.dataset.originalLabel) {
+            button.textContent = button.dataset.originalLabel;
+            delete button.dataset.originalLabel;
+        }
+    });
+}
+
 async function processAction(id, action) {
+    if (!id || !["start", "stop", "restart"].includes(action)) return;
+    if (processAction.running) {
+        notify("A server action is already in progress. Please wait.");
+        return;
+    }
+
+    processAction.running = true;
+    const currentStatus = $("#console-process-status")?.textContent || "";
+    updateConsoleProcessControls(currentStatus.replace(/^●\\s*/, ""), action);
+
     try {
+        notify(action === "start" ? "Starting server. Dependency installation may take a while…" :
+            action === "stop" ? "Stopping server…" : "Restarting server…");
+
         const result = await api(`/bots/${encodeURIComponent(id)}/${action}`, {
             method: "POST"
         });
 
-        notify(result.message || `Bot ${action} request completed.`);
+        notify(result.message || `Server ${action} completed.`);
         await loadBots();
 
-        if (
-            activeBotId === id &&
-            detailMode === "logs" &&
-            !$("#details-modal").classList.contains("hidden")
-        ) {
-            await Promise.all([
-                loadBotLogs(),
-                loadBotConsoleResources()
-            ]);
+        if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
+            await Promise.all([loadBotLogs(), loadBotConsoleResources()]);
         }
     } catch (error) {
-        notify(error.message);
+        notify(error.message || `Unable to ${action} server.`);
+    } finally {
+        processAction.running = false;
+        if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
+            await loadBotConsoleResources();
+        }
     }
 }
 
@@ -1976,11 +2018,13 @@ async function loadBotConsoleResources() {
             '<article class="console-metric-card memory"><div class="console-metric-label"><span class="console-metric-symbol">▣</span> MEMORY (RSS)</div><strong>' + escapeHTML(memoryText) +
             '</strong><small>Resident memory · container limit not reported</small></article>';
         const processStatus = $("#console-process-status");
+        const displayedStatus = running ? "RUNNING" : String(resource.status || "OFFLINE").toUpperCase();
         if (processStatus) {
-            processStatus.textContent = running ? "● RUNNING" : "● " + String(resource.status || "OFFLINE").toUpperCase();
+            processStatus.textContent = "● " + displayedStatus;
             processStatus.classList.toggle("online", running);
             processStatus.classList.toggle("offline", !running);
         }
+        updateConsoleProcessControls(displayedStatus);
         const serverName = $("#console-server-name");
         const serverEntry = $("#console-server-entry");
         const serverPid = $("#console-server-pid");
