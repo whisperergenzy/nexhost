@@ -3218,3 +3218,9 @@ html {
         flex-direction: column;
     }
 }
+
+/* Prevent Android/mobile browser pull-to-refresh from navigating away
+   while users are working inside a dashboard, file editor, or console. */
+html, body {
+    overscroll-behavior-y: none;
+}
