@@ -3081,41 +3081,47 @@ document.addEventListener("submit", async event => {
         return;
     }
 
-    if (event.target.id === "startup-config-form") {
+    if (event.target.id === "runtime-config-form") {
         event.preventDefault();
-
-        const startupArgs = $("#startup-args").value
-            .split(/\r?\n/)
-            .filter(arg => arg.length > 0);
-
+        const runtime = $("#config-runtime").value;
+        const entryFile = $("#config-entry-file").value.trim();
+        const startupArgs = $("#startup-args").value.split(/\r?\n/).filter(arg => arg.length > 0);
+        const payload = {
+            runtime,
+            entryFile,
+            nodeVersion: $("#config-node-version").value,
+            pythonVersion: $("#config-python-version").value
+        };
         try {
+            const runtimeResult = await api(`/bots/${encodeURIComponent(activeBotId)}/config`, {
+                method: "PUT",
+                body: payload
+            });
             await api(`/bots/${encodeURIComponent(activeBotId)}/config/startup`, {
                 method: "PUT",
-                body: JSON.stringify({ startupArgs })
+                body: { startupArgs }
             });
-
-            notify("Startup arguments saved.");
+            notify("Runtime and startup settings saved. Restart when ready to apply them.");
             await loadDetails();
         } catch (error) {
-            notify(error.message);
+            notify(error.message || "Unable to save runtime settings.");
         }
     }
 
     if (event.target.id === "environment-config-form") {
         event.preventDefault();
-
         const name = $("#environment-name").value.trim();
         const value = $("#environment-value").value;
-
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)) {
+            notify("Enter a valid environment variable name.");
+            return;
+        }
         try {
-            await api(`/bots/${encodeURIComponent(activeBotId)}/config/environment`, {
+            const result = await api(`/bots/${encodeURIComponent(activeBotId)}/config/environment`, {
                 method: "PUT",
-                body: JSON.stringify({
-                    variables: { [name]: value }
-                })
+                body: { variables: { [name]: value } }
             });
-
-            notify("Environment variable saved.");
+            notify(result.message || "Variable encrypted and saved. Restart when ready.");
             await loadDetails();
         } catch (error) {
             notify(error.message);
@@ -3139,6 +3145,11 @@ document.addEventListener("keydown", event => {
 });
 
 document.addEventListener("change", event => {
+    if (event.target.id === "env-file-import") {
+        importEnvironmentFile(event.target.files?.[0]);
+        event.target.value = "";
+        return;
+    }
     if (event.target.matches("[data-server-source-upload]")) {
         const card = event.target.closest(".server-card");
         const server = servers.find(item => card && card.querySelector("h3")?.textContent === item.name);
