@@ -792,17 +792,8 @@ function botCard(bot) {
             <div class="bot-meta">Created: ${escapeHTML(bot.created_at)}</div>
 
             <div class="bot-actions">
-                <button class="small-btn" data-action="start" data-id="${id}">Start</button>
-                <button class="small-btn" data-action="stop" data-id="${id}">Stop</button>
-                <button class="small-btn" data-action="restart" data-id="${id}">Restart</button>
-                <button class="small-btn" data-action="details" data-id="${id}">Console</button>
                 <button class="small-btn" data-action="deployments" data-id="${id}">History</button>
-                <button class="small-btn" data-action="upload" data-id="${id}">Upload Files</button>
-                <button class="small-btn danger" data-action="delete" data-id="${id}">Delete</button>
             </div>
-
-            <input class="upload-input" type="file" multiple
-                data-upload-id="${id}">
         </article>
     `;
 }
@@ -2224,7 +2215,8 @@ async function loadFileManager() {
     target.innerHTML = `
         <div class="fm-toolbar">
             <button class="small-btn" data-fm-action="refresh">Refresh</button>
-            <button class="small-btn" data-fm-action="up">Up</button>
+            <button class="small-btn" data-fm-action="upload">Upload</button>
+            <input id="fm-upload-input" class="hidden" type="file">
             <button class="small-btn" data-fm-action="create-file">+ New file</button>
             <button class="small-btn danger" data-fm-action="delete-all">Delete all files</button>
         </div>
@@ -2769,10 +2761,8 @@ document.addEventListener("click", async event => {
 
         if (action === "refresh") {
             refreshFileList();
-        } else if (action === "up") {
-            fileManagerPath = fileManagerPath.split("/").slice(0, -1).join("/");
-            saveRefreshWorkspace();
-            refreshFileList();
+        } else if (action === "upload") {
+            $("#fm-upload-input")?.click();
         } else if (action === "create-file") {
             const name = prompt("New file name (extensions are optional; names like .env are allowed):");
             if (name === null) return;
@@ -2913,6 +2903,40 @@ document.addEventListener("click", async event => {
     }
 });
 
+
+document.addEventListener("change", async event => {
+    if (event.target.id !== "fm-upload-input") return;
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const input = event.target;
+    const form = new FormData();
+    form.append("file", file);
+    form.append("path", fileManagerPath || "");
+
+    const uploadButton = document.querySelector('[data-fm-action="upload"]');
+    if (uploadButton) {
+        uploadButton.disabled = true;
+        uploadButton.textContent = "Uploading…";
+    }
+
+    try {
+        const result = await api(fileManagerUrl("files/upload"), {
+            method: "POST",
+            body: form
+        });
+        notify(result.message || "File uploaded.");
+        await refreshFileList();
+    } catch (error) {
+        notify(error.message || "Unable to upload file.");
+    } finally {
+        input.value = "";
+        if (uploadButton) {
+            uploadButton.disabled = false;
+            uploadButton.textContent = "Upload";
+        }
+    }
+});
 
 document.addEventListener("submit", async event => {
     if (event.target.id === "bot-terminal-form") {
