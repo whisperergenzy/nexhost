@@ -478,7 +478,7 @@ const MIGRATIONS = [
                     reason TEXT,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     released_at TIMESTAMPTZ,
-                    released_by UUID REFERENCES users(id) ON DELETE SET NULL
+                    released_by TEXT REFERENCES users(id) ON DELETE SET NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_restricted_emails_active
                     ON restricted_emails(created_at DESC)
