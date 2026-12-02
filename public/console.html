@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#171321">
+    <title>Console · NEXHOST</title>
+    <link rel="stylesheet" href="/css/console.css">
+    <script src="/js/console.js" defer></script>
+</head>
+<body>
+    <main class="console-app">
+        <header class="topbar">
+            <a class="brand" href="/" aria-label="NEXHOST dashboard"><span class="brand-mark">N</span><span>NEXHOST</span></a>
+            <span class="workspace-label">SERVER CONSOLE</span>
+            <a class="back-link" href="/">← Dashboard</a>
+        </header>
+
+        <section class="server-summary" aria-label="Server overview">
+            <div class="server-identity">
+                <div class="server-title-line"><h1 id="server-name">Loading server…</h1><span id="server-status" class="status-pill"><i></i> Checking</span></div>
+                <div class="server-meta"><span id="server-address">Node.js application</span><span>Uptime <strong id="server-uptime">--</strong></span></div>
+            </div>
+            <div class="server-actions" aria-label="Server actions">
+                <button class="action-start" data-process="start" type="button">▶ <span>Start</span></button>
+                <button class="action-restart" data-process="restart" type="button">↻ <span>Restart</span></button>
+                <button class="action-stop" data-process="stop" type="button">■ <span>Stop</span></button>
+            </div>
+        </section>
+
+        <section class="terminal-panel" aria-label="Live console">
+            <div class="terminal-toolbar">
+                <div class="terminal-heading"><i class="live-dot"></i><strong>Live console</strong><span id="log-state">Auto-refresh on</span></div>
+                <div class="terminal-tools">
+                    <button id="refresh-logs" type="button" title="Refresh logs">↻ <span>Refresh</span></button>
+                    <button id="copy-logs" type="button" title="Copy console output">▣ <span>Copy logs</span></button>
+                </div>
+            </div>
+            <pre id="log-output" class="log-output" aria-live="polite" aria-label="Server logs">Loading console output…</pre>
+            <form id="command-form" class="command-form">
+                <label for="command-input"><span class="prompt-chevron">›</span><span class="sr-only">Container command</span></label>
+                <input id="command-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Checking terminal…" maxlength="1500" disabled>
+                <button id="command-submit" type="submit" disabled>Run</button>
+                <span id="terminal-note" class="terminal-note">Checking runtime…</span>
+            </form>
+        </section>
+
+        <section class="resource-panel" aria-label="Live resource usage">
+            <div class="resource-grid">
+                <article class="metric-card">
+                    <div class="metric-title">CPU Load</div>
+                    <div class="metric-value"><strong id="cpu-value">--</strong><span id="cpu-limit">Live process</span></div>
+                    <div id="cpu-chart" class="sparkline" aria-label="CPU history"></div>
+                </article>
+                <article class="metric-card">
+                    <div class="metric-title">Memory</div>
+                    <div class="metric-value"><strong id="memory-value">--</strong><span id="memory-limit">Resident set size</span></div>
+                    <div id="memory-chart" class="sparkline" aria-label="Memory history"></div>
+                </article>
+                <article class="metric-card metric-wide">
+                    <div class="metric-title traffic-title"><span>Network</span><span class="legend"><i></i> Inbound <i></i> Outbound</span></div>
+                    <div class="metric-value"><strong id="network-value">Waiting for data</strong><span id="network-rate">Container counters</span></div>
+                    <div id="network-chart" class="sparkline network-spark" aria-label="Network history"></div>
+                </article>
+                <article class="metric-card metric-wide disk-card">
+                    <div class="disk-heading"><div class="metric-title">Disk</div><strong id="disk-value">Not reported</strong></div>
+                    <div class="disk-track"><span id="disk-fill"></span></div>
+                    <small id="disk-note">Bot storage usage</small>
+                </article>
+            </div>
+            <p id="resource-updated" class="updated-label">Waiting for resource data…</p>
+        </section>
+        <p id="page-message" class="page-message" role="status" aria-live="polite"></p>
+    </main>
+</body>
+</html>

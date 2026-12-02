@@ -21,6 +21,18 @@ app.get("/reset-password", (req, res) => {
     res.sendFile(path.resolve(__dirname, "../public/index.html"));
 });
 
+app.get("/console", (req, res) => {
+    res.sendFile(path.resolve(__dirname, "../public/console.html"));
+});
+
+app.get("/api/health", (req, res) => {
+    res.json({
+        success: true,
+        message: "NEXHOST API is running",
+        timestamp: new Date().toISOString()
+    });
+});
+
 app.get("/api/health", async (req, res) => {
     try {
         await query("SELECT 1 AS connected");
