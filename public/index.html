@@ -46,7 +46,7 @@
 <div class="auth-field"><label id="auth-email-label" for="auth-email">Email or username</label><div class="auth-input-wrap"><span class="auth-input-icon">✉</span><input id="auth-email" type="text" placeholder="you@example.com or username" required autocomplete="username" autocapitalize="none" spellcheck="false"></div></div>
 <div class="auth-field"><div class="auth-label-row"><label for="auth-password">Password</label><button type="button" id="forgot-password-link" class="text-link">Forgot password?</button></div><div class="auth-input-wrap"><span class="auth-input-icon">▣</span><input id="auth-password" type="password" placeholder="Enter your password" required minlength="10" maxlength="128" autocomplete="current-password"><button class="password-toggle" type="button" data-toggle-password="auth-password" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
 <div id="auth-password-confirm-field" class="auth-field hidden"><label for="auth-password-confirm">Confirm password</label><div class="auth-input-wrap"><span class="auth-input-icon">▣</span><input id="auth-password-confirm" type="password" placeholder="Enter password again" minlength="10" maxlength="128" autocomplete="new-password"><button class="password-toggle" type="button" data-toggle-password="auth-password-confirm" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
-<button id="auth-submit" class="primary-btn full-btn auth-submit" type="submit">Sign in <span>→</span></button><p id="auth-error" class="error-text" role="alert" aria-live="polite"></p></form>
+<button id="auth-submit" class="primary-btn full-btn auth-submit" type="submit">Sign in <span>→</span></button><p id="auth-error" class="error-text" role="alert" aria-live="polite"></p><button type="button" class="secondary-btn auth-support-button hidden" data-contact-support>Contact Support</button></form>
 <div id="oauth-options" class="oauth-options">
     <div class="oauth-divider"><span>OR CONTINUE WITH</span></div>
     <a class="oauth-button" href="/api/auth/google" aria-label="Continue with Google">
@@ -628,7 +628,7 @@
 
                     <div class="support-layout">
                         <div class="support-form-panel">
-                            <h3>Submit a Ticket</h3>
+                            <div class="support-panel-heading"><h3>Submit a Ticket</h3><button type="button" class="secondary-btn" data-contact-support>Email Support</button></div>
                             <form id="support-ticket-form">
                                 <label for="support-subject">Subject</label>
                                 <input id="support-subject" required minlength="5" maxlength="120"
