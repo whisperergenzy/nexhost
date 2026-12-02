@@ -194,7 +194,9 @@ function extractZip(buffer, destination, options = {}) {
                         await fs.promises.mkdir(target, {
                             recursive: true
                         });
-
+                        if (typeof options.onProgress === "function") {
+                            await options.onProgress(fileCount, zipfile.entryCount || fileCount);
+                        }
                         zipfile.readEntry();
                         return;
                     }
@@ -254,6 +256,9 @@ function extractZip(buffer, destination, options = {}) {
                         });
                     });
 
+                    if (typeof options.onProgress === "function") {
+                        await options.onProgress(fileCount, zipfile.entryCount || fileCount);
+                    }
                     zipfile.readEntry();
 
                 } catch (error) {
