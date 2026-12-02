@@ -315,8 +315,7 @@ const MIGRATIONS = [
                     CHECK (deletion_pending IN (0, 1))
             `);
         }
-    }
-
+    },
     {
         version: 14,
         name: "application servers and durable provisioning jobs",
