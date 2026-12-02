@@ -222,6 +222,10 @@ async function processSourceImport(job) {
             );
         }
     });
+    if (uploaded.entryFile && uploaded.entryFile !== bot.entry_file) {
+        await query("UPDATE bots SET entry_file = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2", [uploaded.entryFile, bot.id]);
+        await query("UPDATE servers SET entry_file = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2", [uploaded.entryFile, server.id]);
+    }
     await query(`
         UPDATE deployments
         SET status = 'stopped', finished_at = CURRENT_TIMESTAMP
