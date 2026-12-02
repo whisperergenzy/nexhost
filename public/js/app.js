@@ -2102,10 +2102,14 @@ async function loadBotConfig() {
     if (activeBotId !== botId || detailMode !== "config") return;
 
     const config = result.config || result;
-    const args = Array.isArray(config.startupArgs) ? config.startupArgs : [];
+    const runtime = config.runtime === "python" ? "python" : "node";
+    const entryFile = config.entryFile || (runtime === "python" ? "main.py" : "index.js");
+    const args = Array.isArray(config.startupArgs) ? config.startupArgs.filter(argument =>
+        !(typeof argument === "string" &&
+          argument.trim() === (runtime === "python" ? "python " : "node ") + entryFile)
+    ) : [];
     const names = config.environmentVariableNames || [];
     const history = config.history || [];
-    const runtime = config.runtime === "python" ? "python" : "node";
     const restartRequired = Boolean(config.restartRequired);
 
     const historyLabel = item => ({
@@ -2250,9 +2254,12 @@ async function loadBotConfig() {
         $("#python-version-field").classList.toggle("hidden", !isPython);
         entryInput.placeholder = isPython ? "main.py" : "index.js";
         const command = isPython ? "python " : "node ";
-        const argsText = $("#startup-args").value.split(/\r?\n/).filter(Boolean);
+        const entry = entryInput.value || (isPython ? "main.py" : "index.js");
+        const argsText = $("#startup-args").value.split(/\r?\n/)
+            .map(value => value.trim()).filter(Boolean)
+            .filter(value => value !== command.trim() + " " + entry);
         $("#config-command-preview").textContent =
-            command + (entryInput.value || (isPython ? "main.py" : "index.js")) +
+            command + entry +
             (argsText.length ? " " + argsText.map(value => JSON.stringify(value)).join(" ") : "");
     };
     runtimeSelect.addEventListener("change", () => {
