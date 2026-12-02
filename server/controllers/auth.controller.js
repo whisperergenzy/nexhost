@@ -106,6 +106,18 @@ async function register(req, res) {
             });
         }
 
+        const restricted = await query(
+            "SELECT 1 FROM restricted_emails WHERE email = $1 AND released_at IS NULL",
+            [normalizedEmail]
+        );
+        if (restricted.rowCount) {
+            return res.status(403).json({
+                success: false,
+                code: "EMAIL_ACCESS_RESTRICTED",
+                message: "This email address is not currently eligible to create a NEXHOST account. Contact NEXHOST Support if you believe this is an error."
+            });
+        }
+
         const existingResult = await query(`
             SELECT id, email_verified FROM users
             WHERE LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($2)
