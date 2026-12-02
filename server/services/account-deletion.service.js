@@ -1,5 +1,45 @@
 const botLifecycleLock = require("../middleware/bot-lifecycle-lock");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const storage = require("../../storage/paths");
 const { query, withTransaction } = require("../../database/postgres");
+
+async function removeServerSourceArchives(archivePaths) {
+    if (!archivePaths.length) return;
+    const sourceDirectory = path.resolve(storage.root, "server-sources");
+    let directoryStat;
+    try {
+        directoryStat = await fs.lstat(sourceDirectory);
+    } catch (error) {
+        if (error.code === "ENOENT") return;
+        throw error;
+    }
+    if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink()) {
+        throw new Error("Unsafe server source storage directory detected.");
+    }
+    const realDirectory = await fs.realpath(sourceDirectory);
+    if (realDirectory !== sourceDirectory) {
+        throw new Error("Server source storage path validation failed.");
+    }
+
+    for (const archivePath of archivePaths) {
+        if (typeof archivePath !== "string" || path.dirname(path.resolve(archivePath)) !== sourceDirectory) {
+            throw new Error("Unsafe server source archive path detected.");
+        }
+        const resolved = path.resolve(archivePath);
+        let stat;
+        try {
+            stat = await fs.lstat(resolved);
+        } catch (error) {
+            if (error.code === "ENOENT") continue;
+            throw error;
+        }
+        if (!stat.isFile() || stat.isSymbolicLink() || await fs.realpath(resolved) !== resolved) {
+            throw new Error("Unsafe server source archive detected.");
+        }
+        await fs.unlink(resolved);
+    }
+}
 
 function accountError(code, message) {
     const error = new Error(message);
@@ -119,6 +159,12 @@ function createAccountDeletionService({
         };
 
         try {
+            const sourceResult = await database.query(
+                "SELECT source_archive_path FROM servers WHERE owner_id = $1 AND source_archive_path IS NOT NULL",
+                [userId]
+            );
+            const sourceArchives = sourceResult.rows.map(row => row.source_archive_path);
+
             const botResult = await database.query(
                 "SELECT id FROM bots WHERE owner_id = $1 ORDER BY created_at, id",
                 [userId]
@@ -142,6 +188,8 @@ function createAccountDeletionService({
                 const result = await deleteBot(bot.id, userId);
                 if (result && result.cleanupPending) cleanupPending = true;
             }
+
+            await removeServerSourceArchives(sourceArchives);
         } catch (error) {
             releaseAllBotLocks();
             try {
