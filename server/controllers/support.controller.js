@@ -394,6 +394,14 @@ async function deleteCustomer(req, res) {
         if (!req.params.id || req.params.id === req.user.id) {
             return res.status(400).json({ success: false, message: "You cannot delete your own administrator account here." });
         }
+        if (req.body?.confirmation !== "DELETE") {
+            return res.status(400).json({ success: false, message: "Type DELETE in the confirmation field to permanently remove this account." });
+        }
+        const target = await query("SELECT role FROM users WHERE id = $1", [req.params.id]);
+        if (!target.rowCount) return res.status(404).json({ success: false, message: "User not found." });
+        if (target.rows[0].role === "admin") {
+            return res.status(409).json({ success: false, message: "Administrator accounts are protected from deletion here." });
+        }
         const result = await require("../services/account-deletion.service").deleteAccount({
             userId: req.params.id,
             confirmation: "DELETE",
