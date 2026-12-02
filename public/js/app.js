@@ -4,6 +4,7 @@ const TOKEN_KEY = "nexhost_token";
 let token = localStorage.getItem(TOKEN_KEY);
 let currentUser = null;
 let bots = [];
+let servers = [];
 let authMode = "login";
 let pendingVerificationEmail = "";
 let activeBotId = null;
@@ -88,6 +89,7 @@ async function showDashboard() {
 
         renderAccount();
         loadBots();
+        loadServers();
 
         const savedView = localStorage.getItem("nexhost_current_view");
         const allowedViews = ["overview", "bots", "deployments", "account", "settings", "help", "owner"];
@@ -883,6 +885,121 @@ async function loadResources() {
         target.innerHTML = results.join("");
     } finally {
         resourceRequestRunning = false;
+    }
+}
+
+
+function serverStatusLabel(status) {
+    return String(status || "queued").replaceAll("_", " ");
+}
+
+function renderServers() {
+    const target = $("#server-list");
+    if (!target) return;
+    if (!servers.length) {
+        target.innerHTML = '<div class="empty-state">No servers yet. Create your first server to get started.</div>';
+        return;
+    }
+
+    target.innerHTML = servers.map(server => {
+        const progress = Math.max(0, Math.min(100, Number(server.progress) || 0));
+        const active = ["queued", "provisioning", "installing", "starting"].includes(server.status);
+        const failure = server.failure_message
+            ? `<p class="muted">${escapeHTML(server.failure_message)}</p>`
+            : "";
+        return `
+            <article class="server-card">
+                <div class="server-card-header">
+                    <h3>${escapeHTML(server.name)}</h3>
+                    <span class="server-status ${escapeHTML(server.status)}">${escapeHTML(serverStatusLabel(server.status))}</span>
+                </div>
+                <div class="server-card-meta">
+                    <span>${escapeHTML(server.application_type.toUpperCase())}</span>
+                    <span>·</span>
+                    <span>${server.runtime === "python" ? "Python" : "Node.js"}</span>
+                    <span>·</span>
+                    <span>${escapeHTML(server.source_type === "github" ? "GitHub" : "ZIP upload")}</span>
+                </div>
+                ${active ? `
+                    <div class="server-progress-heading">
+                        <span class="muted">${escapeHTML(server.status_message || "Preparing server")}</span>
+                        <strong>${progress}%</strong>
+                    </div>
+                    <div class="server-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}">
+                        <div class="server-progress-fill" style="width:${progress}%"></div>
+                    </div>
+                ` : `<p class="muted">${escapeHTML(server.status_message || "")}</p>`}
+                ${failure}
+            </article>
+        `;
+    }).join("");
+}
+
+async function loadServers() {
+    try {
+        const result = await api("/servers");
+        const previous = new Map(servers.map(server => [server.id, server.status]));
+        servers = result.servers || [];
+        renderServers();
+        for (const server of servers) {
+            if (server.status === "ready" && previous.get(server.id) &&
+                !["ready", "running", "stopped"].includes(previous.get(server.id))) {
+                notify(`Your server ${server.name} is ready for use.`);
+            }
+        }
+    } catch (error) {
+        const target = $("#server-list");
+        if (target && !servers.length) {
+            target.innerHTML = `<p class="muted">${escapeHTML(error.message)}</p>`;
+        }
+    }
+}
+
+async function createServer(event) {
+    event.preventDefault();
+    const button = $("#create-server-form button[type='submit']");
+    button.disabled = true;
+    button.textContent = "Creating server…";
+
+    try {
+        const sourceType = $("#server-source-type").value;
+        const payload = {
+            name: $("#server-name").value.trim(),
+            applicationType: $("#server-type").value,
+            runtime: $("#server-runtime").value,
+            entryFile: $("#server-entry").value.trim(),
+            sourceType,
+            sourceUrl: sourceType === "github" ? $("#server-github-url").value.trim() : null,
+            sourceBranch: $("#server-github-branch").value.trim() || "main"
+        };
+        const result = await api("/servers", {
+            method: "POST",
+            body: JSON.stringify(payload)
+        });
+
+        if (sourceType === "zip") {
+            const file = $("#server-zip-file").files[0];
+            if (!file) throw new Error("Choose a ZIP file to upload.");
+            const form = new FormData();
+            form.append("file", file);
+            await api(`/servers/${encodeURIComponent(result.server.id)}/source`, {
+                method: "POST",
+                body: form
+            });
+        }
+
+        $("#create-server-form").reset();
+        $("#server-entry").value = "index.js";
+        $("#server-modal").classList.add("hidden");
+        notify("Server created. Installation is continuing in the background.");
+        await loadServers();
+        switchView("bots");
+    } catch (error) {
+        notify(error.message);
+        await loadServers();
+    } finally {
+        button.disabled = false;
+        button.textContent = "Create Server";
     }
 }
 
@@ -2337,12 +2454,24 @@ document.querySelectorAll("[data-auth-back]").forEach(button => {
     });
 });
 
-$("#create-bot-form").addEventListener("submit", createBot);
+$("#create-server-form").addEventListener("submit", createServer);
 $("#support-ticket-form").addEventListener("submit", submitSupportTicket);
 $("#refresh-support-tickets").addEventListener("click", loadSupportTickets);
 
 $("#new-bot-btn").addEventListener("click", () => {
-    $("#bot-modal").classList.remove("hidden");
+    $("#server-modal").classList.remove("hidden");
+});
+
+$("#server-runtime").addEventListener("change", event => {
+    $("#server-entry").value = event.target.value === "python" ? "main.py" : "index.js";
+});
+
+$("#server-source-type").addEventListener("change", event => {
+    const useZip = event.target.value === "zip";
+    $("#server-github-fields").classList.toggle("hidden", useZip);
+    $("#server-zip-fields").classList.toggle("hidden", !useZip);
+    $("#server-github-url").required = !useZip;
+    $("#server-zip-file").required = useZip;
 });
 $("#logout-btn").addEventListener("click", () => logout(true));
 
@@ -2408,6 +2537,7 @@ if (oauthToken) {
 setInterval(() => {
     if (token && !$("#dashboard").classList.contains("hidden")) {
         loadBots();
+        loadServers();
 
     }
 }, 10000);
