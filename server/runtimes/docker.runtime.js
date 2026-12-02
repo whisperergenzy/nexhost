@@ -9,8 +9,8 @@ const storage = require("../../storage/paths");
 const BOTS_DIR = storage.bots;
 const LOGS_DIR = storage.logs;
 
-const NODE_RUNTIME_IMAGE = process.env.NEXHOST_DOCKER_IMAGE || "node:22-alpine";
-const PYTHON_RUNTIME_IMAGE = process.env.NEXHOST_PYTHON_RUNTIME_IMAGE || "python:3.12-alpine";
+const NODE_RUNTIME_IMAGE_OVERRIDE = process.env.NEXHOST_DOCKER_IMAGE || "";
+const PYTHON_RUNTIME_IMAGE_OVERRIDE = process.env.NEXHOST_PYTHON_RUNTIME_IMAGE || "";
 const MEMORY_LIMIT = process.env.DOCKER_BOT_MEMORY || "512m";
 const CPU_LIMIT = process.env.DOCKER_BOT_CPUS || "1";
 const PID_LIMIT = Number(process.env.DOCKER_BOT_PIDS || 128);
@@ -341,8 +341,8 @@ async function startBotInternal(botId, ownerId) {
     }
 
     const runtimeImage = bot.runtime === "python"
-        ? PYTHON_RUNTIME_IMAGE
-        : NODE_RUNTIME_IMAGE;
+        ? (PYTHON_RUNTIME_IMAGE_OVERRIDE || `python:${runtimeConfig.pythonVersion}-alpine`)
+        : (NODE_RUNTIME_IMAGE_OVERRIDE || `node:${runtimeConfig.nodeVersion}-alpine`);
     const runtimeCommand = bot.runtime === "python"
         ? [fs.existsSync(path.join(botDir, ".venv", "bin", "python")) ? "/app/.venv/bin/python" : "python", "-u", entryFile, ...runtimeConfig.startupArgs]
         : [`--max-old-space-size=${OLD_SPACE_MB}`, entryFile, ...runtimeConfig.startupArgs];
@@ -409,6 +409,7 @@ async function startBotInternal(botId, ownerId) {
         await resourceQuotaService.markBotRunning(botId);
 
         await updateStatus(botId, "running");
+        await botConfigService.markConfigApplied(botId, runtimeConfig.configRevision);
         await updateLatestDeployment(botId, "running");
 
         return {
