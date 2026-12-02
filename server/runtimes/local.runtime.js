@@ -238,7 +238,6 @@ async function startBotInternal(botId, ownerId) {
 
     record.child = child;
     processes.set(botId, record);
-    await botConfigService.markConfigApplied(botId, runtimeConfig.configRevision);
 
     child.stdout.on("data", data => writeBoundedLog(record, data));
     child.stderr.on("data", data => writeBoundedLog(record, data));
@@ -317,6 +316,7 @@ async function startBotInternal(botId, ownerId) {
             }
             await updateStatus(botId, "running");
             await updateLatestDeployment(botId, "running");
+            await botConfigService.markConfigApplied(botId, runtimeConfig.configRevision);
 
             record.resourceMonitor = setInterval(() => {
                 if (
