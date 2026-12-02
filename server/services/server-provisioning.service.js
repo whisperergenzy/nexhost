@@ -50,10 +50,31 @@ async function createServer({ id, ownerId, name, applicationType, runtime, entry
 }
 
 async function listServers(ownerId) {
-    const result = await query(
-        `SELECT ${SERVER_FIELDS} FROM servers WHERE owner_id = $1 ORDER BY created_at DESC`,
-        [ownerId]
-    );
+    const result = await query(`
+        SELECT s.id, s.owner_id, s.name, s.application_type, s.runtime,
+               s.entry_file, s.source_type, s.source_url, s.source_branch,
+               CASE
+                   WHEN s.status IN ('ready', 'running', 'stopped') AND b.status = 'crashed' THEN 'failed'
+                   WHEN s.status IN ('ready', 'running') AND b.status = 'stopped' THEN 'stopped'
+                   WHEN s.status IN ('ready', 'stopped') AND b.status = 'running' THEN 'running'
+                   ELSE s.status
+               END AS status,
+               s.progress,
+               CASE
+                   WHEN s.status IN ('ready', 'running', 'stopped') AND b.status = 'crashed'
+                       THEN 'Application process stopped unexpectedly'
+                   WHEN s.status IN ('ready', 'running') AND b.status = 'stopped'
+                       THEN 'Application stopped'
+                   WHEN s.status IN ('ready', 'stopped') AND b.status = 'running'
+                       THEN 'Application is running'
+                   ELSE s.status_message
+               END AS status_message,
+               s.failure_message, s.created_at, s.updated_at, s.ready_at
+        FROM servers s
+        JOIN bots b ON b.id = s.bot_id
+        WHERE s.owner_id = $1
+        ORDER BY s.created_at DESC
+    `, [ownerId]);
     return result.rows;
 }
 
