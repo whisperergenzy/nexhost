@@ -72,7 +72,7 @@ function createServer(req, res) {
 
         return res.status(201).json({
             success: true,
-            message: "Server created. Connect a source whenever you are ready to deploy an application.",
+            message: "Server installation has started. A confirmation email will be sent when it is complete.",
             server
         });
     })().catch(error => {
