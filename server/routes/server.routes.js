@@ -15,6 +15,9 @@ router.get("/", controller.listServers);
 router.post("/", controller.createServer);
 router.get("/:id", controller.getServer);
 router.get("/:id/installation", controller.getInstallation);
+router.post("/:id/start", controller.startServer);
+router.post("/:id/stop", controller.stopServer);
+router.post("/:id/restart", controller.restartServer);
 router.post("/:id/source", uploadLimiter, sourceUpload.single("file"), controller.uploadSource);
 
 module.exports = router;
