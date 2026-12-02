@@ -69,7 +69,7 @@ test("fresh PostgreSQL databases apply each migration in order and record it", a
 
     assert.deepEqual(
         [...ctx.applied].sort((a, b) => a - b),
-        Array.from({ length: 13 }, (_, index) => index + 1)
+        MIGRATIONS.map(migration => migration.version)
     );
 
     const recorded = ctx.statements
@@ -94,7 +94,7 @@ test("re-running migrations does not apply already-recorded versions", async () 
         .filter(statement => statement.startsWith("INSERT INTO schema_migrations"))
         .length;
 
-    assert.equal(recorded, 13);
+    assert.equal(recorded, MIGRATIONS.length);
     assert.ok(ctx.statements.length > firstRunCount);
 });
 
