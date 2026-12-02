@@ -24,8 +24,7 @@ async function recordEvent(serverId, jobId, phase, message, level = "info", prog
 
 async function setPhase(serverId, jobId, status, progress, message) {
     await withTransaction(async client => {
-        await client.query(`
-            const updated = await client.query(`
+        const updated = await client.query(`
                 UPDATE servers SET status = $1, progress = $2,
                     status_message = $3, updated_at = CURRENT_TIMESTAMP
                 WHERE id = $4
@@ -125,8 +124,7 @@ async function loadServerForJob(serverId) {
 
 async function completeJob(job, serverId, status, message) {
     await withTransaction(async client => {
-        await client.query(`
-            const updated = await client.query(`
+        const updated = await client.query(`
                 UPDATE servers SET status = $1, progress = 100,
                     status_message = $2, failure_message = NULL,
                     ready_at = CASE WHEN $1 = 'awaiting_source' THEN CURRENT_TIMESTAMP ELSE ready_at END,
