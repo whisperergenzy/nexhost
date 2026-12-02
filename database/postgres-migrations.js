@@ -493,7 +493,9 @@ const MIGRATIONS = [
             await client.query(`
                 ALTER TABLE bots
                     ADD COLUMN IF NOT EXISTS node_version TEXT NOT NULL DEFAULT '22',
-                    ADD COLUMN IF NOT EXISTS python_version TEXT NOT NULL DEFAULT '3.12';
+                    ADD COLUMN IF NOT EXISTS python_version TEXT NOT NULL DEFAULT '3.12',
+                    ADD COLUMN IF NOT EXISTS config_revision INTEGER NOT NULL DEFAULT 0,
+                    ADD COLUMN IF NOT EXISTS applied_config_revision INTEGER NOT NULL DEFAULT 0;
 
                 CREATE TABLE IF NOT EXISTS bot_configuration_history (
                     id BIGSERIAL PRIMARY KEY,
