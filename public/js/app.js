@@ -2189,7 +2189,7 @@ async function loadBotConfig() {
                     <div><h3>Environment variables</h3><p class="muted">Private application settings and secrets.</p></div>
                 </div>
                 <div class="config-notice">
-                    Values are encrypted before storage. NEXHOST only shows variable names after saving; it never returns saved secret values.
+                    Values are encrypted before storage. NEXHOST only shows variable names after saving; it never returns saved secret values. To replace a value, enter the same variable name with its new value.
                 </div>
                 <form id="environment-config-form">
                     <div class="config-form-grid">
