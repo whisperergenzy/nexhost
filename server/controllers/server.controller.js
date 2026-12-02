@@ -3,6 +3,8 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const storage = require("../../storage/paths");
 const provisioning = require("../services/server-provisioning.service");
+const resourceQuotaService = require("../services/resource-quota.service");
+const { query } = require("../../database/postgres");
 
 const APPLICATION_TYPES = new Set(["bot", "web", "api", "other"]);
 const RUNTIMES = new Set(["node", "python"]);
@@ -57,7 +59,19 @@ function createServer(req, res) {
             return res.status(400).json({ success: false, message: "Invalid Git branch name." });
         }
 
-        const server = await provisioning.createServer({
+        const id = crypto.randomUUID();
+        await resourceQuotaService.createBotRecord({
+            id,
+            ownerId: req.user.id,
+            name: name.trim(),
+            runtime,
+            entryFile
+        });
+
+        let server;
+        try {
+            server = await provisioning.createServer({
+            id,
             ownerId: req.user.id,
             name: name.trim(),
             applicationType,
@@ -66,7 +80,11 @@ function createServer(req, res) {
             sourceType,
             sourceUrl: sourceType === "github" ? sourceUrl.trim() : null,
             sourceBranch: sourceType === "github" ? sourceBranch : null
-        });
+            });
+        } catch (error) {
+            await query("DELETE FROM bots WHERE id = $1 AND owner_id = $2", [id, req.user.id]).catch(() => {});
+            throw error;
+        }
 
         return res.status(201).json({
             success: true,
