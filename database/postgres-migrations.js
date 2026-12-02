@@ -456,6 +456,18 @@ const MIGRATIONS = [
         }
     },
 
+    {
+        version: 17,
+        name: "administrator account bans",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE users
+                    ADD COLUMN IF NOT EXISTS banned_at TIMESTAMPTZ,
+                    ADD COLUMN IF NOT EXISTS banned_reason TEXT
+            `);
+        }
+    },
+
 ];
 
 async function runPostgresMigrations(database) {
