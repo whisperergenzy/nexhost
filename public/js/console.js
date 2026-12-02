@@ -86,7 +86,7 @@
         activeBot = bots.find(bot => String(bot.id) === String(queryBot)) || bots[0] || null;
         if (!activeBot) {
             $("#server-name").textContent = "No servers yet";
-            $("#server-address").textContent = "Create a bot in your dashboard to get started.";
+            $("#server-address").textContent = "Create a server in your dashboard to get started.";
             output.textContent = "No server selected.";
             return;
         }
