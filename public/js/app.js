@@ -963,6 +963,9 @@ async function loadServers() {
             } else if (server.status === "stopped" &&
                 ["queued", "provisioning", "installing"].includes(previousStatus)) {
                 notify(`Source import for ${server.name} is complete. The server is stopped; press Start when ready.`);
+            } else if (server.status === "failed" &&
+                ["queued", "provisioning", "installing"].includes(previousStatus)) {
+                notify(server.failure_message || `The operation for ${server.name} failed.`);
             } else if (server.status === "ready" && previousStatus &&
                 !["ready", "running", "stopped"].includes(previousStatus)) {
                 notify(`Your server ${server.name} is ready for use.`);
