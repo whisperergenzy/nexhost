@@ -103,7 +103,7 @@ async function initializeDatabase() {
         await migratePostgresSchema();
 
         const applied = await query("SELECT version FROM schema_migrations ORDER BY version");
-        const expected = Array.from({ length: 14 }, (_, index) => index + 1);
+        const expected = Array.from({ length: 15 }, (_, index) => index + 1);
         const actual = applied.rows.map(row => Number(row.version));
         if (actual.length !== expected.length ||
             expected.some((version, index) => actual[index] !== version)) {
