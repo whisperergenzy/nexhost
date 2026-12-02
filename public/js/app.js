@@ -994,17 +994,49 @@ async function retryServerInstallation(serverId) {
 
 async function uploadServerSource(serverId, file) {
     if (!file) return;
+    if (file.size > 25 * 1024 * 1024) {
+        notify("ZIP archives must be 25 MB or smaller.");
+        return;
+    }
+    const server = servers.find(item => item.id === serverId);
+    if (server) {
+        server.status = "provisioning";
+        server.progress = 0;
+        server.status_message = "Uploading ZIP archive";
+        renderServers();
+    }
     try {
         const form = new FormData();
         form.append("file", file);
-        await api("/servers/" + encodeURIComponent(serverId) + "/source", {
-            method: "POST",
-            body: form
+        const result = await new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", `${API}/servers/${encodeURIComponent(serverId)}/source`);
+            if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+            xhr.timeout = 120000;
+            xhr.upload.addEventListener("progress", event => {
+                if (!event.lengthComputable || !server) return;
+                server.status = "provisioning";
+                server.progress = Math.min(20, Math.round((event.loaded / event.total) * 20));
+                server.status_message = `Uploading ZIP archive (${Math.round((event.loaded / event.total) * 100)}%)`;
+                renderServers();
+            });
+            xhr.addEventListener("load", () => {
+                const data = JSON.parse(xhr.responseText || "{}");
+                if (xhr.status < 200 || xhr.status >= 300 || data.success === false) {
+                    reject(new Error(data.message || `Upload failed (${xhr.status})`));
+                } else {
+                    resolve(data);
+                }
+            });
+            xhr.addEventListener("error", () => reject(new Error("Network error while uploading ZIP archive.")));
+            xhr.addEventListener("timeout", () => reject(new Error("ZIP upload timed out. Try a smaller archive or a more stable connection.")));
+            xhr.send(form);
         });
-        notify("ZIP received. File import has been queued; the server will remain stopped when it completes.");
+        notify(result.message || "ZIP received. File import is queued; the server will remain stopped until you press Start.");
         await loadServers();
     } catch (error) {
         notify(error.message);
+        await loadServers();
     }
 }
 
