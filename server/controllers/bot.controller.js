@@ -312,7 +312,7 @@ async function getBotConfig(req, res) {
     }
 }
 
-async function updateBotRuntimeConfig(req, res) {
+async async function updateBotRuntimeConfig(req, res) {
     try {
         const owned = await query(
             "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
