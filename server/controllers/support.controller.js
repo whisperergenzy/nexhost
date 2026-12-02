@@ -1,6 +1,8 @@
 const crypto = require("node:crypto");
 const { query, withTransaction } = require("../../database/postgres");
 const { sendSupportTicketEmails } = require("../services/email.service");
+const runtimeManager = require("../runtimes");
+const botLifecycleLock = require("../middleware/bot-lifecycle-lock");
 
 const categories = [
     "technical",
@@ -303,11 +305,43 @@ async function banCustomer(req, res) {
                 "UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND revoked_at IS NULL",
                 [targetId]
             );
-            return { kind: "success" };
+            const bots = await client.query(
+                "SELECT id FROM bots WHERE owner_id = $1 ORDER BY created_at, id",
+                [targetId]
+            );
+            return { kind: "success", bots: bots.rows };
         });
         if (result.kind === "missing") return res.status(404).json({ success: false, message: "User not found." });
         if (result.kind === "admin") return res.status(409).json({ success: false, message: "Administrator accounts cannot be banned here." });
-        return res.json({ success: true, message: "User banned and all active sessions revoked." });
+
+        let serversPendingStop = 0;
+        for (const bot of result.bots || []) {
+            const release = botLifecycleLock.acquire(bot.id);
+            if (!release) {
+                serversPendingStop++;
+                continue;
+            }
+            try {
+                await runtimeManager.stopBot(bot.id, targetId);
+                await query(
+                    "UPDATE servers SET status = 'stopped', status_message = 'Account suspended by an administrator', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND owner_id = $2",
+                    [bot.id, targetId]
+                );
+            } catch (stopError) {
+                serversPendingStop++;
+                console.error("[OWNER BAN SERVER STOP]", bot.id, stopError.message);
+            } finally {
+                try { release(); } catch {}
+            }
+        }
+
+        return res.json({
+            success: true,
+            serversPendingStop,
+            message: serversPendingStop
+                ? `User banned and sessions revoked. ${serversPendingStop} server(s) could not be stopped immediately.`
+                : "User banned, all active sessions revoked, and hosted servers stopped."
+        });
     } catch (error) {
         console.error("[OWNER BAN USER]", error.message);
         return res.status(500).json({ success: false, message: "Unable to ban this user." });
