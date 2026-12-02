@@ -99,9 +99,11 @@ function showAuth() {
 }
 
 async function showDashboard() {
-    $("#session-loading")?.classList.add("hidden");
+    // Keep the current screen covered while session data and the saved workspace
+    // are restored. This prevents the dashboard's default section flashing first.
     $("#auth-screen").classList.add("hidden");
-    $("#dashboard").classList.remove("hidden");
+    $("#dashboard").classList.add("hidden");
+    $("#session-loading")?.classList.remove("hidden");
 
     try {
         if (!currentUser || !currentUser.created_at) {
@@ -116,12 +118,12 @@ async function showDashboard() {
         }
 
         renderAccount();
-        loadBots();
-        loadServers();
+
+        // Restore data and any open file/editor before exposing the dashboard.
+        await Promise.all([loadBots(), loadServers()]);
 
         const savedView = localStorage.getItem("nexhost_current_view");
         const allowedViews = ["overview", "bots", "deployments", "account", "settings", "help", "owner"];
-
         const initialView =
             allowedViews.includes(savedView) &&
             (savedView !== "owner" || currentUser.role === "admin")
@@ -129,8 +131,11 @@ async function showDashboard() {
                 : "overview";
 
         switchView(initialView);
+        $("#dashboard").classList.remove("hidden");
+        $("#session-loading")?.classList.add("hidden");
     } catch (error) {
         console.error("[ACCOUNT]", error);
+        $("#session-loading")?.classList.add("hidden");
         logout(false);
     }
 }
