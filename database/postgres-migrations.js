@@ -316,6 +316,102 @@ const MIGRATIONS = [
             `);
         }
     }
+
+    {
+        version: 14,
+        name: "application servers and durable provisioning jobs",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS servers (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    application_type TEXT NOT NULL
+                        CHECK (application_type IN ('bot', 'web', 'api', 'other')),
+                    runtime TEXT NOT NULL
+                        CHECK (runtime IN ('node', 'python')),
+                    entry_file TEXT NOT NULL,
+                    source_type TEXT NOT NULL
+                        CHECK (source_type IN ('github', 'zip')),
+                    source_url TEXT,
+                    source_branch TEXT,
+                    source_archive_path TEXT,
+                    status TEXT NOT NULL DEFAULT 'queued'
+                        CHECK (status IN (
+                            'awaiting_source', 'queued', 'provisioning',
+                            'installing', 'starting', 'ready', 'running',
+                            'stopped', 'failed', 'deleting'
+                        )),
+                    progress SMALLINT NOT NULL DEFAULT 0
+                        CHECK (progress BETWEEN 0 AND 100),
+                    status_message TEXT NOT NULL DEFAULT 'Waiting for provisioning worker',
+                    failure_message TEXT,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    ready_at TIMESTAMPTZ,
+                    UNIQUE (owner_id, name)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_servers_owner_created
+                    ON servers(owner_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_servers_status
+                    ON servers(status, updated_at);
+
+                CREATE TABLE IF NOT EXISTS server_provisioning_jobs (
+                    id TEXT PRIMARY KEY,
+                    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    status TEXT NOT NULL DEFAULT 'queued'
+                        CHECK (status IN ('queued', 'processing', 'completed', 'failed')),
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    max_attempts INTEGER NOT NULL DEFAULT 3,
+                    available_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    locked_at TIMESTAMPTZ,
+                    locked_by TEXT,
+                    last_error TEXT,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_server_jobs_claim
+                    ON server_provisioning_jobs(status, available_at, created_at);
+
+                CREATE TABLE IF NOT EXISTS server_installation_events (
+                    id BIGSERIAL PRIMARY KEY,
+                    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+                    job_id TEXT REFERENCES server_provisioning_jobs(id) ON DELETE SET NULL,
+                    level TEXT NOT NULL DEFAULT 'info'
+                        CHECK (level IN ('info', 'success', 'warning', 'error')),
+                    phase TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    progress SMALLINT CHECK (progress BETWEEN 0 AND 100),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_server_install_events
+                    ON server_installation_events(server_id, created_at);
+
+                CREATE TABLE IF NOT EXISTS server_notification_attempts (
+                    id BIGSERIAL PRIMARY KEY,
+                    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+                    notification_type TEXT NOT NULL
+                        CHECK (notification_type IN ('ready')),
+                    recipient TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'queued'
+                        CHECK (status IN ('queued', 'sent', 'failed')),
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT,
+                    sent_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (server_id, notification_type)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_server_notifications_retry
+                    ON server_notification_attempts(status, updated_at);
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {
