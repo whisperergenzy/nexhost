@@ -2037,10 +2037,13 @@ async function checkSession() {
 
 function closeMobileNav() {
     const dashboard = $("#dashboard");
+    const sidebar = $("#main-sidebar");
     const overlay = $("#mobile-nav-overlay");
     const menuButton = $("#mobile-menu-toggle");
 
     dashboard.classList.remove("mobile-nav-open");
+    sidebar?.classList.remove("is-open");
+    document.body.classList.remove("nav-open");
 
     if (overlay) overlay.classList.add("hidden");
 
@@ -2052,10 +2055,14 @@ function closeMobileNav() {
 
 function toggleMobileNav() {
     const dashboard = $("#dashboard");
+    const sidebar = $("#main-sidebar");
     const overlay = $("#mobile-nav-overlay");
     const menuButton = $("#mobile-menu-toggle");
 
-    const isOpen = dashboard.classList.toggle("mobile-nav-open");
+    const isOpen = !dashboard.classList.contains("mobile-nav-open");
+    dashboard.classList.toggle("mobile-nav-open", isOpen);
+    sidebar?.classList.toggle("is-open", isOpen);
+    document.body.classList.toggle("nav-open", isOpen);
 
     if (overlay) overlay.classList.toggle("hidden", !isOpen);
 
@@ -2069,6 +2076,11 @@ function toggleMobileNav() {
 }
 
 document.addEventListener("click", event => {
+    if (event.target.closest("#mobile-nav-overlay")) {
+        closeMobileNav();
+        return;
+    }
+
     const toggle = event.target.closest("[data-toggle-password]");
     if (toggle) {
         const field = document.getElementById(toggle.dataset.togglePassword);
