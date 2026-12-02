@@ -908,10 +908,19 @@ function renderServers() {
             ? `<p class="muted">${escapeHTML(server.failure_message)}</p>`
             : "";
         return `
-            <article class="server-card">
+            <article class="server-card" data-server-card="${escapeHTML(server.id)}">
                 <div class="server-card-header">
                     <h3>${escapeHTML(server.name)}</h3>
-                    <span class="server-status ${escapeHTML(server.status)}">${escapeHTML(serverStatusLabel(server.status))}</span>
+                    <div class="server-card-header-actions">
+                        <span class="server-status ${escapeHTML(server.status)}">${escapeHTML(serverStatusLabel(server.status))}</span>
+                        <div class="server-menu-wrap">
+                            <button type="button" class="server-menu-trigger" data-server-menu-toggle aria-label="Server options" aria-expanded="false">⋮</button>
+                            <div class="server-menu hidden">
+                                <button type="button" data-server-rename="${escapeHTML(server.id)}">Rename server</button>
+                                <button type="button" class="danger" data-server-delete="${escapeHTML(server.id)}">Delete server</button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
                 <div class="server-card-meta">
                     <span>${escapeHTML(server.application_type.toUpperCase())}</span>
@@ -933,17 +942,9 @@ function renderServers() {
                 ${failure}
                 ${server.status === "awaiting_source" ? '<p class="muted">Server installation is complete. Connect your application source when you are ready.</p><div class="server-card-actions"><button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Clone GitHub Repository</button><button class="small-btn" data-server-upload-trigger>Upload ZIP</button><input class="hidden" type="file" accept=".zip,application/zip" data-server-source-upload></div>' : ""}
                 ${server.status === "failed" ? '<div class="server-card-actions"><button class="small-btn" data-server-retry="' + escapeHTML(server.id) + '">' + (server.source_type === "none" ? "Retry server installation" : "Retry source import") + '</button>' + (server.source_type !== "none" ? '<button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Change GitHub Source</button><button class="small-btn" data-server-upload-trigger>Upload ZIP</button><input class="hidden" type="file" accept=".zip,application/zip" data-server-source-upload>' : '') + '<button class="small-btn" data-server-delete="' + escapeHTML(server.id) + '">Delete</button></div>' : ""}
-                ${["ready", "running", "stopped"].includes(server.status) ? (
-                    '<div class="server-card-actions">' +
-                    (server.status === "stopped"
-                        ? '<button class="small-btn" data-server-action="start" data-server-id="' + escapeHTML(server.id) + '">Start</button>'
-                        : '<button class="small-btn" data-server-action="stop" data-server-id="' + escapeHTML(server.id) + '">Stop</button>') +
-                    (server.status === "running" || server.status === "ready"
-                        ? '<button class="small-btn" data-server-action="restart" data-server-id="' + escapeHTML(server.id) + '">Restart</button>'
-                        : '') +
-                    '<button class="small-btn" data-server-console="' + escapeHTML(server.id) + '">Console</button>' +
-                    '</div>'
-                ) : ""}
+                <div class="server-card-actions">
+                    <button class="small-btn" data-server-console="${escapeHTML(server.id)}">Open Console</button>
+                </div>
             </article>
         `;
     }).join("");
@@ -2067,9 +2068,7 @@ async function loadDetails() {
                         <span><i class="console-terminal-dot"></i> LIVE CONSOLE</span>
                         <span id="log-refresh-status">● AUTO-REFRESH: ON</span>
                         <div class="log-controls">
-                            <button class="small-btn" data-log-action="pause">Ⅱ Pause</button>
-                            <button class="small-btn" data-log-action="refresh">↻ Refresh</button>
-                            <button class="small-btn" data-log-action="clear">▤ Clear</button>
+                            <button class="small-btn" data-log-action="clear">Clear</button>
                         </div>
                     </div>
                     <pre class="log-output" aria-live="polite"></pre>
@@ -2312,6 +2311,38 @@ function toggleMobileNav() {
 }
 
 document.addEventListener("click", event => {
+    const menuToggle = event.target.closest("[data-server-menu-toggle]");
+    if (menuToggle) {
+        const menu = menuToggle.parentElement.querySelector(".server-menu");
+        const open = menu?.classList.contains("hidden");
+        document.querySelectorAll(".server-menu").forEach(item => item.classList.add("hidden"));
+        document.querySelectorAll("[data-server-menu-toggle]").forEach(item => item.setAttribute("aria-expanded", "false"));
+        if (menu && open) {
+            menu.classList.remove("hidden");
+            menuToggle.setAttribute("aria-expanded", "true");
+        }
+        return;
+    }
+    const renameButton = event.target.closest("[data-server-rename]");
+    if (renameButton) {
+        const server = servers.find(item => item.id === renameButton.dataset.serverRename);
+        if (!server) return;
+        const name = prompt("Enter a new server name:", server.name);
+        if (name === null || !name.trim() || name.trim() === server.name) return;
+        try {
+            const result = await api("/servers/" + encodeURIComponent(server.id), {
+                method: "PATCH",
+                body: { name: name.trim() }
+            });
+            notify(result.message || "Server renamed.");
+            await loadServers();
+        } catch (error) { notify(error.message); }
+        return;
+    }
+    if (!event.target.closest(".server-menu-wrap")) {
+        document.querySelectorAll(".server-menu").forEach(item => item.classList.add("hidden"));
+        document.querySelectorAll("[data-server-menu-toggle]").forEach(item => item.setAttribute("aria-expanded", "false"));
+    }
     const githubButton = event.target.closest("[data-server-connect-github]");
     if (githubButton) {
         $("#connect-github-server-id").value = githubButton.dataset.serverConnectGithub;
@@ -2420,26 +2451,22 @@ document.addEventListener("click", event => {
     if (logAction) {
         const action = logAction.dataset.logAction;
 
-        if (action === "pause") {
-            logAutoRefresh = !logAutoRefresh;
-            logAction.textContent = logAutoRefresh ? "Pause" : "Resume";
-
-            const status = $("#log-refresh-status");
-            if (status) {
-                status.textContent = logAutoRefresh
-                    ? "Auto-refresh: ON"
-                    : "Auto-refresh: PAUSED";
+        if (action === "clear") {
+            logRequestRunning = true;
+            logAction.disabled = true;
+            try {
+                await api(`/bots/${encodeURIComponent(activeBotId)}/logs`, { method: "DELETE" });
+                const output = $("#details-content").querySelector(".log-output");
+                if (output) output.textContent = "";
+                const status = $("#log-refresh-status");
+                if (status) status.textContent = "LOGS CLEARED";
+                notify("Console logs cleared.");
+            } catch (error) {
+                notify(error.message || "Unable to clear console logs.");
+            } finally {
+                logRequestRunning = false;
+                logAction.disabled = false;
             }
-
-            if (logAutoRefresh) loadBotLogs();
-        } else if (action === "refresh") {
-            loadBotLogs();
-        } else if (action === "clear") {
-            const output = $("#details-content").querySelector(".log-output");
-            if (output) output.textContent = "";
-
-            const status = $("#log-refresh-status");
-            if (status) status.textContent = "Display cleared; server logs unchanged.";
         }
     }
 
