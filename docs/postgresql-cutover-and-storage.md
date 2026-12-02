@@ -1,100 +1,38 @@
-# PostgreSQL cutover and durable storage
+# PostgreSQL conversion and durable storage
 
-## Current safety status
+## Operational database behavior
 
-PostgreSQL migrations and the guarded SQLite import utility are present on
-`feature/postgresql-migration`. Application startup is intentionally blocked.
-Do not set `DATABASE_URL` on the live service or deploy this branch as the
-production application until the remaining conversion and cutover checks pass.
+The application uses PostgreSQL exclusively for persistent application data. Configure `DATABASE_URL` with a `postgres://` or `postgresql://` URL. Set `DATABASE_SSL=true` to require TLS with certificate validation; never disable certificate validation to work around an invalid production certificate. `DATABASE_POOL_MAX` optionally controls the connection pool (1–100, default 10).
 
-The import utility does not copy bot source files, deployment ZIP snapshots,
-runtime logs, or encryption keys. Those are separate storage assets.
+Startup checks connectivity, applies only unapplied versioned migrations, verifies the supported migration versions, and then checks the SQLite import marker. It does not reset or truncate any database. A migrated installation must be imported and verified with `npm run db:migrate:sqlite`; the source is opened read-only, and the original SQLite file remains untouched. For a deliberately new empty installation only, explicitly set `NEXHOST_ALLOW_EMPTY_DATABASE=true`. Do not use that setting to bypass import of existing customer data.
 
-## Required production infrastructure
+Do not put credentials in source control or logs. PostgreSQL authentication or connection errors fail startup; there is no SQLite fallback. `/api/health` returns HTTP 503 when PostgreSQL is unavailable.
 
-NEXHOST's Docker runtime requires all of the following:
+## Existing data cutover
 
-- A PostgreSQL database with a private connection URL.
-- A Linux host running the NEXHOST application.
-- Docker Engine available to the application process, with permission to use it.
-- A durable filesystem volume mounted on that same host and visible to the
-  Docker daemon. The bot runtime bind-mounts bot directories into isolated
-  containers.
-- Enough volume capacity for bot source, snapshots, logs, and deletion
-  quarantine data.
+1. Schedule maintenance and stop NEXHOST and bot workloads so neither database rows nor files change during transfer.
+2. Back up the source SQLite database and the entire persistent storage root. Keep both backups unchanged until the cutover and rollback window are complete.
+3. Provision PostgreSQL and a durable filesystem volume. The runtime still requires real host directories for bot source, deployment snapshots, logs, delete quarantine, and the encryption key; these files do not belong in PostgreSQL.
+4. Copy persistent storage using `npm run db:storage-transfer` (dry-run by default). Review the destination, then apply only after confirming the destination is the intended empty external volume. Verify copied hashes and restart persistence on the target host.
+5. Set `DATABASE_URL`, `DATABASE_SSL` as appropriate, `NEXHOST_STORAGE_DIR`, `NEXHOST_BACKUP_DIR`, and, where required, the original base64-encoded `NEXHOST_CONFIG_ENCRYPTION_KEY`. Set `NEXHOST_SQLITE_PATH` if the source is not at the default storage path.
+6. Run `npm run db:migrate:sqlite` as a dry run. Review row counts, source fingerprint, migration history, and encryption-key checks.
+7. Complete and verify a separate storage backup before applying when bot records exist. Apply using the exact fingerprint from the dry run and `--storage-backup-verified`, for example:
 
-A Render persistent disk is one possible filesystem option on a plan that
-supports it. A free ephemeral filesystem is not sufficient. A persistent disk
-does not itself provide Docker Engine access; verify Docker availability and
-permissions independently before choosing the host.
+   ```sh
+   npm run db:migrate:sqlite -- --apply --confirm-fingerprint=<exact-fingerprint> --storage-backup-verified
+   ```
 
-Object storage by itself is not a drop-in replacement for the bot directory:
-the current runtime requires a real host path that Docker can bind-mount.
-A future object-storage adapter would need a local durable cache/synchronization
-design and is not implemented here.
+8. The importer refuses a second import, refuses to mix with nonempty destination application tables, uses a transaction, and verifies row counts and row contents. Keep the source database unchanged.
+9. Run `npm run db:postgres:readiness`, then start the application and verify authentication, bots, deployment history, OAuth, support, environment configuration, and account deletion before directing production traffic.
 
-## Storage layout
+The SQLite database is retained only as a read-only migration source or legacy recovery backup. `database/schema.sql` is the legacy SQLite schema reference, not an operational startup schema.
 
-Set `NEXHOST_STORAGE_DIR` to the mounted persistent volume directory, for
-example `/var/data/nexhost`. NEXHOST resolves these paths beneath that root:
+## Backup and restore
 
-- `bots/` — extracted customer bot source, mounted read-only into Docker.
-- `snapshots/` — deployment ZIP archives used by rollback.
-- `logs/` — runtime logs.
-- `.delete-quarantine/` — temporary recovery data during bot deletion.
-- `config-encryption.key` — the existing 32-byte AES-256-GCM key.
-- `nexhost.sqlite` — the legacy SQLite database, if it is stored in this root.
+- `npm run db:postgres:backup` is a dry run. Review its output and pass `-- --apply` to create a custom-format `pg_dump` outside the repository. The command refuses overwrites, validates with `pg_restore --list`, and writes a SHA-256 sidecar.
+- `npm run db:postgres:restore-rehearsal -- --file=/path/to/backup.dump` checks inputs by default. To execute a rehearsal, configure `NEXHOST_RESTORE_TEST_DATABASE_URL` to a separate disposable, empty database and pass `-- --apply`. The tool rejects the source database and any target with existing public-schema objects, verifies the sidecar checksum, and restores in one transaction.
+- A successful restore command alone is not production recovery verification. Check restored row counts, application relationships, storage files, and a documented rollback plan.
 
-Keep the same storage root mounted at the same path after every restart and
-deploy. Do not store it inside the application checkout or a temporary
-container filesystem.
+## Required external production checks
 
-## Preserve existing data before cutover
-
-1. Stop the application and all bot containers so files and database rows are
-   not changing during the copy.
-2. Take a separate backup of the SQLite database and the complete storage
-   directory. Keep the original backup unchanged until the new deployment has
-   been verified.
-3. Provision and mount the durable volume. Copy the complete existing storage
-   contents into it, preserving file names, permissions, and directory layout.
-   Do not copy only `bots/`: snapshots, logs, quarantine recovery data, and
-   the encryption key also matter.
-4. Set `NEXHOST_STORAGE_DIR` to the mounted path. If the SQLite database is
-   still at its old location, set `NEXHOST_SQLITE_PATH` to that exact old
-   database path for the import command.
-5. If encrypted bot environment variables exist, set
-   `NEXHOST_CONFIG_ENCRYPTION_KEY` to the base64 encoding of the original
-   32-byte key. The import preflight verifies that it matches the copied key
-   file. Never generate a replacement key for existing ciphertext.
-6. Configure `DATABASE_URL` privately in the host's environment. Do not put
-   credentials in Git, issue comments, or chat.
-7. Run `npm run db:migrate:sqlite` first. This is a dry run and prints row
-   counts and a source fingerprint. It does not import data.
-8. Review the counts and confirm that bot source folders and deployment
-   snapshots are already present on the durable volume. Then, during a
-   maintenance window, run the command with `--apply`,
-   `--confirm-fingerprint=<exact-fingerprint-from-dry-run>`, and
-   `--storage-backup-verified` when bot records exist.
-9. Confirm the import's table counts and keep the SQLite backup. Never delete
-   the original SQLite file as part of this procedure.
-
-The migration command must run on the host that can read the source SQLite
-file and the durable storage volume. Do not run it from a separate Termux
-checkout unless that checkout has an exact, verified copy of the source
-database and storage assets.
-
-## Still required before enabling application startup
-
-- Complete conversion of all remaining SQLite service/runtime operations.
-- Review migration SQL against the complete production SQLite schema.
-- Validate the import using a representative backup, including foreign keys,
-  row counts, encrypted configuration, timestamps, and OAuth/support records.
-- Test PostgreSQL transaction and concurrency behavior.
-- Verify Docker Engine availability, network isolation, bind mounts, quotas,
-  restart recovery, rollback, and bot deletion on the chosen host.
-- Complete a rollback plan that can restore the original application, SQLite
-  database, and storage backup without data loss.
-
-Until those checks are complete, keep the PostgreSQL startup safety gate in
-place and do not point the live service at the new database.
+The repository does not contain production credentials or infrastructure, so production import, storage transfer, actual backups, restore rehearsal, TLS verification, and runtime checks must be completed in the deployment environment. Do not remove the original database or storage backup until those checks and the rollback window are complete.

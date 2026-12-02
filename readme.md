@@ -1,205 +1,73 @@
 # NEXHOST
 
-**Universal Node.js Bot Hosting Platform** — an active, local-first hosting engine for deploying and operating Node.js bots.
+**Universal Node.js Bot Hosting Platform** — a local-first hosting engine for deploying and operating Node.js bots.
 
-## Current status
+## Application database
 
-NEXHOST is in active development and is currently a functional MVP / early beta. The `main` branch contains a working Express 5 API, a SQLite-backed data layer, an embedded web dashboard, bot lifecycle controls, deployment history, file management, Docker and local runtimes, password-reset and email verification flows, support tickets, and support email import.
+PostgreSQL is the sole operational database. Configure `DATABASE_URL` and, for hosted PostgreSQL requiring TLS, `DATABASE_SSL=true` (certificate verification remains enabled). Startup applies unapplied schema migrations and checks database connectivity. It does not silently fall back to SQLite or reset a database. Existing installations must complete the read-only-source SQLite import and retain its verified import marker before startup. For a deliberately new empty installation, explicitly set `NEXHOST_ALLOW_EMPTY_DATABASE=true`.
 
-The server starts on port `3000` by default and binds to `0.0.0.0`. It identifies itself as **NEXHOST v0.3.0**. Startup recovery is performed before the HTTP server begins listening.
+SQLite is retained only for source inspection, migration, and legacy recovery. Bot source, deployment snapshots, logs, quarantine data, and encryption keys remain files on durable storage rather than being moved into PostgreSQL.
 
-Repository composition:
+## Features
 
-- JavaScript: 75.3%
-- CSS: 12.6%
-- HTML: 12.1%
-
-## Implemented features
-
-- **Authentication:** registration, login, logout, session handling, password changes, password resets, email verification, and verification resend
-- **Bot management:** create, list, inspect, update, delete, upload archives, and import from GitHub
-- **Runtime management:** start, stop, restart, status, resource reporting, process logs, stale-bot recovery, lifecycle locking, and atomic account/platform quotas
-- **Runtime drivers:** Docker by default, with a production guard against the local driver; `BOT_RUNTIME_DRIVER=local` is available in development
-- **Deployment tools:** deployment history and rollback metadata
-- **Bot configuration:** startup arguments and encrypted environment variables
-- **File management:** list, read, download, create, upload, rename, and delete bot files
-- **Database:** SQLite persistence with schema initialization and versioned migrations
-- **Support:** support tickets and SMTP/IMAP email integration
-- **Web UI:** static dashboard served from `public/`
-- **Security:** Helmet, API rate limiting, authentication middleware, upload validation, and bot lifecycle locking
-
-## Tech stack
-
-- Node.js / CommonJS JavaScript
-- Express 5
-- SQLite via `node:sqlite`
-- Helmet and `express-rate-limit`
-- Multer and `yauzl` for archive and file uploads
-- Nodemailer, IMAPFlow, and Mailparser for email
-- Docker runtime integration
-- HTML, CSS, and vanilla JavaScript for the dashboard
-
-## Project structure
-
-```text
-.
-├── .env.example
-├── package.json
-├── package-lock.json
-├── database/
-│   ├── check.js       # Database connectivity and migration checks
-│   ├── db.js          # SQLite initialization and migrations
-│   └── schema.sql     # Core schema
-├── public/
-│   ├── index.html     # Single-page dashboard
-│   ├── css/style.css
-│   └── js/app.js
-├── server/
-│   ├── index.js       # Startup, shutdown, and runtime recovery
-│   ├── app.js         # Express middleware and route registration
-│   ├── controllers/   # HTTP request handling
-│   ├── middleware/    # Auth, rate limits, uploads, lifecycle locks
-│   ├── routes/        # Auth, bot, and support routes
-│   ├── runtimes/      # Docker and local process runtimes
-│   └── services/      # Domain and infrastructure services
-└── tests/
-    ├── bot-lifecycle-lock.test.js
-    └── resource-quota.test.js
-```
-
-## API overview
-
-### Authentication
-
-- `POST /api/auth/register`
-- `POST /api/auth/login`
-- `GET /api/auth/me`
-- `POST /api/auth/logout`
-- `POST /api/auth/change-password`
-- `POST /api/auth/verify-email`
-- `POST /api/auth/resend-verification`
-- `POST /api/auth/forgot-password`
-- `POST /api/auth/reset-password`
-
-### Bots and deployments
-
-- `POST /api/bots/`
-- `GET /api/bots/`
-- `GET /api/bots/:id`
-- `PATCH /api/bots/:id`
-- `DELETE /api/bots/:id`
-- `POST /api/bots/:id/upload`
-- `POST /api/bots/:id/github`
-- `POST /api/bots/:id/start`
-- `POST /api/bots/:id/stop`
-- `POST /api/bots/:id/restart`
-- `POST /api/bots/:id/rollback/:deploymentId`
-- `GET /api/bots/:id/status`
-- `GET /api/bots/:id/resources`
-- `GET /api/bots/:id/deployments`
-- `GET /api/bots/:id/logs`
-- `GET /api/bots/:id/config`
-- `PUT /api/bots/:id/config/startup`
-- `PUT /api/bots/:id/config/environment`
-- `DELETE /api/bots/:id/config/environment/:name`
-
-Bot files can also be listed, read, downloaded, created, uploaded, renamed, and deleted beneath `/api/bots/:id/files*` and `/api/bots/:id/file*`.
-
-### Support
-
-- `POST /api/support/tickets`
-- `GET /api/support/tickets`
-- `GET /api/support/tickets/:id`
-- `POST /api/support/tickets/:id/messages`
-- `GET /api/health`
+- Authentication, sessions, password reset and email verification
+- Google and GitHub OAuth account linking
+- Bot creation, ownership, file management, uploads and GitHub imports
+- Deployment history, snapshots and rollback metadata
+- Encrypted bot environment configuration and startup arguments
+- Docker runtime, quotas, lifecycle locking and stale-bot recovery
+- Support tickets, messages and SMTP/IMAP email integration
+- Administration and account deletion
 
 ## Setup
 
-### 1. Install dependencies
+1. Install Node.js 22+ and PostgreSQL, then install dependencies:
 
-```bash
-npm install
-```
+   ```sh
+   npm ci
+   ```
 
-### 2. Configure the environment
+2. Create a PostgreSQL database and configure the environment:
 
-```bash
-cp .env.example .env
-```
+   ```sh
+   cp .env.example .env
+   # Set DATABASE_URL and DATABASE_SSL in .env
+   ```
 
-The `.env.example` file includes:
+   For a new empty installation, also explicitly set `NEXHOST_ALLOW_EMPTY_DATABASE=true`. For an existing installation, follow [the data and storage cutover instructions](docs/postgresql-cutover-and-storage.md) and do not set the empty-database opt-in to bypass a missing import.
 
-```env
-PORT=3000
-NODE_ENV=development
+3. Start NEXHOST:
 
-SMTP_HOST=smtp.example.com
-SMTP_PORT=587
-SMTP_USER=your-email@example.com
-SMTP_PASS=your-email-app-password
-SMTP_FROM=NEXHOST <your-email@example.com>
+   ```sh
+   npm start
+   ```
 
-NEXHOST_PUBLIC_URL=https://your-domain.com
+   Development mode: `npm run dev`. The server binds to `0.0.0.0` on port 3000 by default. Configure a persistent `NEXHOST_STORAGE_DIR` outside the repository for production; Docker bot runtimes require a host directory that the Docker daemon can bind-mount.
 
-NEXHOST_MAX_BOTS_PER_ACCOUNT=5
-NEXHOST_MAX_RUNNING_BOTS_PER_ACCOUNT=3
-NEXHOST_MAX_RUNNING_BOTS_PLATFORM=100
-```
+## Database and migration commands
 
-Runtime selection:
+- `npm run db:check` — connect and list PostgreSQL tables.
+- `npm run db:postgres:readiness` — inspect database schema, storage, and backup prerequisites.
+- `npm run db:migrate:sqlite` — dry-run source inspection and fingerprint; add `-- --apply --confirm-fingerprint=<fingerprint>` only after reviewing the documented prerequisites.
+- `npm run db:storage-transfer` — dry-run file-storage transfer.
+- `npm run db:postgres:backup` — dry-run PostgreSQL backup; add `-- --apply` to create one.
+- `npm run db:postgres:restore-rehearsal -- --file=/path/to/backup.dump` — dry-run restore verification; see the migration guide before applying to a separate empty test database.
 
-```env
-BOT_RUNTIME_DRIVER=docker
-```
-
-Use `BOT_RUNTIME_DRIVER=local` only for development. Local bot runtimes are rejected when `NODE_ENV=production`.
-
-Docker is the default runtime driver. Ensure Docker is installed and accessible before starting bots in Docker mode.
-
-### 3. Start the server
-
-Development with automatic Node process reload:
-
-```bash
-npm run dev
-```
-
-Production-style start:
-
-```bash
-npm start
-```
-
-Open `http://127.0.0.1:3000`.
-
-### Database check
-
-```bash
-npm run db:check
-```
-
-SQLite data is stored under `storage/nexhost.sqlite` and is created automatically with the required schema.
+Never run the import, restore, or destructive tests against production without the documented safety checks. The SQLite import is read-only against its source and will not delete the original.
 
 ## Tests
 
-```bash
+```sh
 npm test
 ```
 
-The test suite covers bot lifecycle locking and isolated SQLite quota behavior, including per-account bot creation limits, per-account and platform-wide running limits, reservation release, and startup reconciliation. GitHub Actions also checks JavaScript syntax and runs `npm test` on pull requests.
+PostgreSQL integration tests require a separate disposable database and are enabled with `POSTGRES_INTEGRATION=true` and `DATABASE_URL`. The CI workflow provisions PostgreSQL 16 for those tests. Do not point integration tests at production.
 
-## Runtime behavior
+## Runtime and operations
 
-- Express binds to `0.0.0.0` and reports `http://127.0.0.1:<PORT>` in the startup banner.
-- Startup clears expired sessions, recovers stale bot states, and reconciles runtime quota reservations.
-- Shutdown stops the support email listener, stops managed bots, and closes SQLite.
-- Docker runtimes are isolated in containers; local runtimes execute bot processes directly on the host.
-- Upload and lifecycle endpoints are subject to authentication, rate limits, file validation, and lifecycle locking.
+- `BOT_RUNTIME_DRIVER=docker` is the default. `local` is development-only; local bot runtimes are rejected in production.
+- Set OAuth, SMTP and IMAP credentials only in the deployment environment.
+- `NEXHOST_BACKUP_DIR` must name an existing directory outside the repository. Backups are custom-format PostgreSQL dumps with checksums and no-overwrite behavior.
+- See [PostgreSQL cutover and durable storage](docs/postgresql-cutover-and-storage.md) and [production infrastructure](docs/PRODUCTION_INFRASTRUCTURE.md) for deployment, migration, backup, restore and rollback instructions.
 
-## Development status
-
-NEXHOST is suitable for local development and single-instance self-hosting. It should not yet be treated as a hardened, multi-tenant cloud platform. Review authentication, secrets, runtime isolation, backup strategy, and operational monitoring before exposing it publicly.
-
-## License
-
-Package metadata declares `ISC` as the project license.
+NEXHOST is in active development. Review the deployment and security requirements before using it as a multi-tenant production service.
