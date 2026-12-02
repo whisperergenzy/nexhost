@@ -199,7 +199,7 @@ async function startServer(req, res) {
         await query("UPDATE servers SET status = 'starting', status_message = 'Installing application dependencies before startup', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [server.id]);
         await dependencyInstaller.installDependencies(path.join(storage.bots, server.id));
         await runtimeManager.startBot(server.id, req.user.id);
-        await query("UPDATE servers SET status = 'running', progress = 100, status_message = 'Application is running', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [server.id]);
+        await query("UPDATE servers SET status = 'running', progress = 100, failure_message = NULL, status_message = 'Application is running', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [server.id]);
         return res.json({ success: true, message: "Server started." });
     } catch (error) {
         await query(`
