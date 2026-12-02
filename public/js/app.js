@@ -931,6 +931,7 @@ function renderServers() {
                 ` : `<p class="muted">${escapeHTML(server.status_message || "")}</p>`}
                 ${failure}
                 ${server.status === "awaiting_source" ? '<div class="server-card-actions"><button class="small-btn" data-server-upload-trigger>Upload ZIP</button><input class="hidden" type="file" accept=".zip,application/zip" data-server-source-upload></div>' : ""}
+                ${server.status === "failed" ? '<div class="server-card-actions"><button class="small-btn" data-server-retry="' + escapeHTML(server.id) + '">Retry installation</button><button class="small-btn" data-server-delete="' + escapeHTML(server.id) + '">Delete</button></div>' : ""}
                 ${["ready", "running", "stopped"].includes(server.status) ? (
                     '<div class="server-card-actions">' +
                     (server.status === "stopped"
@@ -965,6 +966,28 @@ async function loadServers() {
     }
 }
 
+
+
+async function deleteServer(serverId) {
+    if (!confirm("Delete this server and its stored files? This cannot be undone.")) return;
+    try {
+        const result = await api("/servers/" + encodeURIComponent(serverId), { method: "DELETE" });
+        notify(result.message || "Server deleted.");
+        await loadServers();
+    } catch (error) {
+        notify(error.message);
+    }
+}
+
+async function retryServerInstallation(serverId) {
+    try {
+        const result = await api("/servers/" + encodeURIComponent(serverId) + "/retry", { method: "POST" });
+        notify(result.message || "Installation retry queued.");
+        await loadServers();
+    } catch (error) {
+        notify(error.message);
+    }
+}
 
 async function uploadServerSource(serverId, file) {
     if (!file) return;
@@ -2233,6 +2256,16 @@ function toggleMobileNav() {
 }
 
 document.addEventListener("click", event => {
+    const retryButton = event.target.closest("[data-server-retry]");
+    if (retryButton) {
+        retryServerInstallation(retryButton.dataset.serverRetry);
+        return;
+    }
+    const deleteButton = event.target.closest("[data-server-delete]");
+    if (deleteButton) {
+        deleteServer(deleteButton.dataset.serverDelete);
+        return;
+    }
     const uploadTrigger = event.target.closest("[data-server-upload-trigger]");
     if (uploadTrigger) {
         uploadTrigger.closest(".server-card")?.querySelector("[data-server-source-upload]")?.click();
