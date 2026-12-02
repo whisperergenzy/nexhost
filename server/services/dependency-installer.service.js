@@ -2,6 +2,7 @@ const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const botConfigService = require("./bot-config.service");
 
 const storage = require("../../storage/paths");
 const BOTS_DIR = storage.bots;
@@ -11,11 +12,8 @@ const BUILD_TIMEOUT = 5 * 60 * 1000;
 const DOCKER_TIMEOUT = 15000;
 const OUTPUT_LIMIT = 8000;
 
-const NODE_IMAGE =
-    process.env.NEXHOST_NODE_BUILDER_IMAGE || "node:22-alpine";
-
-const PYTHON_IMAGE =
-    process.env.NEXHOST_PYTHON_BUILDER_IMAGE || "python:3.12-alpine";
+const NODE_IMAGE_OVERRIDE = process.env.NEXHOST_NODE_BUILDER_IMAGE || "";
+const PYTHON_IMAGE_OVERRIDE = process.env.NEXHOST_PYTHON_BUILDER_IMAGE || "";
 
 function validateImage(image) {
     if (
@@ -260,7 +258,7 @@ async function runBuilder(directory, image, command, label, onOutput = null) {
     }
 }
 
-async function installNodeDependencies(directory, onOutput) {
+async function installNodeDependencies(directory, onOutput, nodeVersion = "22") {
     const packageFile = path.join(directory, "package.json");
 
     const packageStat = await fs.promises.lstat(packageFile)
@@ -291,7 +289,7 @@ async function installNodeDependencies(directory, onOutput) {
 
     const result = await runBuilder(
         directory,
-        validateImage(NODE_IMAGE),
+        validateImage(NODE_IMAGE_OVERRIDE || `node:${nodeVersion}-alpine`),
         command,
         "npm install",
         onOutput
@@ -304,7 +302,7 @@ async function installNodeDependencies(directory, onOutput) {
     };
 }
 
-async function installPythonDependencies(directory, onOutput) {
+async function installPythonDependencies(directory, onOutput, pythonVersion = "3.12") {
     const requirementsFile = path.join(directory, "requirements.txt");
 
     const requirementsStat = await fs.promises.lstat(requirementsFile)
@@ -335,7 +333,7 @@ async function installPythonDependencies(directory, onOutput) {
 
     const result = await runBuilder(
         directory,
-        validateImage(PYTHON_IMAGE),
+        validateImage(PYTHON_IMAGE_OVERRIDE || `python:${pythonVersion}-alpine`),
         command,
         "Python dependency installation",
         onOutput
@@ -450,8 +448,9 @@ async function installDependencies(directory) {
     let python;
     try {
         onOutput("[NEXHOST] Detecting application dependencies...\n");
-        node = await installNodeDependencies(absoluteDirectory, onOutput);
-        python = await installPythonDependencies(absoluteDirectory, onOutput);
+        const runtimeConfig = await botConfigService.getRuntimeConfig(botId);
+        node = await installNodeDependencies(absoluteDirectory, onOutput, runtimeConfig.nodeVersion);
+        python = await installPythonDependencies(absoluteDirectory, onOutput, runtimeConfig.pythonVersion);
         onOutput("[NEXHOST] Dependency installation checks completed.\n");
     } catch (error) {
         if (error.code !== "ENOENT") {
