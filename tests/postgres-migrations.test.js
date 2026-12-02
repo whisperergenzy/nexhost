@@ -51,10 +51,10 @@ function fakeDatabase(initialVersions = []) {
     return { database, applied, statements };
 }
 
-test("PostgreSQL migrations are explicitly ordered from 1 through 13", () => {
+test("PostgreSQL migrations are explicitly ordered and contiguous", () => {
     assert.deepEqual(
         MIGRATIONS.map(migration => migration.version),
-        Array.from({ length: 13 }, (_, index) => index + 1)
+        Array.from({ length: MIGRATIONS.length }, (_, index) => index + 1)
     );
     assert.ok(MIGRATIONS.every(migration =>
         typeof migration.name === "string" &&
@@ -76,7 +76,7 @@ test("fresh PostgreSQL databases apply each migration in order and record it", a
         .filter(statement => statement.startsWith("INSERT INTO schema_migrations"))
         .length;
 
-    assert.equal(recorded, 13);
+    assert.equal(recorded, MIGRATIONS.length);
     assert.ok(ctx.statements.some(statement =>
         statement.includes("pg_advisory_xact_lock")
     ));
