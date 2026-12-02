@@ -938,7 +938,9 @@ function renderServers() {
                     (server.status === "stopped"
                         ? '<button class="small-btn" data-server-action="start" data-server-id="' + escapeHTML(server.id) + '">Start</button>'
                         : '<button class="small-btn" data-server-action="stop" data-server-id="' + escapeHTML(server.id) + '">Stop</button>') +
-                    '<button class="small-btn" data-server-action="restart" data-server-id="' + escapeHTML(server.id) + '">Restart</button>' +
+                    (server.status === "running" || server.status === "ready"
+                        ? '<button class="small-btn" data-server-action="restart" data-server-id="' + escapeHTML(server.id) + '">Restart</button>'
+                        : '') +
                     '<button class="small-btn" data-server-console="' + escapeHTML(server.id) + '">Console</button>' +
                     '</div>'
                 ) : ""}
