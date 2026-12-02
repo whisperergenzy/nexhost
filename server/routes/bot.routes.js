@@ -26,6 +26,7 @@ router.get("/", botController.listBots);
 router.get("/:id", botController.getBot);
 
 router.get("/:id/files", fileManager.list);
+router.delete("/:id/files", botMutationLock, fileManager.removeAll);
 router.get("/:id/file", fileManager.read);
 router.get("/:id/file/download", fileManager.download);
 router.put("/:id/file", botMutationLock, fileManager.save);
