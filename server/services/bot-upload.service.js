@@ -314,14 +314,16 @@ async function uploadBotArchive(bot, buffer, deployment, options = {}) {
             throw new Error("Invalid bot entry file path.");
         }
 
-        const entryStat = await fs.promises
-            .stat(entryPath)
-            .catch(() => null);
+        if (options.requireEntryFile !== false) {
+            const entryStat = await fs.promises
+                .stat(entryPath)
+                .catch(() => null);
 
-        if (!entryStat || !entryStat.isFile()) {
-            throw new Error(
-                `Entry file "${bot.entry_file}" was not found in the ZIP archive.`
-            );
+            if (!entryStat || !entryStat.isFile()) {
+                throw new Error(
+                    `Entry file "${bot.entry_file}" was not found in the ZIP archive. Choose the correct entry file before starting this server.`
+                );
+            }
         }
 
         if (
@@ -369,7 +371,7 @@ async function uploadBotArchive(bot, buffer, deployment, options = {}) {
         targetPromoted = true;
 
         // Install dependencies at the permanent deployment path.
-        const dependencyResult = await installDependencies(target);
+        const dependencyResult = options.installDependencies === false\n            ? { installed: false, deferred: true, reason: "Dependency installation is deferred until the server is started." }\n            : await installDependencies(target);
 
         // The new deployment is ready. The old backup is no longer needed.
         if (backupCreated) {
