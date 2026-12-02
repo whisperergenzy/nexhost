@@ -69,6 +69,16 @@ async function failJob(job, error) {
             WHERE id = $2
         `, [message, job.server_id]);
         await client.query(`
+            UPDATE bots SET status = 'crashed', updated_at = CURRENT_TIMESTAMP
+            WHERE id = $2 AND status <> 'running'
+        `, [message, job.server_id]);
+        await client.query(`
+            UPDATE deployments SET status = 'failed', finished_at = CURRENT_TIMESTAMP,
+                error_message = $1
+            WHERE id = (SELECT id FROM deployments WHERE bot_id = $2 ORDER BY version DESC LIMIT 1)
+              AND status IN ('queued', 'starting', 'stopped')
+        `, [message, job.server_id]);
+        await client.query(`
             UPDATE server_provisioning_jobs
             SET status = 'failed', last_error = $1, locked_at = NULL,
                 locked_by = NULL, updated_at = CURRENT_TIMESTAMP
@@ -196,7 +206,7 @@ async function runNotifications() {
     for (const notification of pending.rows) {
         const claimed = await query(`
             UPDATE server_notification_attempts
-            SET attempts = attempts + 1, updated_at = CURRENT_TIMESTAMP
+            SET status = 'sending', attempts = attempts + 1, updated_at = CURRENT_TIMESTAMP
             WHERE id = $1 AND status IN ('queued', 'failed') AND attempts < 5
             RETURNING id
         `, [notification.id]);
@@ -252,6 +262,13 @@ async function runOnce() {
 }
 
 async function start() {
+    await query(`
+        UPDATE server_notification_attempts
+        SET status = 'failed', last_error = 'Notification worker restarted during delivery',
+            updated_at = CURRENT_TIMESTAMP
+        WHERE status = 'sending'
+          AND updated_at < CURRENT_TIMESTAMP - INTERVAL '5 minutes'
+    `);
     await query(`
         UPDATE server_provisioning_jobs
         SET status = 'queued', locked_at = NULL, locked_by = NULL,
