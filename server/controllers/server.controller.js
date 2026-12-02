@@ -230,9 +230,12 @@ async function restartServer(req, res) {
     try {
         const server = await provisioning.getServer(req.params.id, req.user.id);
         if (!server) return res.status(404).json({ success: false, message: "Server not found." });
+        if (!["running", "ready"].includes(server.status)) {
+            return res.status(409).json({ success: false, message: "This server is not running. Use Start to launch it." });
+        }
         await runtimeManager.stopBot(server.id, req.user.id).catch(() => {});
         await runtimeManager.startBot(server.id, req.user.id);
-        await query("UPDATE servers SET status = 'running', status_message = 'Application restarted successfully', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [server.id]);
+        await query("UPDATE servers SET status = 'running', failure_message = NULL, status_message = 'Application restarted successfully', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [server.id]);
         return res.json({ success: true, message: "Server restarted." });
     } catch (error) {
         console.error("[SERVER RESTART]", error.message);
