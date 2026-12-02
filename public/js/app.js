@@ -40,14 +40,16 @@ async function api(path, options = {}) {
         headers.set("Authorization", `Bearer ${token}`);
     }
 
+    const requestOptions = { ...options, headers };
+
     if (options.body && !(options.body instanceof FormData)) {
         headers.set("Content-Type", "application/json");
+        if (typeof options.body !== "string") {
+            requestOptions.body = JSON.stringify(options.body);
+        }
     }
 
-    const response = await fetch(`${API}${path}`, {
-        ...options,
-        headers
-    });
+    const response = await fetch(`${API}${path}`, requestOptions);
 
     const data = await response.json().catch(() => ({}));
 
@@ -2343,7 +2345,7 @@ function toggleMobileNav() {
     }
 }
 
-document.addEventListener("click", event => {
+document.addEventListener("click", async event => {
     const menuToggle = event.target.closest("[data-server-menu-toggle]");
     if (menuToggle) {
         const menu = menuToggle.parentElement.querySelector(".server-menu");
