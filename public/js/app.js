@@ -3093,13 +3093,9 @@ document.addEventListener("submit", async event => {
             pythonVersion: $("#config-python-version").value
         };
         try {
-            const runtimeResult = await api(`/bots/${encodeURIComponent(activeBotId)}/config`, {
+            await api(`/bots/${encodeURIComponent(activeBotId)}/config`, {
                 method: "PUT",
-                body: payload
-            });
-            await api(`/bots/${encodeURIComponent(activeBotId)}/config/startup`, {
-                method: "PUT",
-                body: { startupArgs }
+                body: { ...payload, startupArgs }
             });
             notify("Runtime and startup settings saved. Restart when ready to apply them.");
             await loadDetails();
