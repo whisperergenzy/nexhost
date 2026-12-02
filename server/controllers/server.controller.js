@@ -5,6 +5,7 @@ const storage = require("../../storage/paths");
 const provisioning = require("../services/server-provisioning.service");
 const resourceQuotaService = require("../services/resource-quota.service");
 const { query } = require("../../database/postgres");
+const runtimeManager = require("../runtimes");
 
 const APPLICATION_TYPES = new Set(["bot", "web", "api", "other"]);
 const RUNTIMES = new Set(["node", "python"]);
@@ -172,4 +173,45 @@ async function uploadSource(req, res) {
     }
 }
 
-module.exports = { createServer, listServers, getServer, getInstallation, uploadSource };
+
+async function startServer(req, res) {
+    try {
+        const server = await provisioning.getServer(req.params.id, req.user.id);
+        if (!server) return res.status(404).json({ success: false, message: "Server not found." });
+        await runtimeManager.startBot(server.id, req.user.id);
+        await query("UPDATE servers SET status = 'running', status_message = 'Application is running', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [server.id]);
+        return res.json({ success: true, message: "Server started." });
+    } catch (error) {
+        console.error("[SERVER START]", error.message);
+        return res.status(409).json({ success: false, message: error.message || "Unable to start server." });
+    }
+}
+
+async function stopServer(req, res) {
+    try {
+        const server = await provisioning.getServer(req.params.id, req.user.id);
+        if (!server) return res.status(404).json({ success: false, message: "Server not found." });
+        await runtimeManager.stopBot(server.id, req.user.id);
+        await query("UPDATE servers SET status = 'stopped', status_message = 'Application stopped', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [server.id]);
+        return res.json({ success: true, message: "Server stopped." });
+    } catch (error) {
+        console.error("[SERVER STOP]", error.message);
+        return res.status(409).json({ success: false, message: error.message || "Unable to stop server." });
+    }
+}
+
+async function restartServer(req, res) {
+    try {
+        const server = await provisioning.getServer(req.params.id, req.user.id);
+        if (!server) return res.status(404).json({ success: false, message: "Server not found." });
+        await runtimeManager.stopBot(server.id, req.user.id).catch(() => {});
+        await runtimeManager.startBot(server.id, req.user.id);
+        await query("UPDATE servers SET status = 'running', status_message = 'Application restarted successfully', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [server.id]);
+        return res.json({ success: true, message: "Server restarted." });
+    } catch (error) {
+        console.error("[SERVER RESTART]", error.message);
+        return res.status(409).json({ success: false, message: error.message || "Unable to restart server." });
+    }
+}
+
+module.exports = { createServer, listServers, getServer, getInstallation, uploadSource, startServer, stopServer, restartServer };
