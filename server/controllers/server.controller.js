@@ -8,6 +8,7 @@ const { query } = require("../../database/postgres");
 const runtimeManager = require("../runtimes");
 const botDeletionService = require("../services/bot-deletion.service");
 const botConfigService = require("../services/bot-config.service");
+const dependencyInstaller = require("../services/dependency-installer.service");
 
 const APPLICATION_TYPES = new Set(["bot", "web", "api", "other"]);
 const RUNTIMES = new Set(["node", "python"]);
@@ -192,8 +193,13 @@ async function startServer(req, res) {
     try {
         const server = await provisioning.getServer(req.params.id, req.user.id);
         if (!server) return res.status(404).json({ success: false, message: "Server not found." });
+        if (!["stopped", "ready"].includes(server.status) || server.source_type === "none") {
+            return res.status(409).json({ success: false, message: "Connect and import your application source before starting this server." });
+        }
+        await query("UPDATE servers SET status = 'starting', status_message = 'Installing application dependencies before startup', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [server.id]);
+        await dependencyInstaller.installDependencies(path.join(storage.bots, server.id));
         await runtimeManager.startBot(server.id, req.user.id);
-        await query("UPDATE servers SET status = 'running', status_message = 'Application is running', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [server.id]);
+        await query("UPDATE servers SET status = 'running', progress = 100, status_message = 'Application is running', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [server.id]);
         return res.json({ success: true, message: "Server started." });
     } catch (error) {
         console.error("[SERVER START]", error.message);
