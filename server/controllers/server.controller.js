@@ -259,8 +259,8 @@ async function retryServer(req, res) {
 async function renameServer(req, res) {
     try {
         const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
-        if (!name || name.length > 80 || /[\\/\\\\\\0-\\x1f]/.test(name)) {
-            return res.status(400).json({ success: false, message: "Server name must be 1–80 characters and cannot contain path separators or control characters." });
+        if (name.length < 3 || name.length > 80 || /[\\/\\\\\\0-\\x1f]/.test(name)) {
+            return res.status(400).json({ success: false, message: "Server name must be 3–80 characters and cannot contain path separators or control characters." });
         }
         const botResult = await query(
             "UPDATE bots SET name = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND owner_id = $3 RETURNING id",
