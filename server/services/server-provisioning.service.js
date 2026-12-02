@@ -162,22 +162,24 @@ async function enqueueGitHubSource(serverId, ownerId, sourceUrl, sourceBranch = 
 
 async function retryServer(serverId, ownerId) {
     return withTransaction(async client => {
-        const result = await client.query(`
-            SELECT s.id, s.status, j.id AS job_id, j.job_type
-            FROM servers s
-            JOIN LATERAL (
-                SELECT id, job_type, status
-                FROM server_provisioning_jobs
-                WHERE server_id = s.id
-                ORDER BY created_at DESC
-                LIMIT 1
-            ) j ON TRUE
-            WHERE s.id = $1 AND s.owner_id = $2
-            FOR UPDATE OF s, j
+        const serverResult = await client.query(`
+            SELECT id, status FROM servers
+            WHERE id = $1 AND owner_id = $2
+            FOR UPDATE
         `, [serverId, ownerId]);
-        const current = result.rows[0];
-        if (!current) return null;
-        if (current.status !== "failed" || !["server_install", "source_import"].includes(current.job_type)) {
+        const server = serverResult.rows[0];
+        if (!server) return null;
+        const jobResult = await client.query(`
+            SELECT id, job_type, status
+            FROM server_provisioning_jobs
+            WHERE server_id = $1
+            ORDER BY created_at DESC
+            LIMIT 1
+            FOR UPDATE
+        `, [serverId]);
+        const job = jobResult.rows[0];
+        if (server.status !== "failed" || !job || job.status !== "failed" ||
+            !["server_install", "source_import"].includes(job.job_type)) {
             const error = new Error("Only a failed server installation or source import can be retried.");
             error.code = "SERVER_NOT_RETRYABLE";
             throw error;
@@ -188,14 +190,14 @@ async function retryServer(serverId, ownerId) {
                 available_at = CURRENT_TIMESTAMP, locked_at = NULL,
                 locked_by = NULL, updated_at = CURRENT_TIMESTAMP
             WHERE id = $1
-        `, [current.job_id]);
+        `, [job.id]);
         await client.query(`
             UPDATE servers
             SET status = 'queued', progress = 0, failure_message = NULL,
                 status_message = $1, updated_at = CURRENT_TIMESTAMP
             WHERE id = $2
         `, [
-            current.job_type === "server_install"
+            job.job_type === "server_install"
                 ? "Server installation retry queued"
                 : "Source import retry queued",
             serverId
@@ -203,8 +205,8 @@ async function retryServer(serverId, ownerId) {
         await client.query(`
             INSERT INTO server_installation_events (server_id, job_id, phase, message, progress)
             VALUES ($1, $2, 'retry', 'Retry requested by server owner', 0)
-        `, [serverId, current.job_id]);
-        return { jobId: current.job_id, jobType: current.job_type };
+        `, [serverId, job.id]);
+        return { jobId: job.id, jobType: job.job_type };
     }, { isolationLevel: "SERIALIZABLE" });
 }
 
