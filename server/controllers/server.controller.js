@@ -1,0 +1,153 @@
+const crypto = require("node:crypto");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const storage = require("../../storage/paths");
+const provisioning = require("../services/server-provisioning.service");
+
+const APPLICATION_TYPES = new Set(["bot", "web", "api", "other"]);
+const RUNTIMES = new Set(["node", "python"]);
+
+function validateGitHubUrl(value) {
+    if (typeof value !== "string" || value.length > 500) return false;
+    try {
+        const url = new URL(value);
+        return url.protocol === "https:" &&
+            url.hostname.toLowerCase() === "github.com" &&
+            !url.username && !url.password &&
+            /^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(url.pathname);
+    } catch {
+        return false;
+    }
+}
+
+function createServer(req, res) {
+    (async () => {
+        const {
+            name,
+            applicationType = "other",
+            runtime = "node",
+            entryFile = runtime === "python" ? "main.py" : "index.js",
+            sourceType,
+            sourceUrl,
+            sourceBranch = "main"
+        } = req.body || {};
+
+        if (typeof name !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9 _-]{2,47}$/.test(name.trim())) {
+            return res.status(400).json({ success: false, message: "Server name must be 3-48 characters and use letters, numbers, spaces, underscores or hyphens." });
+        }
+        if (!APPLICATION_TYPES.has(applicationType)) {
+            return res.status(400).json({ success: false, message: "Choose a supported application type." });
+        }
+        if (!RUNTIMES.has(runtime)) {
+            return res.status(400).json({ success: false, message: "Choose Node.js or Python." });
+        }
+        const validEntry = runtime === "node"
+            ? /^[A-Za-z0-9_.-]+\.(?:[cm]?js)$/.test(entryFile)
+            : /^[A-Za-z0-9_.-]+\.py$/.test(entryFile);
+        if (typeof entryFile !== "string" || entryFile.length > 120 || !validEntry || entryFile.includes("..") || entryFile.includes("/")) {
+            return res.status(400).json({ success: false, message: runtime === "node" ? "Enter a valid JavaScript entry filename." : "Enter a valid Python entry filename." });
+        }
+        if (!["github", "zip"].includes(sourceType)) {
+            return res.status(400).json({ success: false, message: "Choose GitHub repository or ZIP upload as the source." });
+        }
+        if (sourceType === "github" && !validateGitHubUrl(sourceUrl)) {
+            return res.status(400).json({ success: false, message: "Enter a public GitHub repository URL." });
+        }
+        if (typeof sourceBranch !== "string" || !/^[A-Za-z0-9._/-]{1,120}$/.test(sourceBranch) || sourceBranch.includes("..")) {
+            return res.status(400).json({ success: false, message: "Invalid Git branch name." });
+        }
+
+        const server = await provisioning.createServer({
+            ownerId: req.user.id,
+            name: name.trim(),
+            applicationType,
+            runtime,
+            entryFile,
+            sourceType,
+            sourceUrl: sourceType === "github" ? sourceUrl.trim() : null,
+            sourceBranch: sourceType === "github" ? sourceBranch : null
+        });
+
+        return res.status(201).json({
+            success: true,
+            message: sourceType === "zip" ? "Server created. Upload its ZIP source to queue installation." : "Server created and provisioning job queued.",
+            server
+        });
+    })().catch(error => {
+        if (error.code === "23505") {
+            return res.status(409).json({ success: false, message: "You already have a server with this name." });
+        }
+        console.error("[SERVER CREATE]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to create server." });
+    });
+}
+
+async function listServers(req, res) {
+    try {
+        const servers = await provisioning.listServers(req.user.id);
+        return res.json({ success: true, count: servers.length, servers });
+    } catch (error) {
+        console.error("[SERVER LIST]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to retrieve servers." });
+    }
+}
+
+async function getServer(req, res) {
+    try {
+        const server = await provisioning.getServer(req.params.id, req.user.id);
+        if (!server) return res.status(404).json({ success: false, message: "Server not found." });
+        return res.json({ success: true, server });
+    } catch (error) {
+        console.error("[SERVER GET]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to retrieve server." });
+    }
+}
+
+async function getInstallation(req, res) {
+    try {
+        const installation = await provisioning.getInstallation(req.params.id, req.user.id);
+        if (!installation) return res.status(404).json({ success: false, message: "Server not found." });
+        return res.json({ success: true, ...installation });
+    } catch (error) {
+        console.error("[SERVER INSTALLATION]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to retrieve installation status." });
+    }
+}
+
+async function uploadSource(req, res) {
+    let archivePath;
+    try {
+        if (!req.file || !Buffer.isBuffer(req.file.buffer)) {
+            return res.status(400).json({ success: false, message: "A ZIP archive is required." });
+        }
+        const signature = req.file.buffer.subarray(0, 4);
+        if (signature[0] !== 0x50 || signature[1] !== 0x4b ||
+            ![0x03, 0x05, 0x07].includes(signature[2]) ||
+            ![0x04, 0x06, 0x08].includes(signature[3])) {
+            return res.status(400).json({ success: false, message: "The uploaded file is not a valid ZIP archive." });
+        }
+
+        const server = await provisioning.getServer(req.params.id, req.user.id);
+        if (!server) return res.status(404).json({ success: false, message: "Server not found." });
+        if (server.source_type !== "zip" || server.status !== "awaiting_source") {
+            return res.status(409).json({ success: false, message: "This server is not waiting for a ZIP source." });
+        }
+
+        const sourceDirectory = path.join(storage.root, "server-sources");
+        await fs.mkdir(sourceDirectory, { recursive: true, mode: 0o700 });
+        archivePath = path.join(sourceDirectory, `${server.id}-${crypto.randomUUID()}.zip`);
+        await fs.writeFile(archivePath, req.file.buffer, { flag: "wx", mode: 0o600 });
+
+        await provisioning.enqueueZipSource(server.id, req.user.id, archivePath);
+        return res.status(202).json({ success: true, message: "Source uploaded and provisioning job queued." });
+    } catch (error) {
+        if (archivePath) await fs.rm(archivePath, { force: true }).catch(() => {});
+        if (error.code === "SERVER_SOURCE_ALREADY_SET") {
+            return res.status(409).json({ success: false, message: error.message });
+        }
+        console.error("[SERVER SOURCE]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to store server source." });
+    }
+}
+
+module.exports = { createServer, listServers, getServer, getInstallation, uploadSource };
