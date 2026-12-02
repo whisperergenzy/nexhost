@@ -121,7 +121,7 @@ async function enqueueZipSource(serverId, ownerId, archivePath) {
 }
 
 
-async function enqueueGitHubSource(serverId, ownerId, sourceUrl, sourceBranch = "main") {
+async function enqueueGitHubSource(serverId, ownerId, sourceUrl, sourceBranch = "main", encryptedToken = null) {
     return withTransaction(async client => {
         const locked = await client.query(`
             SELECT id, status FROM servers
@@ -139,10 +139,16 @@ async function enqueueGitHubSource(serverId, ownerId, sourceUrl, sourceBranch = 
         await client.query(`
             UPDATE servers
             SET source_type = 'github', source_url = $1, source_branch = $2,
+                source_token_iv = $3, source_token_auth_tag = $4,
+                source_token_ciphertext = $5,
                 status = 'queued', status_message = 'GitHub source connected; deployment queued',
                 updated_at = CURRENT_TIMESTAMP
-            WHERE id = $3 AND owner_id = $4
-        `, [sourceUrl, sourceBranch, serverId, ownerId]);
+            WHERE id = $6 AND owner_id = $7
+        `, [
+            sourceUrl, sourceBranch,
+            encryptedToken?.iv || null, encryptedToken?.auth_tag || null,
+            encryptedToken?.ciphertext || null, serverId, ownerId
+        ]);
         await client.query(`
             INSERT INTO server_provisioning_jobs (id, server_id, owner_id)
             VALUES ($1, $2, $3)
