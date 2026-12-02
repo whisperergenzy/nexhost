@@ -349,6 +349,84 @@ async function installPythonDependencies(directory, onOutput) {
     };
 }
 
+function runLocalCommand(command, args, directory, label, onOutput) {
+    return new Promise((resolve, reject) => {
+        let output = "";
+        let settled = false;
+        const child = spawn(command, args, {
+            cwd: directory,
+            shell: false,
+            windowsHide: true,
+            env: { ...process.env, npm_config_ignore_scripts: "true", npm_config_audit: "false", npm_config_fund: "false" },
+            stdio: ["ignore", "pipe", "pipe"]
+        });
+        const timer = setTimeout(() => {
+            child.kill("SIGTERM");
+            setTimeout(() => { if (child.exitCode === null) child.kill("SIGKILL"); }, 2000).unref();
+        }, BUILD_TIMEOUT);
+        const capture = chunk => {
+            const value = chunk.toString("utf8");
+            output += value;
+            if (output.length > OUTPUT_LIMIT) output = output.slice(-OUTPUT_LIMIT);
+            if (typeof onOutput === "function") onOutput(value);
+        };
+        child.stdout.on("data", capture);
+        child.stderr.on("data", capture);
+        child.once("error", error => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            const wrapped = new Error("Could not execute " + label + ": " + error.message);
+            wrapped.code = error.code;
+            reject(wrapped);
+        });
+        child.once("close", (code, signal) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (code !== 0) {
+                reject(new Error(label + " failed (" + (signal || code) + "). " + output.trim().slice(-2000)));
+                return;
+            }
+            resolve({ command: label, outputBytes: Buffer.byteLength(output) });
+        });
+    });
+}
+
+async function installLocalDependencies(directory, onOutput) {
+    const packageFile = path.join(directory, "package.json");
+    const requirementsFile = path.join(directory, "requirements.txt");
+    const packageStat = await fs.promises.lstat(packageFile).catch(() => null);
+    const requirementsStat = await fs.promises.lstat(requirementsFile).catch(() => null);
+    let node = { detected: false, installed: false };
+    let python = { detected: false, installed: false };
+
+    if (packageStat) {
+        if (!packageStat.isFile() || packageStat.isSymbolicLink()) throw new Error("Invalid package.json file.");
+        onOutput("[NEXHOST] Installing Node.js dependencies with the local development runtime...\\n");
+        const result = await runLocalCommand("npm", [
+            "install", "--omit=dev", "--no-audit", "--no-fund", "--ignore-scripts"
+        ], directory, "local npm install", onOutput);
+        node = { detected: true, installed: true, ...result };
+    }
+
+    if (requirementsStat) {
+        if (!requirementsStat.isFile() || requirementsStat.isSymbolicLink()) throw new Error("Invalid requirements.txt file.");
+        onOutput("[NEXHOST] Installing Python dependencies in the local virtual environment...\\n");
+        await runLocalCommand("python3", ["-m", "venv", ".venv"], directory, "local Python virtual environment", onOutput);
+        const result = await runLocalCommand(
+            path.join(directory, ".venv", "bin", "python"),
+            ["-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir", "-r", requirementsFile],
+            directory,
+            "local Python dependency installation",
+            onOutput
+        );
+        python = { detected: true, installed: true, environment: ".venv", ...result };
+    }
+
+    return { installed: node.installed || python.installed, deferred: false, local: true, node, python };
+}
+
 async function installDependencies(directory) {
     const absoluteDirectory = await validateBotDirectory(directory);
     const botId = path.basename(absoluteDirectory);
@@ -364,49 +442,37 @@ async function installDependencies(directory) {
                 fs.writeFileSync(buildLog, tail);
             }
         } catch (error) {
-            console.error("[BUILD LOG]", error.message);
-        }
-    };
-
-    let node;
-    let python;
-
-    try {
-        onOutput("[NEXHOST] Detecting application dependencies...\n");
-        node = await installNodeDependencies(absoluteDirectory, onOutput);
-        python = await installPythonDependencies(absoluteDirectory, onOutput);
-        onOutput("[NEXHOST] Dependency installation checks completed.\n");
-    } catch (error) {
         if (error.code !== "ENOENT") {
-            onOutput(`[NEXHOST] Dependency installation failed: ${error.message}\n`);
+            onOutput("[NEXHOST] Dependency installation failed: " + error.message + "\\n");
             throw error;
         }
 
-        onOutput(`[NEXHOST] Dependency installation deferred: ${error.message}\n`);
-        const nodeDetected = await fs.promises
-            .lstat(path.join(absoluteDirectory, "package.json"))
-            .then(stat => stat.isFile() && !stat.isSymbolicLink())
-            .catch(() => false);
+        if ((process.env.BOT_RUNTIME_DRIVER || "").trim().toLowerCase() === "local") {
+            try {
+                onOutput("[NEXHOST] Docker is unavailable; using the explicitly configured local development runtime.\\n");
+                return await installLocalDependencies(absoluteDirectory, onOutput);
+            } catch (localError) {
+                onOutput("[NEXHOST] Local dependency installation failed: " + localError.message + "\\n");
+                throw localError;
+            }
+        }
 
-        const pythonDetected = await fs.promises
-            .lstat(path.join(absoluteDirectory, "requirements.txt"))
-            .then(stat => stat.isFile() && !stat.isSymbolicLink())
-            .catch(() => false);
+        onOutput("[NEXHOST] Dependency installation deferred: " + error.message + "\\n");
+        const nodeDetected = await fs.promises.lstat(path.join(absoluteDirectory, "package.json"))
+            .then(stat => stat.isFile() && !stat.isSymbolicLink()).catch(() => false);
+        const pythonDetected = await fs.promises.lstat(path.join(absoluteDirectory, "requirements.txt"))
+            .then(stat => stat.isFile() && !stat.isSymbolicLink()).catch(() => false);
+
+        if (nodeDetected || pythonDetected) {
+            throw new Error("Docker is unavailable, so dependencies were not installed. Configure the Docker runtime before starting this application.");
+        }
 
         return {
             installed: false,
-            deferred: true,
-            reason: "Docker is unavailable. Dependencies were not installed; retry on a Linux host with Docker.",
-            node: {
-                detected: nodeDetected,
-                installed: false,
-                deferred: nodeDetected
-            },
-            python: {
-                detected: pythonDetected,
-                installed: false,
-                deferred: pythonDetected
-            }
+            deferred: false,
+            reason: "No supported dependency manifest was found.",
+            node: { detected: false, installed: false },
+            python: { detected: false, installed: false }
         };
     }
 
