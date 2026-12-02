@@ -305,6 +305,27 @@ async function banCustomer(req, res) {
                 "UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND revoked_at IS NULL",
                 [targetId]
             );
+            await client.query(`
+                UPDATE server_provisioning_jobs
+                SET status = 'failed', last_error = 'Account suspended by an administrator',
+                    locked_at = NULL, locked_by = NULL, updated_at = CURRENT_TIMESTAMP
+                WHERE owner_id = $1 AND status = 'queued'
+            `, [targetId]);
+            await client.query(`
+                UPDATE servers
+                SET status = 'failed', progress = 0,
+                    status_message = 'Account suspended by an administrator',
+                    failure_message = 'Account suspended by an administrator',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE owner_id = $1 AND status IN ('queued', 'provisioning', 'installing')
+            `, [targetId]);
+            await client.query(`
+                UPDATE server_notification_attempts
+                SET status = 'failed', last_error = 'Account suspended by an administrator',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE server_id IN (SELECT id FROM servers WHERE owner_id = $1)
+                  AND status IN ('queued', 'failed')
+            `, [targetId]);
             const bots = await client.query(
                 "SELECT id FROM bots WHERE owner_id = $1 ORDER BY created_at, id",
                 [targetId]
