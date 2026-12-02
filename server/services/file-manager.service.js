@@ -15,7 +15,7 @@ const BLOCKED = new Set([
 ]);
 
 function blocked(name) {
-    return BLOCKED.has(name) || /^\.env($|\.)/i.test(name);
+    return BLOCKED.has(name);
 }
 
 function validateName(name) {
@@ -27,6 +27,8 @@ function validateName(name) {
         name.includes("/") ||
         name.includes("\\") ||
         name.includes("\0") ||
+        name.length > 255 ||
+        /[\x00-\x1f\x7f]/.test(name) ||
         blocked(name)
     ) {
         throw new Error("Invalid or restricted name.");
