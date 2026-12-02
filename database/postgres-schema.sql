@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS users (
         CHECK (email_verified IN (0, 1)),
     deletion_pending SMALLINT NOT NULL DEFAULT 0
         CHECK (deletion_pending IN (0, 1)),
+    banned_at TIMESTAMPTZ,
+    banned_reason TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
