@@ -25,21 +25,73 @@ function handleError(res, error) {
     });
 }
 
+const lifecycleOperations = new Map();
+
+async function queueLifecycleOperation(req, res, action) {
+    const botId = req.params.id;
+    const ownerId = req.user.id;
+
+    if (lifecycleOperations.has(botId)) {
+        return res.status(409).json({ success: false, message: "A server operation is already in progress." });
+    }
+
+    const ownedBot = await query(
+        "SELECT id, status FROM bots WHERE id = $1 AND owner_id = $2",
+        [botId, ownerId]
+    );
+    if (!ownedBot.rowCount) return res.status(404).json({ success: false, message: "Bot not found." });
+
+    const currentStatus = String(ownedBot.rows[0].status || "").toLowerCase();
+    if (["starting", "restarting", "stopping"].includes(currentStatus)) {
+        return res.status(409).json({ success: false, message: "A server operation is already in progress." });
+    }
+    if (action === "start" && currentStatus === "running") {
+        return res.status(409).json({ success: false, message: "Server is already running." });
+    }
+    if (["stop", "restart"].includes(action) && currentStatus !== "running") {
+        return res.status(409).json({ success: false, message: "Server is not running. Use Start instead." });
+    }
+
+    const transitionalStatus = action === "restart" ? "restarting" : action === "stop" ? "stopping" : "starting";
+    await query(
+        "UPDATE bots SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND owner_id = $3",
+        [transitionalStatus, botId, ownerId]
+    );
+
+    const operation = (async () => {
+        try {
+            if (action === "start" || action === "restart") {
+                if (action === "restart") await manager.stopBot(botId, ownerId);
+                await dependencyInstaller.installDependencies(path.join(storage.bots, botId));
+                await manager.startBot(botId, ownerId);
+            } else {
+                await manager.stopBot(botId, ownerId);
+            }
+        } catch (error) {
+            await query(
+                "UPDATE bots SET status = 'crashed', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND owner_id = $2",
+                [botId, ownerId]
+            ).catch(() => {});
+            console.error("[PROCESS " + action.toUpperCase() + "]", error.message);
+        } finally {
+            lifecycleOperations.delete(botId);
+        }
+    })();
+
+    lifecycleOperations.set(botId, operation);
+    return res.status(202).json({
+        success: true,
+        accepted: true,
+        status: transitionalStatus,
+        message: action === "start" ? "Start accepted. Preparing dependencies and launching the server…" :
+            action === "stop" ? "Stop accepted. Shutting down the server…" :
+                "Restart accepted. Restarting the server…"
+    });
+}
+
 async function start(req, res) {
     try {
-        const ownedBot = await query(
-            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
-            [req.params.id, req.user.id]
-        );
-        if (!ownedBot.rowCount) throw new Error("Bot not found.");
-        await dependencyInstaller.installDependencies(path.join(storage.bots, req.params.id));
-        const result = await manager.startBot(req.params.id, req.user.id);
-
-        return res.json({
-            success: true,
-            message: "Dependencies checked and application started successfully.",
-            process: result
-        });
+        return await queueLifecycleOperation(req, res, "start");
     } catch (error) {
         return handleError(res, error);
     }
@@ -47,13 +99,7 @@ async function start(req, res) {
 
 async function stop(req, res) {
     try {
-        const result = await manager.stopBot(req.params.id, req.user.id);
-
-        return res.json({
-            success: true,
-            message: "Bot stopped successfully.",
-            process: result
-        });
+        return await queueLifecycleOperation(req, res, "stop");
     } catch (error) {
         return handleError(res, error);
     }
@@ -103,15 +149,7 @@ module.exports = { start, stop, status, logs, clearLogs };
 
 module.exports.restart = async function(req, res) {
     try {
-        await manager.stopBot(req.params.id, req.user.id);
-        await dependencyInstaller.installDependencies(path.join(storage.bots, req.params.id));
-        const result = await manager.startBot(req.params.id, req.user.id);
-
-        return res.json({
-            success: true,
-            message: "Bot restarted successfully.",
-            process: result
-        });
+        return await queueLifecycleOperation(req, res, "restart");
     } catch (error) {
         return handleError(res, error);
     }
