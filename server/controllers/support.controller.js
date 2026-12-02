@@ -360,12 +360,13 @@ async function grantEmailAccess(req,res){
   const restriction=await withTransaction(async client=>{
    const r=await client.query("SELECT action,reason FROM restricted_emails WHERE email=$1 AND released_at IS NULL FOR UPDATE",[email]);
    if(!r.rows[0])return null;
+   const existingUser=await client.query("SELECT id FROM users WHERE LOWER(email)=$1 FOR UPDATE",[email]);
    await client.query("UPDATE restricted_emails SET released_at=CURRENT_TIMESTAMP,released_by=$2 WHERE email=$1",[email,req.user.id]);
    await client.query("UPDATE users SET banned_at=NULL,banned_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE LOWER(email)=$1",[email]);
-   return r.rows[0];
+   return {...r.rows[0],existingUser:Boolean(existingUser.rowCount)};
   });
   if(!restriction)return res.status(404).json({success:false,message:"No active email restriction was found."});
-  let emailSent=false;try{await sendAccountStatusEmail(email,{action:restriction.action==="delete"?"granted":"restored",reason:restriction.reason});emailSent=true;}catch(e){console.error("[OWNER GRANT ACCESS EMAIL]",e.message);}
+  let emailSent=false;try{await sendAccountStatusEmail(email,{action:restriction.existingUser?"restored":"granted",reason:restriction.reason});emailSent=true;}catch(e){console.error("[OWNER GRANT ACCESS EMAIL]",e.message);}
   return res.json({success:true,emailSent,message:restriction.action==="delete"?"Email access granted. This address can register again.":"Account restriction lifted. The user can sign in again."});
  }catch(e){console.error("[OWNER GRANT EMAIL ACCESS]",e.message);return res.status(500).json({success:false,message:"Unable to grant access to this email address."});}
 }
