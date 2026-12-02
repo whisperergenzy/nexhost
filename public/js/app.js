@@ -963,6 +963,8 @@ async function createServer(event) {
 
     try {
         const sourceType = $("#server-source-type").value;
+        const zipFile = $("#server-zip-file").files[0];
+        if (sourceType === "zip" && !zipFile) throw new Error("Choose a ZIP file to upload.");
         const payload = {
             name: $("#server-name").value.trim(),
             applicationType: $("#server-type").value,
@@ -978,10 +980,8 @@ async function createServer(event) {
         });
 
         if (sourceType === "zip") {
-            const file = $("#server-zip-file").files[0];
-            if (!file) throw new Error("Choose a ZIP file to upload.");
             const form = new FormData();
-            form.append("file", file);
+            form.append("file", zipFile);
             await api(`/servers/${encodeURIComponent(result.server.id)}/source`, {
                 method: "POST",
                 body: form
