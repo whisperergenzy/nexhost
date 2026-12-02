@@ -1058,10 +1058,12 @@ async function connectGitHubSource(event) {
             method: "POST",
             body: JSON.stringify({
                 sourceUrl: $("#connect-github-url").value.trim(),
-                sourceBranch: $("#connect-github-branch").value.trim() || "main"
+                sourceBranch: $("#connect-github-branch").value.trim() || "main",
+                sourceToken: $("#connect-github-token").value
             })
         });
         $("#connect-github-form").reset();
+        $("#connect-github-token").value = "";
         $("#server-source-modal").classList.add("hidden");
         notify(result.message || "GitHub source connected. Deployment is queued.");
         await loadServers();
