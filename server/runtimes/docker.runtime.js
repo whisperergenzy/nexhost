@@ -529,6 +529,22 @@ async function getBotStatus(botId, ownerId) {
     };
 }
 
+async function clearBotLogs(botId, ownerId) {
+    await getOwnedBot(botId, ownerId);
+    const container = await inspectContainer(botId);
+    if (!container) return { cleared: true, mode: "empty" };
+    const labels = container.Config?.Labels || {};
+    if (labels["com.nexhost.managed"] !== "true" || labels["com.nexhost.bot-id"] !== botId) {
+        throw new Error("Refusing to clear logs for a container without matching NEXHOST ownership labels.");
+    }
+    const logPath = container.LogPath;
+    if (!logPath || !path.isAbsolute(logPath)) {
+        throw new Error("Docker did not provide a valid container log path.");
+    }
+    await fs.promises.truncate(logPath, 0);
+    return { cleared: true, mode: "docker" };
+}
+
 async function getBotLogs(botId, ownerId, lines = 50) {
     await getOwnedBot(botId, ownerId);
 
@@ -863,6 +879,7 @@ module.exports = {
     stopBot,
     getBotStatus,
     getBotLogs,
+    clearBotLogs,
     runBotTerminalCommand,
     getBotResourceUsage,
     recoverStaleBots,
