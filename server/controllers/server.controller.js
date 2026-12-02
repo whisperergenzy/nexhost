@@ -142,7 +142,7 @@ async function connectGitHubSource(req, res) {
             req.params.id, req.user.id, sourceUrl.trim(), sourceBranch.trim(), encryptedToken
         );
         if (!jobId) return res.status(404).json({ success: false, message: "Server not found." });
-        return res.status(202).json({ success: true, message: "GitHub source connected. Deployment is queued.", jobId });
+        return res.status(202).json({ success: true, message: "Repository clone queued. The server will remain stopped until you press Start.", jobId });
     } catch (error) {
         if (error.code === "SERVER_SOURCE_ALREADY_SET") {
             return res.status(409).json({ success: false, message: error.message });
@@ -177,7 +177,7 @@ async function uploadSource(req, res) {
         await fs.writeFile(archivePath, req.file.buffer, { flag: "wx", mode: 0o600 });
 
         await provisioning.enqueueZipSource(server.id, req.user.id, archivePath);
-        return res.status(202).json({ success: true, message: "Source uploaded and provisioning job queued." });
+        return res.status(202).json({ success: true, message: "ZIP upload received. File import is queued; the server will remain stopped until you press Start." });
     } catch (error) {
         if (archivePath) await fs.rm(archivePath, { force: true }).catch(() => {});
         if (error.code === "SERVER_SOURCE_ALREADY_SET") {
