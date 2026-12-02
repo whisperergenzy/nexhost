@@ -399,7 +399,7 @@ const MIGRATIONS = [
                         CHECK (notification_type IN ('ready')),
                     recipient TEXT NOT NULL,
                     status TEXT NOT NULL DEFAULT 'queued'
-                        CHECK (status IN ('queued', 'sent', 'failed')),
+                        CHECK (status IN ('queued', 'sending', 'sent', 'failed')),
                     attempts INTEGER NOT NULL DEFAULT 0,
                     last_error TEXT,
                     sent_at TIMESTAMPTZ,
