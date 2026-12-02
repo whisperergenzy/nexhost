@@ -21,6 +21,7 @@ router.post("/:id/stop", botMutationLock, controller.stopServer);
 router.post("/:id/restart", botMutationLock, controller.restartServer);
 router.post("/:id/retry", botMutationLock, controller.retryServer);
 router.delete("/:id", botMutationLock, controller.deleteServer);
+router.post("/:id/source/github", controller.connectGitHubSource);
 router.post("/:id/source", uploadLimiter, sourceUpload.single("file"), controller.uploadSource);
 
 module.exports = router;
