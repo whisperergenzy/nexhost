@@ -168,4 +168,16 @@ CREATE TABLE IF NOT EXISTS oauth_accounts (
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_accounts_user ON oauth_accounts(user_id);
 
+CREATE TABLE IF NOT EXISTS restricted_emails (
+    email TEXT PRIMARY KEY,
+    action TEXT NOT NULL CHECK (action IN ('ban', 'delete')),
+    reason TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    released_at TIMESTAMPTZ,
+    released_by UUID REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_restricted_emails_active
+    ON restricted_emails(created_at DESC)
+    WHERE released_at IS NULL;
+
 -- Migration versions are recorded individually by postgres-migrations.js.
