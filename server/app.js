@@ -10,6 +10,7 @@ const app = express();
 const authRoutes = require("./routes/auth.routes");
 const botRoutes = require("./routes/bot.routes");
 const supportRoutes = require("./routes/support.routes");
+const serverRoutes = require("./routes/server.routes");
 
 app.disable("x-powered-by");
 app.use(helmet());
@@ -52,6 +53,7 @@ app.get("/api/health", async (req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/bots", botRoutes);
+app.use("/api/servers", serverRoutes);
 app.use("/api/support", supportRoutes);
 
 module.exports = app;
