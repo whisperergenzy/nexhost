@@ -319,7 +319,7 @@ async function unbanCustomer(req,res){
    const t=await client.query("SELECT email,banned_reason FROM users WHERE id=$1 AND banned_at IS NOT NULL FOR UPDATE",[req.params.id]);
    if(!t.rows[0])return null;const email=String(t.rows[0].email).trim().toLowerCase();
    await client.query("UPDATE users SET banned_at=NULL,banned_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=$1",[req.params.id]);
-   await client.query("DELETE FROM restricted_emails WHERE email=$1 AND action='ban' AND released_at IS NULL",[email]);
+   await client.query("UPDATE restricted_emails SET released_at=CURRENT_TIMESTAMP,released_by=$2 WHERE email=$1 AND action='ban' AND released_at IS NULL",[email,req.user.id]);
    return {email,reason:t.rows[0].banned_reason};
   });
   if(!data)return res.status(404).json({success:false,message:"Banned user not found."});
