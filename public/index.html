@@ -683,7 +683,9 @@
                 <input id="connect-github-url" type="url" required placeholder="https://github.com/owner/repository">
                 <label for="connect-github-branch">Branch</label>
                 <input id="connect-github-branch" value="main" required maxlength="120">
-                <p class="muted">Public repositories are supported here. Private repositories require an authenticated GitHub connection, which will be added to the source connection flow.</p>
+                <label for="connect-github-token">GitHub personal access token (private repositories only)</label>
+                <input id="connect-github-token" type="password" autocomplete="off" maxlength="500" placeholder="Optional for public repositories">
+                <p class="muted">For a private repository, use a fine-grained token with read-only Contents access to that repository. The token is encrypted before it is stored.</p>
                 <button class="primary-btn full-btn" type="submit">Connect and Deploy</button>
             </form>
         </div>
