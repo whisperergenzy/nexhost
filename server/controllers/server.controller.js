@@ -117,6 +117,32 @@ async function getInstallation(req, res) {
     }
 }
 
+
+async function connectGitHubSource(req, res) {
+    try {
+        const { sourceUrl, sourceBranch = "main" } = req.body || {};
+        if (!validateGitHubUrl(sourceUrl)) {
+            return res.status(400).json({ success: false, message: "Enter a valid GitHub repository URL." });
+        }
+        if (typeof sourceBranch !== "string" ||
+            !/^[A-Za-z0-9._/-]{1,120}$/.test(sourceBranch) ||
+            sourceBranch.includes("..")) {
+            return res.status(400).json({ success: false, message: "Invalid Git branch name." });
+        }
+        const jobId = await provisioning.enqueueGitHubSource(
+            req.params.id, req.user.id, sourceUrl.trim(), sourceBranch.trim()
+        );
+        if (!jobId) return res.status(404).json({ success: false, message: "Server not found." });
+        return res.status(202).json({ success: true, message: "GitHub source connected. Deployment is queued.", jobId });
+    } catch (error) {
+        if (error.code === "SERVER_SOURCE_ALREADY_SET") {
+            return res.status(409).json({ success: false, message: error.message });
+        }
+        console.error("[SERVER GITHUB SOURCE]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to connect GitHub source." });
+    }
+}
+
 async function uploadSource(req, res) {
     let archivePath;
     try {
@@ -231,4 +257,4 @@ async function deleteServer(req, res) {
     }
 }
 
-module.exports = { createServer, listServers, getServer, getInstallation, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer };
+module.exports = { createServer, listServers, getServer, getInstallation, connectGitHubSource, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer };
