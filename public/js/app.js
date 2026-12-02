@@ -946,6 +946,7 @@ function renderServers() {
                 ${server.status === "awaiting_source" ? '<p class="muted">Server installation is complete. Connect your application source when you are ready.</p><div class="server-card-actions"><button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Clone GitHub Repository</button><button class="small-btn" data-server-upload-trigger>Upload Files</button><input class="hidden" type="file" multiple data-server-source-upload></div>' : ""}
                 ${server.status === "failed" ? '<div class="server-card-actions"><button class="small-btn" data-server-retry="' + escapeHTML(server.id) + '">' + (server.source_type === "none" ? "Retry server installation" : "Retry source import") + '</button>' + (server.source_type !== "none" ? '<button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Change GitHub Source</button><button class="small-btn" data-server-upload-trigger>Upload Files</button><input class="hidden" type="file" multiple data-server-source-upload>' : '') + '</div>' : ""}
                 <div class="server-card-actions">
+                    ${server.source_type !== "none" ? '<button class="small-btn" data-server-files="' + escapeHTML(server.id) + '">Manage Files</button>' : ""}
                     <button class="small-btn" data-server-console="${escapeHTML(server.id)}">Open Console</button>
                 </div>
             </article>
@@ -2493,6 +2494,14 @@ document.addEventListener("click", async event => {
     const serverAction = event.target.closest("[data-server-action]");
     if (serverAction) {
         runServerAction(serverAction.dataset.serverId, serverAction.dataset.serverAction);
+        return;
+    }
+    const serverFiles = event.target.closest("[data-server-files]");
+    if (serverFiles) {
+        activeBotId = serverFiles.dataset.serverFiles;
+        fileManagerPath = "";
+        editingFilePath = "";
+        openDetails(activeBotId, "files");
         return;
     }
     const serverConsole = event.target.closest("[data-server-console]");
