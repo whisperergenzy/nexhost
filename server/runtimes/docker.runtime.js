@@ -344,7 +344,7 @@ async function startBotInternal(botId, ownerId) {
         ? PYTHON_RUNTIME_IMAGE
         : NODE_RUNTIME_IMAGE;
     const runtimeCommand = bot.runtime === "python"
-        ? ["python", "-u", entryFile, ...runtimeConfig.startupArgs]
+        ? [fs.existsSync(path.join(botDir, ".venv", "bin", "python")) ? "/app/.venv/bin/python" : "python", "-u", entryFile, ...runtimeConfig.startupArgs]
         : [`--max-old-space-size=${OLD_SPACE_MB}`, entryFile, ...runtimeConfig.startupArgs];
 
     if (
