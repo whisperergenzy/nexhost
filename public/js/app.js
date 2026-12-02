@@ -1351,34 +1351,72 @@ function updateConsoleProcessControls(status, busyAction = null) {
 async function processAction(id, action) {
     if (!id || !["start", "stop", "restart"].includes(action)) return;
     if (processAction.running) {
-        notify("A server action is already in progress. Please wait.");
+        notify("A server operation is already being handled. Please wait.");
         return;
     }
 
     processAction.running = true;
     const currentStatus = $("#console-process-status")?.textContent || "";
-    updateConsoleProcessControls(currentStatus.replace(/^●\\s*/, ""), action);
+    const transitional = action === "start" ? "STARTING" : action === "stop" ? "STOPPING" : "RESTARTING";
+    const statusElement = $("#console-process-status");
+    if (statusElement) {
+        statusElement.textContent = "● " + transitional;
+        statusElement.classList.remove("online");
+        statusElement.classList.add("offline");
+    }
+    updateConsoleProcessControls(transitional, action);
 
     try {
-        notify(action === "start" ? "Starting server. Dependency installation may take a while…" :
-            action === "stop" ? "Stopping server…" : "Restarting server…");
-
         const result = await api(`/bots/${encodeURIComponent(id)}/${action}`, {
             method: "POST"
         });
+        notify(result.message || `${action[0].toUpperCase() + action.slice(1)} request accepted.`);
 
-        notify(result.message || `Server ${action} completed.`);
+        // Lifecycle endpoints acknowledge immediately. Poll the lightweight status
+        // endpoint while the operation runs; never keep the user waiting on a long
+        // dependency installation HTTP request.
+        const deadline = Date.now() + 5 * 60 * 1000;
+        let finalStatus = transitional.toLowerCase();
+        while (Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 900));
+            const statusResult = await api(`/bots/${encodeURIComponent(id)}/status`);
+            finalStatus = String(statusResult.process?.status || "unknown").toLowerCase();
+
+            if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
+                const current = $("#console-process-status");
+                if (current) {
+                    current.textContent = "● " + finalStatus.toUpperCase();
+                    current.classList.toggle("online", finalStatus === "running");
+                    current.classList.toggle("offline", finalStatus !== "running");
+                }
+                updateConsoleProcessControls(finalStatus);
+            }
+
+            if (!["starting", "restarting", "stopping"].includes(finalStatus)) break;
+        }
+
+        if (["starting", "restarting", "stopping"].includes(finalStatus)) {
+            notify("The operation is still running. You can keep using the console; status will continue updating.");
+        } else if (finalStatus === "running" && action !== "stop") {
+            notify("Server is running.");
+        } else if (finalStatus === "stopped" && action === "stop") {
+            notify("Server stopped.");
+        } else if (["crashed", "failed", "unknown"].includes(finalStatus)) {
+            notify("Server operation did not complete successfully. Check the console logs.");
+        }
+
         await loadBots();
-
         if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
             await Promise.all([loadBotLogs(), loadBotConsoleResources()]);
         }
     } catch (error) {
         notify(error.message || `Unable to ${action} server.`);
+        if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
+            await loadBotConsoleResources();
+        }
     } finally {
         processAction.running = false;
         if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
-            updateConsoleProcessControls(currentStatus.replace(/^●\\s*/, ""));
             await loadBotConsoleResources();
         }
     }
