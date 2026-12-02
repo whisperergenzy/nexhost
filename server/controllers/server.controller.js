@@ -256,6 +256,25 @@ async function retryServer(req, res) {
     }
 }
 
+async function renameServer(req, res) {
+    try {
+        const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+        if (!name || name.length > 80 || /[\\/\\\\\\0-\\x1f]/.test(name)) {
+            return res.status(400).json({ success: false, message: "Server name must be 1–80 characters and cannot contain path separators or control characters." });
+        }
+        const result = await query(
+            "UPDATE servers SET name = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND owner_id = $3 RETURNING id, name",
+            [name, req.params.id, req.user.id]
+        );
+        if (!result.rowCount) return res.status(404).json({ success: false, message: "Server not found." });
+        await query("UPDATE bots SET name = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND user_id = $3", [name, req.params.id, req.user.id]);
+        return res.json({ success: true, message: "Server renamed.", server: result.rows[0] });
+    } catch (error) {
+        console.error("[SERVER RENAME]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to rename server." });
+    }
+}
+
 async function deleteServer(req, res) {
     try {
         const server = await provisioning.getServer(req.params.id, req.user.id);
@@ -280,4 +299,4 @@ async function deleteServer(req, res) {
     }
 }
 
-module.exports = { createServer, listServers, getServer, getInstallation, connectGitHubSource, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer };
+module.exports = { createServer, listServers, getServer, getInstallation, connectGitHubSource, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer, renameServer };
