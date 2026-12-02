@@ -30,11 +30,7 @@ function createServer(req, res) {
         const {
             name,
             applicationType = "other",
-            runtime = "node",
-            entryFile = runtime === "python" ? "main.py" : "index.js",
-            sourceType,
-            sourceUrl,
-            sourceBranch = "main"
+            runtime = "node"
         } = req.body || {};
 
         if (typeof name !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9 _-]{2,47}$/.test(name.trim())) {
@@ -46,23 +42,9 @@ function createServer(req, res) {
         if (!RUNTIMES.has(runtime)) {
             return res.status(400).json({ success: false, message: "Choose Node.js or Python." });
         }
-        const validEntry = runtime === "node"
-            ? /^[A-Za-z0-9_.-]+\.(?:[cm]?js)$/.test(entryFile)
-            : /^[A-Za-z0-9_.-]+\.py$/.test(entryFile);
-        if (typeof entryFile !== "string" || entryFile.length > 120 || !validEntry || entryFile.includes("..") || entryFile.includes("/")) {
-            return res.status(400).json({ success: false, message: runtime === "node" ? "Enter a valid JavaScript entry filename." : "Enter a valid Python entry filename." });
-        }
-        if (!["github", "zip"].includes(sourceType)) {
-            return res.status(400).json({ success: false, message: "Choose GitHub repository or ZIP upload as the source." });
-        }
-        if (sourceType === "github" && !validateGitHubUrl(sourceUrl)) {
-            return res.status(400).json({ success: false, message: "Enter a public GitHub repository URL." });
-        }
-        if (typeof sourceBranch !== "string" || !/^[A-Za-z0-9._/-]{1,120}$/.test(sourceBranch) || sourceBranch.includes("..")) {
-            return res.status(400).json({ success: false, message: "Invalid Git branch name." });
-        }
 
         const id = crypto.randomUUID();
+        const entryFile = runtime === "python" ? "main.py" : "index.js";
         await resourceQuotaService.createBotRecord({
             id,
             ownerId: req.user.id,
@@ -74,15 +56,12 @@ function createServer(req, res) {
         let server;
         try {
             server = await provisioning.createServer({
-            id,
-            ownerId: req.user.id,
-            name: name.trim(),
-            applicationType,
-            runtime,
-            entryFile,
-            sourceType,
-            sourceUrl: sourceType === "github" ? sourceUrl.trim() : null,
-            sourceBranch: sourceType === "github" ? sourceBranch : null
+                id,
+                ownerId: req.user.id,
+                name: name.trim(),
+                applicationType,
+                runtime,
+                entryFile
             });
         } catch (error) {
             await query("DELETE FROM bots WHERE id = $1 AND owner_id = $2", [id, req.user.id]).catch(() => {});
@@ -91,7 +70,7 @@ function createServer(req, res) {
 
         return res.status(201).json({
             success: true,
-            message: sourceType === "zip" ? "Server created. Upload its ZIP source to queue installation." : "Server created and provisioning job queued.",
+            message: "Server created. Connect a source whenever you are ready to deploy an application.",
             server
         });
     })().catch(error => {
