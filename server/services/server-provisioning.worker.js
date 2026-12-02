@@ -7,6 +7,7 @@ const { uploadBotArchive } = require("./bot-upload.service");
 const runtimeManager = require("../runtimes");
 const { sendServerReadyEmail, sendServerCreatedEmail } = require("./email.service");
 const botConfigService = require("./bot-config.service");
+const storage = require("../../storage/paths");
 
 const WORKER_ID = `server-worker-${process.pid}-${crypto.randomUUID().slice(0, 8)}`;
 const POLL_INTERVAL_MS = 2500;
@@ -40,7 +41,7 @@ async function setPhase(serverId, jobId, status, progress, message) {
 async function claimJob() {
     return withTransaction(async client => {
         const result = await client.query(`
-            SELECT j.id AS job_id, j.server_id
+            SELECT j.id AS job_id, j.server_id, j.job_type
             FROM server_provisioning_jobs j
             WHERE j.status = 'queued' AND j.available_at <= CURRENT_TIMESTAMP
             ORDER BY j.created_at
@@ -61,76 +62,40 @@ async function claimJob() {
 }
 
 async function failJob(job, error) {
-    const message = String(error?.message || error || "Provisioning failed").slice(0, 1800);
-    const state = await query(
-        "SELECT attempts, max_attempts FROM server_provisioning_jobs WHERE id = $1",
-        [job.job_id]
-    );
-    const attempts = Number(state.rows[0]?.attempts || 1);
-    const maxAttempts = Number(state.rows[0]?.max_attempts || 3);
-    const retry = attempts < maxAttempts;
-    const delayMs = Math.min(5 * 60 * 1000, 15000 * (2 ** Math.max(0, attempts - 1)));
-
+    const message = String(error?.message || error || "Operation failed").slice(0, 1800);
+    const failedStatus = job.job_type === "server_install" ? "Server installation failed" : "Source import failed";
     await withTransaction(async client => {
-        if (retry) {
-            await client.query(`
-                UPDATE servers SET status = 'queued', progress = 0,
-                    status_message = $1, failure_message = $2,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = $3
-            `, [`Installation failed; retry ${attempts + 1} of ${maxAttempts} is scheduled`, message, job.server_id]);
-            await client.query(`
-                UPDATE bots SET status = 'stopped', updated_at = CURRENT_TIMESTAMP
-                WHERE id = $1
-            `, [job.server_id]);
-            await client.query(`
-                UPDATE deployments SET status = 'failed', finished_at = CURRENT_TIMESTAMP,
-                    error_message = $1
-                WHERE bot_id = $2 AND status IN ('queued', 'installing', 'starting', 'stopped')
-            `, [message, job.server_id]);
-            await client.query(`
-                UPDATE server_provisioning_jobs
-                SET status = 'queued', last_error = $1,
-                    available_at = CURRENT_TIMESTAMP + ($2 * INTERVAL '1 millisecond'),
-                    locked_at = NULL, locked_by = NULL, updated_at = CURRENT_TIMESTAMP
-                WHERE id = $3
-            `, [message, delayMs, job.job_id]);
-        } else {
-            await client.query(`
-                UPDATE servers SET status = 'failed', progress = 100,
-                    status_message = 'Installation failed after retry attempts',
-                    failure_message = $1, updated_at = CURRENT_TIMESTAMP
-                WHERE id = $2
-            `, [message, job.server_id]);
-            await client.query(`
-                UPDATE bots SET status = 'crashed', updated_at = CURRENT_TIMESTAMP
-                WHERE id = $1 AND status <> 'running'
-            `, [job.server_id]);
-            await client.query(`
-                UPDATE deployments SET status = 'failed', finished_at = CURRENT_TIMESTAMP,
-                    error_message = $1
-                WHERE bot_id = $2 AND status IN ('queued', 'installing', 'starting', 'stopped')
-            `, [message, job.server_id]);
-            await client.query(`
-                UPDATE server_provisioning_jobs
-                SET status = 'failed', last_error = $1, locked_at = NULL,
-                    locked_by = NULL, updated_at = CURRENT_TIMESTAMP
-                WHERE id = $2
-            `, [message, job.job_id]);
-        }
+        await client.query(`
+            UPDATE servers SET status = 'failed', progress = 0,
+                status_message = $1, failure_message = $2,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = $3
+        `, [failedStatus, message, job.server_id]);
+        await client.query(`
+            UPDATE bots SET status = 'stopped', updated_at = CURRENT_TIMESTAMP
+            WHERE id = $1 AND status <> 'running'
+        `, [job.server_id]);
+        await client.query(`
+            UPDATE deployments SET status = 'failed', finished_at = CURRENT_TIMESTAMP,
+                error_message = $1
+            WHERE bot_id = $2 AND status IN ('queued', 'installing', 'starting', 'stopped')
+        `, [message, job.server_id]);
+        await client.query(`
+            UPDATE server_provisioning_jobs
+            SET status = 'failed', last_error = $1, locked_at = NULL,
+                locked_by = NULL, updated_at = CURRENT_TIMESTAMP
+            WHERE id = $2
+        `, [message, job.job_id]);
         await client.query(`
             INSERT INTO server_installation_events
                 (server_id, job_id, phase, message, level, progress)
-            VALUES ($1, $2, $3, $4, $5, $6)
-        `, [job.server_id, job.job_id, retry ? "retry" : "failed",
-            retry ? `Attempt ${attempts} failed; retry scheduled: ${message}` : message,
-            retry ? "warning" : "error", retry ? 0 : 100]);
+            VALUES ($1, $2, 'failed', $3, 'error', 0)
+        `, [job.server_id, job.job_id, message]);
     });
-    console.error("[SERVER PROVISIONING]", job.server_id, retry ? "retry scheduled:" : "failed:", message);
+    console.error("[SERVER WORKER]", job.job_type, job.server_id, "failed:", message);
 }
 
-async function processJob(job) {
-    let deployment = null;
+async function loadServerForJob(serverId) {
     const result = await query(`
         SELECT s.*, b.owner_id AS bot_owner_id, b.name AS bot_name,
                b.runtime AS bot_runtime, b.entry_file AS bot_entry_file,
@@ -139,10 +104,67 @@ async function processJob(job) {
         JOIN bots b ON b.id = s.bot_id
         JOIN users u ON u.id = s.owner_id
         WHERE s.id = $1
-    `, [job.server_id]);
+    `, [serverId]);
     const server = result.rows[0];
     if (!server) throw new Error("Server or associated runtime record no longer exists.");
+    return server;
+}
 
+async function completeJob(job, serverId, status, message) {
+    await withTransaction(async client => {
+        await client.query(`
+            UPDATE servers SET status = $1, progress = 100,
+                status_message = $2, failure_message = NULL,
+                ready_at = CASE WHEN $1 = 'awaiting_source' THEN CURRENT_TIMESTAMP ELSE ready_at END,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = $3
+        `, [status, message, serverId]);
+        await client.query(`
+            UPDATE server_provisioning_jobs
+            SET status = 'completed', locked_at = NULL, locked_by = NULL,
+                last_error = NULL, updated_at = CURRENT_TIMESTAMP
+            WHERE id = $1
+        `, [job.job_id]);
+        await client.query(`
+            INSERT INTO server_installation_events
+                (server_id, job_id, phase, message, level, progress)
+            VALUES ($1, $2, 'completed', $3, 'success', 100)
+        `, [serverId, job.job_id, message]);
+    });
+}
+
+async function processServerInstall(job) {
+    const server = await loadServerForJob(job.server_id);
+    await setPhase(server.id, job.job_id, "provisioning", 20, "Preparing isolated server storage");
+    const directories = [
+        storage.bots,
+        storage.snapshots,
+        storage.logs,
+        require("node:path").join(storage.bots, server.bot_id),
+        require("node:path").join(storage.snapshots, server.bot_id)
+    ];
+    for (let index = 0; index < directories.length; index++) {
+        await fs.mkdir(directories[index], { recursive: true, mode: 0o700 });
+        const progress = 20 + Math.round(((index + 1) / directories.length) * 65);
+        await setPhase(server.id, job.job_id, "installing", progress,
+            index < 3 ? "Preparing persistent storage" : "Preparing isolated server workspace");
+    }
+    const checkFile = require("node:path").join(storage.bots, server.bot_id, ".nexhost-write-check");
+    await fs.writeFile(checkFile, "ok", { flag: "w", mode: 0o600 });
+    await fs.rm(checkFile, { force: true });
+    await query("UPDATE bots SET status = 'stopped', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [server.bot_id]);
+    await completeJob(job, server.id, "awaiting_source",
+        "Server installation completed. Connect a GitHub repository or upload a ZIP to add your application.");
+    await query(`
+        INSERT INTO server_notification_attempts (server_id, notification_type, recipient, status)
+        VALUES ($1, 'created', $2, 'queued')
+        ON CONFLICT (server_id, notification_type) DO NOTHING
+    `, [server.id, server.owner_email]);
+    console.log("[SERVER INSTALL] Workspace ready:", server.id);
+}
+
+async function processSourceImport(job) {
+    const server = await loadServerForJob(job.server_id);
     const bot = {
         id: server.bot_id,
         owner_id: server.bot_owner_id,
@@ -150,11 +172,10 @@ async function processJob(job) {
         runtime: server.bot_runtime,
         entry_file: server.bot_entry_file
     };
-
     let archive;
     let gitMetadata = null;
     if (server.source_type === "github") {
-        await setPhase(server.id, job.job_id, "provisioning", 10, "Downloading GitHub repository");
+        await setPhase(server.id, job.job_id, "provisioning", 10, "Connecting to GitHub and downloading repository");
         const githubToken = server.source_token_ciphertext
             ? botConfigService.decryptSecret({
                 iv: server.source_token_iv,
@@ -169,87 +190,43 @@ async function processJob(job) {
         );
         archive = imported.buffer;
         gitMetadata = imported;
+        await setPhase(server.id, job.job_id, "provisioning", 30, "Repository downloaded. Preparing application files");
     } else if (server.source_type === "zip" && server.source_archive_path) {
-        await setPhase(server.id, job.job_id, "provisioning", 10, "Preparing uploaded ZIP source");
+        await setPhase(server.id, job.job_id, "provisioning", 10, "Reading uploaded ZIP archive");
         archive = await fs.readFile(server.source_archive_path);
     } else {
-        throw new Error("Server source is missing or unsupported.");
+        throw new Error("No valid GitHub repository or ZIP source was provided.");
     }
 
-    await setPhase(server.id, job.job_id, "installing", 35, "Extracting source and installing dependencies");
-    deployment = gitMetadata
+    await setPhase(server.id, job.job_id, "installing", 45, "Extracting files and checking the application entry file");
+    const deployment = gitMetadata
         ? await deploymentService.createGitDeployment(bot.id, archive, {
             repoUrl: gitMetadata.repoUrl,
             branch: gitMetadata.branch,
             commitSha: gitMetadata.commitSha
         })
         : await deploymentService.createUploadDeployment(bot.id, archive);
-
     const uploaded = await uploadBotArchive(bot, archive, deployment, {
         stripRoot: Boolean(gitMetadata)
     });
-
     await query(`
         UPDATE deployments
         SET status = 'stopped', finished_at = CURRENT_TIMESTAMP
         WHERE id = $1
     `, [deployment.id]);
-
-    await query("UPDATE bots SET updated_at = CURRENT_TIMESTAMP WHERE id = $1", [bot.id]);
-    await setPhase(server.id, job.job_id, "starting", 85, "Starting application and checking runtime");
-    await runtimeManager.startBot(bot.id, server.owner_id);
-
-    // A detached Docker start only proves that the container was created.
-    // Give the application a short stabilization window and verify that its
-    // main process is still alive before declaring provisioning successful.
-    const startupGraceMs = Math.max(
-        1000,
-        Math.min(15000, Number(process.env.SERVER_STARTUP_GRACE_MS) || 5000)
-    );
-    await new Promise(resolve => setTimeout(resolve, startupGraceMs));
-    const runtimeStatus = await runtimeManager.getBotStatus(bot.id, server.owner_id);
-    if (!runtimeStatus || runtimeStatus.status !== "running" || runtimeStatus.running === false) {
-        const error = new Error(
-            runtimeStatus?.status === "crashed"
-                ? "Application process exited during startup. Check the server console logs and entry file."
-                : `Application did not remain running during startup (status: ${runtimeStatus?.status || "unknown"}).`
-        );
-        error.code = "SERVER_STARTUP_UNSTABLE";
-        throw error;
-    }
-
-    await withTransaction(async client => {
-        await client.query(`
-            UPDATE servers SET status = 'ready', progress = 100,
-                status_message = 'Application started successfully',
-                failure_message = NULL, ready_at = CURRENT_TIMESTAMP,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = $1
-        `, [server.id]);
-        await client.query(`
-            UPDATE server_provisioning_jobs
-            SET status = 'completed', locked_at = NULL, locked_by = NULL,
-                last_error = NULL, updated_at = CURRENT_TIMESTAMP
-            WHERE id = $1
-        `, [job.job_id]);
-        await client.query(`
-            INSERT INTO server_installation_events
-                (server_id, job_id, phase, message, level, progress)
-            VALUES ($1, $2, 'ready', 'Application started and passed runtime verification', 'success', 100)
-        `, [server.id, job.job_id]);
-        await client.query(`
-            INSERT INTO server_notification_attempts
-                (server_id, notification_type, recipient, status)
-            VALUES ($1, 'ready', $2, 'queued')
-            ON CONFLICT (server_id, notification_type) DO NOTHING
-        `, [server.id, server.owner_email]);
-    });
-
+    await query("UPDATE bots SET status = 'stopped', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [bot.id]);
+    await completeJob(job, server.id, "stopped",
+        "Source imported successfully. Your application is stopped. Press Start when you are ready to run it.");
     if (server.source_archive_path) {
         await fs.rm(server.source_archive_path, { force: true }).catch(() => {});
     }
+    console.log("[SOURCE IMPORT] Files imported:", server.id, uploaded.files, "files");
+}
 
-    console.log("[SERVER PROVISIONING] Ready:", server.id, uploaded.files, "files");
+async function processJob(job) {
+    if (job.job_type === "server_install") return processServerInstall(job);
+    if (job.job_type === "source_import") return processSourceImport(job);
+    throw new Error(`Unsupported server job type: ${job.job_type}`);
 }
 
 async function runNotifications() {
