@@ -7,6 +7,7 @@ const resourceQuotaService = require("../services/resource-quota.service");
 const { query } = require("../../database/postgres");
 const runtimeManager = require("../runtimes");
 const botDeletionService = require("../services/bot-deletion.service");
+const botConfigService = require("../services/bot-config.service");
 
 const APPLICATION_TYPES = new Set(["bot", "web", "api", "other"]);
 const RUNTIMES = new Set(["node", "python"]);
@@ -120,7 +121,7 @@ async function getInstallation(req, res) {
 
 async function connectGitHubSource(req, res) {
     try {
-        const { sourceUrl, sourceBranch = "main" } = req.body || {};
+        const { sourceUrl, sourceBranch = "main", sourceToken = "" } = req.body || {};
         if (!validateGitHubUrl(sourceUrl)) {
             return res.status(400).json({ success: false, message: "Enter a valid GitHub repository URL." });
         }
@@ -129,8 +130,15 @@ async function connectGitHubSource(req, res) {
             sourceBranch.includes("..")) {
             return res.status(400).json({ success: false, message: "Invalid Git branch name." });
         }
+        if (typeof sourceToken !== "string" || sourceToken.length > 500 ||
+            /[\\u0000-\\u0020\\u007f]/.test(sourceToken)) {
+            return res.status(400).json({ success: false, message: "Invalid GitHub access token." });
+        }
+        const encryptedToken = sourceToken
+            ? botConfigService.encryptSecret(sourceToken)
+            : null;
         const jobId = await provisioning.enqueueGitHubSource(
-            req.params.id, req.user.id, sourceUrl.trim(), sourceBranch.trim()
+            req.params.id, req.user.id, sourceUrl.trim(), sourceBranch.trim(), encryptedToken
         );
         if (!jobId) return res.status(404).json({ success: false, message: "Server not found." });
         return res.status(202).json({ success: true, message: "GitHub source connected. Deployment is queued.", jobId });
