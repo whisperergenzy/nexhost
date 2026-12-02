@@ -2258,15 +2258,47 @@ async function loadAllDeployments() {
 async function checkSession() {
     if (!token) {
         showAuth();
+        showAuthPanel("login");
         return;
     }
 
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+
     try {
-        const result = await api("/auth/me");
+        const result = await api("/auth/me", { signal: controller.signal });
+        if (!result?.user) {
+            throw new Error("The session response did not include an account.");
+        }
+
         currentUser = result.user;
-        showDashboard();
-    } catch {
-        logout(false);
+        await showDashboard();
+    } catch (error) {
+        // A network/database restart must not leave the initial loading screen
+        // visible indefinitely or erase a still-valid token.
+        if (error.name === "AbortError") {
+            console.error("[SESSION] Restore request timed out.");
+            showAuth();
+            showAuthPanel("login");
+            $("#auth-error").textContent =
+                "NEXHOST could not restore your session. The server may still be starting. Please sign in again or reload this page.";
+            return;
+        }
+
+        if (error.data?.success === false || /401|403/.test(String(error.message))) {
+            logout(false);
+            showAuthPanel("login");
+            return;
+        }
+
+        console.error("[SESSION] Restore failed:", error);
+        showAuth();
+        showAuthPanel("login");
+        $("#auth-error").textContent =
+            "Unable to restore your session. Check that the NEXHOST server is running, then try again.";
+    } finally {
+        clearTimeout(timeout);
+        $("#session-loading")?.classList.add("hidden");
     }
 }
 
