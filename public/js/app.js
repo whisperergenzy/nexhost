@@ -2249,12 +2249,20 @@ async function loadBotConfig() {
         $("#node-version-field").classList.toggle("hidden", isPython);
         $("#python-version-field").classList.toggle("hidden", !isPython);
         entryInput.placeholder = isPython ? "main.py" : "index.js";
-        $("#config-command-preview").textContent = isPython
-            ? "python " + (entryInput.value || "main.py")
-            : "node " + (entryInput.value || "index.js");
+        const command = isPython ? "python " : "node ";
+        const argsText = $("#startup-args").value.split(/\r?\n/).filter(Boolean);
+        $("#config-command-preview").textContent =
+            command + (entryInput.value || (isPython ? "main.py" : "index.js")) +
+            (argsText.length ? " " + argsText.map(value => JSON.stringify(value)).join(" ") : "");
     };
-    runtimeSelect.addEventListener("change", updateRuntimeFields);
+    runtimeSelect.addEventListener("change", () => {
+        const isPython = runtimeSelect.value === "python";
+        if (isPython && !/\.py$/i.test(entryInput.value)) entryInput.value = "main.py";
+        if (!isPython && !/\.(?:js|cjs|mjs)$/i.test(entryInput.value)) entryInput.value = "index.js";
+        updateRuntimeFields();
+    });
     entryInput.addEventListener("input", updateRuntimeFields);
+    $("#startup-args").addEventListener("input", updateRuntimeFields);
     updateRuntimeFields();
 }
 
