@@ -324,6 +324,7 @@ const MIGRATIONS = [
             await client.query(`
                 CREATE TABLE IF NOT EXISTS servers (
                     id TEXT PRIMARY KEY,
+                    bot_id TEXT NOT NULL UNIQUE REFERENCES bots(id) ON DELETE CASCADE,
                     owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     name TEXT NOT NULL,
                     application_type TEXT NOT NULL
