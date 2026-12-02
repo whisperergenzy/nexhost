@@ -3184,3 +3184,14 @@ html {
 .server-menu button:hover{background:rgba(148,163,184,.12)}
 .server-menu button.danger{color:#ef6464}
 .server-menu-trigger:focus-visible,.server-menu button:focus-visible{outline:2px solid var(--accent,#8b5cf6);outline-offset:2px}
+
+
+.fm-file-actions { display:flex; align-items:center; justify-content:flex-end; gap:6px; }
+.fm-file-actions .small-btn { min-height:30px; padding:5px 9px; font-size:11px; }
+.fm-toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.fm-file-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto auto; align-items:center; gap:12px; }
+@media(max-width:640px) {
+    .fm-file-row { grid-template-columns:minmax(0,1fr) auto; gap:8px; }
+    .fm-file-date { display:none; }
+    .fm-file-actions { grid-column:1 / -1; justify-content:flex-end; }
+}
