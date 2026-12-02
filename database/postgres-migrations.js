@@ -412,6 +412,24 @@ const MIGRATIONS = [
             `);
         }
     },
+    {
+        version: 15,
+        name: "separate server creation from application deployment",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE servers
+                    DROP CONSTRAINT IF EXISTS servers_source_type_check;
+                ALTER TABLE servers
+                    ADD CONSTRAINT servers_source_type_check
+                    CHECK (source_type IN ('none', 'github', 'zip'));
+                ALTER TABLE server_notification_attempts
+                    DROP CONSTRAINT IF EXISTS server_notification_attempts_notification_type_check;
+                ALTER TABLE server_notification_attempts
+                    ADD CONSTRAINT server_notification_attempts_notification_type_check
+                    CHECK (notification_type IN ('created', 'ready'));
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {
