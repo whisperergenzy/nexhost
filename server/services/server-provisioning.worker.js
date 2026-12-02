@@ -4,7 +4,6 @@ const { query, withTransaction } = require("../../database/postgres");
 const { downloadGitHubRepository } = require("./github-import.service");
 const deploymentService = require("./deployment.service");
 const { uploadBotArchive } = require("./bot-upload.service");
-const runtimeManager = require("../runtimes");
 const { sendServerReadyEmail, sendServerCreatedEmail } = require("./email.service");
 const botConfigService = require("./bot-config.service");
 const storage = require("../../storage/paths");
