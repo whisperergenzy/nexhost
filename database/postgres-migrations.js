@@ -486,6 +486,29 @@ const MIGRATIONS = [
             `);
         }
     },
+    {
+        version: 19,
+        name: "staged application configuration and audit history",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE bots
+                    ADD COLUMN IF NOT EXISTS node_version TEXT NOT NULL DEFAULT '22',
+                    ADD COLUMN IF NOT EXISTS python_version TEXT NOT NULL DEFAULT '3.12';
+
+                CREATE TABLE IF NOT EXISTS bot_configuration_history (
+                    id BIGSERIAL PRIMARY KEY,
+                    bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+                    actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+                    change_type TEXT NOT NULL,
+                    summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_bot_config_history_bot
+                    ON bot_configuration_history(bot_id, created_at DESC);
+            `);
+        }
+    },
 
 ];
 
