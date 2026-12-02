@@ -2899,9 +2899,11 @@ async function loadOwnerDashboard() {
 
     const customerList = $("#owner-customers-list");
     const ticketList = $("#owner-tickets-list");
+    const restrictedList = $("#owner-restricted-emails-list");
 
     customerList.innerHTML = '<tr><td colspan="7">Loading registered users...</td></tr>';
     ticketList.innerHTML = '<tr><td colspan="6">Loading tickets...</td></tr>';
+    if (restrictedList) restrictedList.innerHTML = '<tr><td colspan="5">Loading restricted addresses...</td></tr>';
 
     try {
         const result = await api("/support/owner/dashboard");
@@ -2951,6 +2953,22 @@ async function loadOwnerDashboard() {
             }).join("");
         }
 
+        if (restrictedList) {
+            if (!result.restrictedEmails || !result.restrictedEmails.length) {
+                restrictedList.innerHTML = '<tr><td colspan="5">No email addresses are currently restricted.</td></tr>';
+            } else {
+                restrictedList.innerHTML = result.restrictedEmails.map(item => `
+                    <tr>
+                        <td>${escapeHTML(item.email)}</td>
+                        <td>${escapeHTML(item.action === "delete" ? "Deleted account" : "Banned account")}</td>
+                        <td>${escapeHTML(item.reason || "Possible violation of NEXHOST Terms of Service or platform safety requirements.")}</td>
+                        <td>${dateText(item.created_at)}</td>
+                        <td><button class="small-btn" data-owner-grant="${escapeHTML(item.email)}">Grant access</button></td>
+                    </tr>
+                `).join("");
+            }
+        }
+
         if (!result.recentTickets || !result.recentTickets.length) {
             ticketList.innerHTML =
                 '<tr><td colspan="6">No support tickets yet.</td></tr>';
@@ -2986,6 +3004,7 @@ async function loadOwnerDashboard() {
 
         ticketList.innerHTML =
             '<tr><td colspan="6">Unable to load tickets. Refresh to retry.</td></tr>';
+        if (restrictedList) restrictedList.innerHTML = '<tr><td colspan="5">Unable to load restricted addresses.</td></tr>';
     }
 }
 
@@ -2998,7 +3017,7 @@ async function banOwnerCustomer(userId) {
             method: "POST",
             body: JSON.stringify({ reason })
         });
-        notify(result.message || "User banned.");
+        notify((result.message || "User banned.") + (result.emailSent ? " Notification email sent." : " Warning: notification email could not be sent."));
         await loadOwnerDashboard();
     } catch (error) {
         notify(error.message);
@@ -3008,8 +3027,8 @@ async function banOwnerCustomer(userId) {
 async function unbanOwnerCustomer(userId) {
     if (!confirm("Unban this user and allow them to sign in again?")) return;
     try {
-        await api(`/support/owner/users/${encodeURIComponent(userId)}/unban`, { method: "POST" });
-        notify("User unbanned.");
+        const result = await api(`/support/owner/users/${encodeURIComponent(userId)}/unban`, { method: "POST" });
+        notify((result.message || "User unbanned.") + (result.emailSent ? " Restoration email sent." : " Warning: restoration email could not be sent."));
         await loadOwnerDashboard();
     } catch (error) {
         notify(error.message);
@@ -3017,12 +3036,28 @@ async function unbanOwnerCustomer(userId) {
 }
 
 async function deleteOwnerCustomer(userId, email) {
-    const confirmation = prompt(`Permanently delete ${email} and all of their hosted servers and account data? Type DELETE to confirm:`);
+    const reason = prompt("Reason for deleting this account (included in the notification email):", "Possible violation of NEXHOST Terms of Service.");
+    if (reason === null) return;
+    const confirmation = prompt(`Permanently delete ${email} and all hosted servers and account data? Type DELETE to confirm:`);
     if (confirmation !== "DELETE") return;
-    if (!confirm("This permanently deletes the account and hosted resources. This cannot be undone. Continue?")) return;
+    if (!confirm("This permanently deletes the account and hosted resources and blocks this email address from registering again. Continue?")) return;
     try {
-        const result = await api(`/support/owner/users/${encodeURIComponent(userId)}`, { method: "DELETE", body: JSON.stringify({ confirmation: "DELETE" }) });
-        notify(result.message || "User account deleted.");
+        const result = await api(`/support/owner/users/${encodeURIComponent(userId)}`, { method: "DELETE", body: JSON.stringify({ confirmation: "DELETE", reason }) });
+        notify((result.message || "User account deleted.") + (result.emailSent ? " Notification email sent." : " Warning: notification email could not be sent."));
+        await loadOwnerDashboard();
+    } catch (error) {
+        notify(error.message);
+    }
+}
+
+async function grantOwnerEmailAccess(email) {
+    if (!confirm(`Grant ${email} access to NEXHOST again? This removes the registration block.`)) return;
+    try {
+        const result = await api("/support/owner/restricted-emails/grant", {
+            method: "POST",
+            body: JSON.stringify({ email })
+        });
+        notify((result.message || "Email access granted.") + (result.emailSent ? " Notification email sent." : " Warning: notification email could not be sent."));
         await loadOwnerDashboard();
     } catch (error) {
         notify(error.message);
@@ -3050,6 +3085,8 @@ document.addEventListener("click", event => {
     if (unban) { unbanOwnerCustomer(unban.dataset.ownerUnban); return; }
     const remove = event.target.closest("[data-owner-delete]");
     if (remove) { deleteOwnerCustomer(remove.dataset.ownerDelete, remove.dataset.ownerEmail); return; }
+    const grant = event.target.closest("[data-owner-grant]");
+    if (grant) { grantOwnerEmailAccess(grant.dataset.ownerGrant); return; }
 
     const refresh = event.target.closest("[data-owner-refresh]");
 
