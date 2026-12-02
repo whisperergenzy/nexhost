@@ -112,7 +112,8 @@ async function findSession(token) {
             sessions.user_id,
             users.email,
             users.role,
-            users.deletion_pending
+            users.deletion_pending,
+            users.banned_at
         FROM sessions
         JOIN users ON users.id = sessions.user_id
         WHERE sessions.token_hash = $1
