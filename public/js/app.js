@@ -3010,7 +3010,7 @@ async function loadOwnerDashboard() {
 
 async function banOwnerCustomer(userId) {
     if (!confirm("Ban this user, revoke their sessions, and stop their hosted servers?")) return;
-    const reason = prompt("Optional reason for banning this account:", "");
+    const reason = prompt("Reason for restricting this account (included in the notification email):", "Possible violation of NEXHOST Terms of Service.");
     if (reason === null) return;
     try {
         const result = await api(`/support/owner/users/${encodeURIComponent(userId)}/ban`, {
