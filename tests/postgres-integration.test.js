@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Pool } = require("pg");
-const { runPostgresMigrations } = require("../database/postgres-migrations");
+const { MIGRATIONS, runPostgresMigrations } = require("../database/postgres-migrations");
 
 const enabled = process.env.POSTGRES_INTEGRATION === "true" &&
     typeof process.env.DATABASE_URL === "string" &&
@@ -43,7 +43,7 @@ test("real PostgreSQL applies all migrations and reruns idempotently", {
         await runPostgresMigrations(database);
         const result = await pool.query("SELECT version FROM schema_migrations ORDER BY version");
         assert.deepEqual(result.rows.map(row => Number(row.version)),
-            Array.from({ length: 13 }, (_, index) => index + 1));
+            MIGRATIONS.map(migration => migration.version));
 
         const before = await pool.query("SELECT COUNT(*)::int AS count FROM schema_migrations");
         await runPostgresMigrations(database);
