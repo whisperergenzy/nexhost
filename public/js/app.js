@@ -1027,7 +1027,7 @@ async function uploadServerSource(serverId, file) {
                 if (!event.lengthComputable || !server) return;
                 server.status = "provisioning";
                 server.source_type = "zip";
-                server.progress = Math.min(20, Math.round((event.loaded / event.total) * 20));
+                server.progress = Math.min(8, Math.round((event.loaded / event.total) * 8));
                 server.status_message = `Uploading ZIP archive (${Math.round((event.loaded / event.total) * 100)}%)`;
                 renderServers();
             });
