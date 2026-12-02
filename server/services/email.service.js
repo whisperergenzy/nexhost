@@ -68,7 +68,7 @@ function createTransporter(config) {
 }
 
 async function sendAccountStatusEmail(email, { action, reason }) {
-    if (typeof email !== "string" || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    if (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         throw new Error("A valid account email address is required.");
     }
     if (!["banned", "deleted", "restored"].includes(action)) {
@@ -120,7 +120,7 @@ async function sendAccountStatusEmail(email, { action, reason }) {
         content.apology,
         "",
         "NEXHOST Support"
-    ].join("\\n");
+    ].join("\n");
 
     await transporter.sendMail({
         from: config.from,
