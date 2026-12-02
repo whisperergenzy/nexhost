@@ -2993,11 +2993,11 @@ async function banOwnerCustomer(userId) {
     const reason = prompt("Optional reason for banning this account:", "");
     if (reason === null) return;
     try {
-        await api(`/support/owner/users/${encodeURIComponent(userId)}/ban`, {
+        const result = await api(`/support/owner/users/${encodeURIComponent(userId)}/ban`, {
             method: "POST",
             body: JSON.stringify({ reason })
         });
-        notify("User banned and signed out.");
+        notify(result.message || "User banned.");
         await loadOwnerDashboard();
     } catch (error) {
         notify(error.message);
