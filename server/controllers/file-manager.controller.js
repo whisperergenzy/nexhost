@@ -192,6 +192,17 @@ async function rename(req, res) {
     }
 }
 
+async function removeAll(req, res) {
+    try {
+        const bot = await requireBot(req, res);
+        if (!bot) return;
+        await manager.deleteAllFiles(bot.id);
+        res.json({ success: true, message: "All accessible files and folders deleted." });
+    } catch (error) {
+        respondError(res, error);
+    }
+}
+
 async function remove(req, res) {
     try {
         const bot = await requireBot(req, res);
@@ -214,5 +225,6 @@ module.exports = {
     upload,
     download,
     rename,
-    remove
+    remove,
+    removeAll
 };
