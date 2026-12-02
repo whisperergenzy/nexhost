@@ -366,7 +366,7 @@ async function updateBotStartupConfig(req, res) {
             config
         });
     } catch (error) {
-        const status = /maximum of 64|1,024 characters|must be an array|Bot not found/.test(error.message)
+        const status = /at most 64|maximum of 64|1,024 characters|must be an array|Bot not found/.test(error.message)
             ? 400 : 500;
 
         return res.status(status).json({
