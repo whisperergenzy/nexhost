@@ -70,8 +70,8 @@ async function failJob(job, error) {
         `, [message, job.server_id]);
         await client.query(`
             UPDATE bots SET status = 'crashed', updated_at = CURRENT_TIMESTAMP
-            WHERE id = $2 AND status <> 'running'
-        `, [message, job.server_id]);
+            WHERE id = $1 AND status <> 'running'
+        `, [job.server_id]);
         await client.query(`
             UPDATE deployments SET status = 'failed', finished_at = CURRENT_TIMESTAMP,
                 error_message = $1
