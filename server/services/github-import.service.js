@@ -56,7 +56,7 @@ function headers(token) {
     return result;
 }
 
-async function downloadArchive(url, token) {
+async function downloadArchive(url, token, onProgress) {
     const response = await fetch(url, {
         headers: headers(token),
         signal: AbortSignal.timeout(60000),
@@ -82,7 +82,9 @@ async function downloadArchive(url, token) {
 
     const reader = response.body.getReader();
     const chunks = [];
+    const expectedBytes = Number(response.headers.get("content-length")) || 0;
     let total = 0;
+    let lastReported = 0;
 
     try {
         while (true) {
@@ -97,6 +99,10 @@ async function downloadArchive(url, token) {
             }
 
             chunks.push(Buffer.from(value));
+            if (typeof onProgress === "function" && (total - lastReported >= 512 * 1024 || total === expectedBytes)) {
+                lastReported = total;
+                await onProgress(total, expectedBytes);
+            }
         }
     } finally {
         reader.releaseLock();
@@ -109,7 +115,7 @@ async function downloadArchive(url, token) {
     return Buffer.concat(chunks, total);
 }
 
-async function downloadGitHubRepository(repoUrl, branch = "main", token = "") {
+async function downloadGitHubRepository(repoUrl, branch = "main", token = "", onProgress) {
     if (typeof branch !== "string" || !branch.trim() || branch.length > 255) {
         throw new Error("Invalid Git branch.");
     }
@@ -148,7 +154,7 @@ async function downloadGitHubRepository(repoUrl, branch = "main", token = "") {
         `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}` +
         `/zipball/${encodeURIComponent(commit.sha)}`;
 
-    const buffer = await downloadArchive(archiveUrl, token);
+    const buffer = await downloadArchive(archiveUrl, token, onProgress);
 
     return {
         buffer,
