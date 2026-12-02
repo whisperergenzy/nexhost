@@ -13,9 +13,11 @@ Python dependency installation uses `requirements.txt` when present. Node.js dep
 
 ## Provisioning lifecycle
 
-The authenticated `POST /api/servers` API creates an empty server workspace in PostgreSQL with status `awaiting_source`. It does not create a provisioning job, clone a repository, install dependencies, or start a runtime. A durable server-created email is queued independently and confirms workspace creation only. From the server dashboard, the owner can connect a GitHub repository (`POST /api/servers/:id/source/github`) or upload a ZIP (`POST /api/servers/:id/source`). Connecting a source creates a durable provisioning job. The background worker claims jobs with `FOR UPDATE SKIP LOCKED`, records installation events, retrieves or reads the source, creates a deployment snapshot, installs dependencies with the existing isolated Docker builder, starts the runtime container, verifies that it remains running, and only then marks the application ready and queues a separate deployment-ready email. The GitHub source route supports public repositories and private repositories when the owner supplies a fine-grained GitHub personal access token with read-only Contents access. The token is encrypted at rest using the NEXHOST configuration encryption key and is not returned by server APIs.
+The authenticated `POST /api/servers` API creates a server record and queues a durable `server_install` job. The dashboard shows a server-installation progress bar while the worker prepares the isolated persistent workspace and verifies that its storage is writable. Only after this operation completes does the server move to `awaiting_source` and queue the server-installation confirmation email. No repository is cloned and no application is started during server installation.
 
-The worker recovers jobs left in a processing state by a terminated worker. Ready-email delivery is tracked separately and retried; email failure does not reverse a successful server start.
+From the dashboard, the owner can connect a GitHub repository (`POST /api/servers/:id/source/github`) or upload a ZIP (`POST /api/servers/:id/source`). These actions queue separate `source_import` jobs with their own progress events. Source import downloads/extracts files and creates a deployment snapshot, but does not install dependencies or start the application. Common entry files are detected when possible. A successful import leaves the server in `stopped` state. The owner must explicitly press **Start** in the dashboard; only then does NEXHOST install dependencies using the isolated Docker builder and start the runtime container. Import failures are shown with the actual error reason and can be retried manually. The GitHub source route supports public repositories and private repositories when the owner supplies a fine-grained GitHub personal access token with read-only Contents access. The token is encrypted at rest using the NEXHOST configuration encryption key and is not returned by server APIs.
+
+The worker recovers jobs left in a processing state by a terminated worker. Server-installation email delivery is tracked separately and retried; email failure does not reverse a successfully prepared workspace.
 
 ## API
 
@@ -32,7 +34,7 @@ All routes require an authenticated session and scope records to the current acc
 
 ## Host requirements and current boundaries
 
-Provisioning and runtime execution require a Linux host with Docker access, durable storage, and the configured PostgreSQL database. The worker deliberately fails a job rather than claiming success if Docker/runtime startup fails.
+Server workspace preparation and source import require durable storage and the configured PostgreSQL database. Docker access on a Linux host is required when the owner presses Start to install dependencies and run the application. The source-import worker does not attempt Docker/runtime startup. A failed import records the underlying error and can be retried from the dashboard.
 
 The current server runtime starts isolated processes. Public HTTP ingress, reverse-proxy routing, custom hostnames, TLS termination for individual web/API servers, and public port allocation are not implemented by this provisioning layer yet. Web/API categories can be installed and their process can start, but they must not be presented as publicly reachable until ingress is implemented.
 
