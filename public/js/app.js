@@ -3163,3 +3163,49 @@ document.addEventListener("click", event => {
     });
     openDetails(selectedBot.id, button.dataset.openBotView);
 });
+
+
+/* Stop mobile browser pull-to-refresh from replacing the active workspace.
+   Normal scrolling remains enabled; only downward overscroll at the top edge
+   is cancelled. */
+(() => {
+    let startY = 0;
+    let startX = 0;
+    let tracking = false;
+
+    document.addEventListener("touchstart", event => {
+        if (event.touches.length !== 1) {
+            tracking = false;
+            return;
+        }
+        startY = event.touches[0].clientY;
+        startX = event.touches[0].clientX;
+        tracking = true;
+    }, { passive: true, capture: true });
+
+    document.addEventListener("touchmove", event => {
+        if (!tracking || event.touches.length !== 1) return;
+        const touch = event.touches[0];
+        const deltaY = touch.clientY - startY;
+        const deltaX = touch.clientX - startX;
+        if (deltaY <= 0 || Math.abs(deltaY) <= Math.abs(deltaX)) return;
+
+        let node = event.target instanceof Element ? event.target : null;
+        while (node && node !== document.body && node !== document.documentElement) {
+            const style = window.getComputedStyle(node);
+            if (/(auto|scroll|overlay)/.test(style.overflowY) &&
+                node.scrollHeight > node.clientHeight &&
+                node.scrollTop > 0) {
+                return;
+            }
+            node = node.parentElement;
+        }
+
+        if (window.scrollY <= 0) {
+            event.preventDefault();
+        }
+    }, { passive: false, capture: true });
+
+    document.addEventListener("touchend", () => { tracking = false; }, { passive: true, capture: true });
+    document.addEventListener("touchcancel", () => { tracking = false; }, { passive: true, capture: true });
+})();
