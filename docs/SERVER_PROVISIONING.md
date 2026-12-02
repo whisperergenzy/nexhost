@@ -38,4 +38,4 @@ Server workspace preparation and source import require durable storage and the c
 
 The current server runtime starts isolated processes. Public HTTP ingress, reverse-proxy routing, custom hostnames, TLS termination for individual web/API servers, and public port allocation are not implemented by this provisioning layer yet. Web/API categories can be installed and their process can start, but they must not be presented as publicly reachable until ingress is implemented.
 
-The local Termux development environment is not a production Docker host. Use a suitable Linux deployment host for actual server installation. Do not configure production secrets in committed files.
+Termux can be used to develop the dashboard, prepare server workspaces, and import source files. It is not a production Docker host; application startup requires a suitable Linux host with Docker. Do not configure production secrets in committed files.
