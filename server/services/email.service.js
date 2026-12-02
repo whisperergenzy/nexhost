@@ -297,7 +297,7 @@ async function sendServerReadyEmail(userEmail, server) {
             `Open your NEXHOST dashboard: ${dashboardUrl}`,
             "",
             "NEXHOST Team"
-        ].join("\\n"),
+        ].join("\n"),
         html: `
             <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;color:#182033">
                 <h2>Your server is ready for use</h2>
