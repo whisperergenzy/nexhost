@@ -3015,3 +3015,100 @@ html {
         color: var(--text) !important;
     }
 }
+
+
+/* Dark theme contrast pass: make navigation and actions unmistakable */
+:root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #101827;
+    --panel: #1a2639;
+    --panel2: #24344d;
+    --border: #3b4d69;
+    --text: #f5f7ff;
+    --muted: #c0cbe0;
+    --accent: #958bff;
+}
+
+:root:not([data-theme="light"]) .sidebar {
+    background: #172338;
+    border-right-color: #405472;
+}
+
+:root:not([data-theme="light"]) .side-label {
+    color: #aab9d2;
+}
+
+:root:not([data-theme="light"]) .nav-item {
+    color: #d0daec;
+}
+
+:root:not([data-theme="light"]) .nav-item.active,
+:root:not([data-theme="light"]) .nav-item:hover,
+:root:not([data-theme="light"]) .nav-item:focus-visible {
+    color: #ffffff;
+    background: #394b70;
+    outline-color: #b7adff;
+}
+
+:root:not([data-theme="light"]) .mobile-menu-toggle {
+    color: #ffffff !important;
+    background: #394b70 !important;
+    border: 2px solid #b7adff !important;
+    box-shadow: 0 0 0 2px rgba(183, 173, 255, .18), 0 3px 12px rgba(0, 0, 0, .35);
+}
+
+:root:not([data-theme="light"]) .mobile-menu-toggle span {
+    background: #ffffff !important;
+}
+
+:root:not([data-theme="light"]) .primary-btn,
+:root:not([data-theme="light"]) button.primary-btn {
+    color: #ffffff;
+    background: #6658e8;
+    border: 1px solid #a69cff;
+    box-shadow: 0 2px 10px rgba(102, 88, 232, .28);
+}
+
+:root:not([data-theme="light"]) .primary-btn:hover,
+:root:not([data-theme="light"]) .primary-btn:focus-visible {
+    background: #796df5;
+    outline: 2px solid #c1baff;
+    outline-offset: 2px;
+}
+
+:root:not([data-theme="light"]) .logout-btn {
+    color: #ff9eae;
+    border-color: #754253;
+    background: #382536;
+}
+
+:root:not([data-theme="light"]) .panel,
+:root:not([data-theme="light"]) .stat-card,
+:root:not([data-theme="light"]) .bot-card,
+:root:not([data-theme="light"]) .resource-card,
+:root:not([data-theme="light"]) .settings-card,
+:root:not([data-theme="light"]) .modal-card {
+    background-color: var(--panel);
+    border-color: var(--border);
+}
+
+:root:not([data-theme="light"]) .sidebar-backdrop.is-visible {
+    background: rgba(3, 7, 16, .68);
+}
+
+:root:not([data-theme="light"]) button:not(.primary-btn):not(.nav-item):not(.logout-btn):not(.mobile-menu-toggle) {
+    color: var(--text);
+}
+
+:root:not([data-theme="light"]) select,
+:root:not([data-theme="light"]) textarea,
+:root:not([data-theme="light"]) input {
+    color: var(--text);
+    background: #111d30;
+    border-color: #526582;
+}
+
+:root:not([data-theme="light"]) :focus-visible {
+    outline: 2px solid #b7adff;
+    outline-offset: 2px;
+}
