@@ -2069,6 +2069,7 @@ function readRefreshWorkspace() {
 }
 let pendingRefreshWorkspace = readRefreshWorkspace();
 window.addEventListener("pagehide", saveRefreshWorkspace);
+window.addEventListener("beforeunload", saveRefreshWorkspace);
 
 let fileManagerPath = "";
 
