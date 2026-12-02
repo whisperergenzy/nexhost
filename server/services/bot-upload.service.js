@@ -388,7 +388,8 @@ async function uploadBotArchive(bot, buffer, deployment, options = {}) {
         targetPromoted = true;
 
         // Install dependencies at the permanent deployment path.
-        const dependencyResult = options.installDependencies === false\n            ? { installed: false, deferred: true, reason: "Dependency installation is deferred until the server is started." }\n            : await installDependencies(target);
+        const dependencyResult = options.installDependencies === false
+            ? { installed: false, deferred: true, reason: "Dependency installation is deferred until the server is started." }\n            : await installDependencies(target);
 
         // The new deployment is ready. The old backup is no longer needed.
         if (backupCreated) {
