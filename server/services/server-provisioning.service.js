@@ -7,10 +7,9 @@ const SERVER_FIELDS = `
     status_message, failure_message, created_at, updated_at, ready_at
 `;
 
-async function createServer({ id, ownerId, name, applicationType, runtime, entryFile, sourceType, sourceUrl, sourceBranch }) {
+async function createServer({ id, ownerId, name, applicationType, runtime, entryFile }) {
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid server ID.");
-    const jobId = crypto.randomUUID();
-    const initialStatus = sourceType === "zip" ? "awaiting_source" : "queued";
+    const initialStatus = "awaiting_source";
 
     return withTransaction(async client => {
         await client.query(`
