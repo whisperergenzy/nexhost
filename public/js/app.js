@@ -2020,6 +2020,7 @@ async function loadFileManager() {
         <div class="fm-toolbar">
             <button class="small-btn" data-fm-action="refresh">Refresh</button>
             <button class="small-btn" data-fm-action="up">Up</button>
+            <button class="small-btn danger" data-fm-action="delete-all">Delete all files</button>
         </div>
         <div class="fm-warning">
             Changes affect your bot files directly. Restart the bot when code changes require it.
@@ -2093,6 +2094,10 @@ function renderFileList(files) {
                     </span>
                     <span class="fm-file-date">
                         ${escapeHTML(new Date(file.modifiedAt).toLocaleString())}
+                    </span>
+                    <span class="fm-file-actions">
+                        <button class="small-btn" data-fm-action="rename" data-name="${escapeHTML(file.name)}">Rename</button>
+                        <button class="small-btn danger" data-fm-action="delete" data-name="${escapeHTML(file.name)}" data-type="${file.type}">Delete</button>
                     </span>
                 </div>
             `).join("")}
@@ -2549,6 +2554,42 @@ document.addEventListener("click", async event => {
                     .filter(Boolean).join("/");
                 refreshFileList();
             }
+        }
+        else if (action === "rename") {
+            const oldName = fmAction.dataset.name;
+            const nextName = prompt("Enter the new name:", oldName);
+            if (nextName === null || !nextName.trim() || nextName.trim() === oldName) return;
+            try {
+                await api(fileManagerUrl("file"), {
+                    method: "PATCH",
+                    body: JSON.stringify({
+                        path: [fileManagerPath, oldName].filter(Boolean).join("/"),
+                        newName: nextName.trim()
+                    })
+                });
+                notify("Renamed successfully.");
+                await refreshFileList();
+            } catch (error) { notify(error.message); }
+        } else if (action === "delete") {
+            const name = fmAction.dataset.name;
+            const isDirectory = fmAction.dataset.type === "directory";
+            if (!confirm("Delete " + (isDirectory ? "folder and all its contents" : "file") + ' "' + name + '"?')) return;
+            try {
+                await api(fileManagerUrl("file", {
+                    path: [fileManagerPath, name].filter(Boolean).join("/")
+                }), { method: "DELETE" });
+                notify("Deleted successfully.");
+                await refreshFileList();
+            } catch (error) { notify(error.message); }
+        } else if (action === "delete-all") {
+            if (!confirm("Delete ALL accessible files and folders in this server? This cannot be undone.")) return;
+            try {
+                await api(fileManagerUrl("files"), { method: "DELETE" });
+                fileManagerPath = "";
+                editingFilePath = "";
+                notify("All accessible files and folders deleted.");
+                await refreshFileList();
+            } catch (error) { notify(error.message); }
         }
     }
 
