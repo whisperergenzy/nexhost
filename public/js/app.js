@@ -930,6 +930,7 @@ function renderServers() {
                     </div>
                 ` : `<p class="muted">${escapeHTML(server.status_message || "")}</p>`}
                 ${failure}
+                ${server.status === "awaiting_source" ? '<div class="server-card-actions"><button class="small-btn" data-server-upload-trigger>Upload ZIP</button><input class="hidden" type="file" accept=".zip,application/zip" data-server-source-upload></div>' : ""}
                 ${["ready", "running", "stopped"].includes(server.status) ? (
                     '<div class="server-card-actions">' +
                     (server.status === "stopped"
@@ -964,6 +965,22 @@ async function loadServers() {
     }
 }
 
+
+async function uploadServerSource(serverId, file) {
+    if (!file) return;
+    try {
+        const form = new FormData();
+        form.append("file", file);
+        await api("/servers/" + encodeURIComponent(serverId) + "/source", {
+            method: "POST",
+            body: form
+        });
+        notify("ZIP uploaded. Server installation has been queued.");
+        await loadServers();
+    } catch (error) {
+        notify(error.message);
+    }
+}
 
 async function runServerAction(serverId, action) {
     try {
@@ -2216,6 +2233,11 @@ function toggleMobileNav() {
 }
 
 document.addEventListener("click", event => {
+    const uploadTrigger = event.target.closest("[data-server-upload-trigger]");
+    if (uploadTrigger) {
+        uploadTrigger.closest(".server-card")?.querySelector("[data-server-source-upload]")?.click();
+        return;
+    }
     const serverAction = event.target.closest("[data-server-action]");
     if (serverAction) {
         runServerAction(serverAction.dataset.serverId, serverAction.dataset.serverAction);
@@ -2462,6 +2484,13 @@ document.addEventListener("keydown", event => {
 });
 
 document.addEventListener("change", event => {
+    if (event.target.matches("[data-server-source-upload]")) {
+        const card = event.target.closest(".server-card");
+        const server = servers.find(item => card && card.querySelector("h3")?.textContent === item.name);
+        if (server) uploadServerSource(server.id, event.target.files[0]);
+        event.target.value = "";
+        return;
+    }
     if (event.target.matches("[data-upload-id]")) {
         uploadBot(event.target.dataset.uploadId, event.target.files[0]);
         event.target.value = "";
