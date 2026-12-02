@@ -2900,7 +2900,7 @@ async function loadOwnerDashboard() {
     const customerList = $("#owner-customers-list");
     const ticketList = $("#owner-tickets-list");
 
-    customerList.innerHTML = '<tr><td colspan="5">Loading registered users...</td></tr>';
+    customerList.innerHTML = '<tr><td colspan="7">Loading registered users...</td></tr>';
     ticketList.innerHTML = '<tr><td colspan="6">Loading tickets...</td></tr>';
 
     try {
@@ -2924,17 +2924,31 @@ async function loadOwnerDashboard() {
 
         if (!result.customers || !result.customers.length) {
             customerList.innerHTML =
-                '<tr><td colspan="5">No registered accounts yet.</td></tr>';
+                '<tr><td colspan="7">No registered accounts yet.</td></tr>';
         } else {
-            customerList.innerHTML = result.customers.map(customer => `
-                <tr>
-                    <td>${escapeHTML(customer.username || "—")}</td>
-                    <td>${escapeHTML(customer.email)}</td>
-                    <td>${escapeHTML(customer.role)}</td>
-                    <td>${dateText(customer.created_at)}</td>
-                    <td>${Number(customer.ticket_count) || 0}</td>
-                </tr>
-            `).join("");
+            customerList.innerHTML = result.customers.map(customer => {
+                const isSelf = customer.id === currentUser.id;
+                const isAdmin = customer.role === "admin";
+                const banned = Boolean(customer.banned_at);
+                const actions = isSelf
+                    ? '<span class="muted">Current account</span>'
+                    : isAdmin
+                        ? '<span class="muted">Admin protected</span>'
+                        : banned
+                            ? '<button class="small-btn" data-owner-unban="${escapeHTML(customer.id)}">Unban</button> <button class="small-btn danger" data-owner-delete="${escapeHTML(customer.id)}" data-owner-email="${escapeHTML(customer.email)}">Delete</button>'
+                            : '<button class="small-btn" data-owner-ban="${escapeHTML(customer.id)}">Ban</button> <button class="small-btn danger" data-owner-delete="${escapeHTML(customer.id)}" data-owner-email="${escapeHTML(customer.email)}">Delete</button>';
+                return `
+                    <tr>
+                        <td>${escapeHTML(customer.username || "—")}</td>
+                        <td>${escapeHTML(customer.email)}</td>
+                        <td>${escapeHTML(customer.role)}</td>
+                        <td>${dateText(customer.created_at)}</td>
+                        <td>${Number(customer.ticket_count) || 0}</td>
+                        <td>${banned ? '<span class="status stopped">Banned</span>' : '<span class="status running">Active</span>'}</td>
+                        <td>${actions}</td>
+                    </tr>
+                `;
+            }).join("");
         }
 
         if (!result.recentTickets || !result.recentTickets.length) {
@@ -2968,10 +2982,49 @@ async function loadOwnerDashboard() {
         console.error("[OWNER DASHBOARD]", error);
 
         customerList.innerHTML =
-            '<tr><td colspan="5">Unable to load registered users.</td></tr>';
+            '<tr><td colspan="7">Unable to load registered users.</td></tr>';
 
         ticketList.innerHTML =
             '<tr><td colspan="6">Unable to load tickets. Refresh to retry.</td></tr>';
+    }
+}
+
+async function banOwnerCustomer(userId) {
+    const reason = prompt("Optional reason for banning this account:", "");
+    if (reason === null) return;
+    try {
+        await api(`/support/owner/users/${encodeURIComponent(userId)}/ban`, {
+            method: "POST",
+            body: JSON.stringify({ reason })
+        });
+        notify("User banned and signed out.");
+        await loadOwnerDashboard();
+    } catch (error) {
+        notify(error.message);
+    }
+}
+
+async function unbanOwnerCustomer(userId) {
+    if (!confirm("Unban this user and allow them to sign in again?")) return;
+    try {
+        await api(`/support/owner/users/${encodeURIComponent(userId)}/unban`, { method: "POST" });
+        notify("User unbanned.");
+        await loadOwnerDashboard();
+    } catch (error) {
+        notify(error.message);
+    }
+}
+
+async function deleteOwnerCustomer(userId, email) {
+    const confirmation = prompt(`Permanently delete ${email} and all of their hosted servers and account data? Type DELETE to confirm:`);
+    if (confirmation !== "DELETE") return;
+    if (!confirm("This permanently deletes the account and hosted resources. This cannot be undone. Continue?")) return;
+    try {
+        const result = await api(`/support/owner/users/${encodeURIComponent(userId)}`, { method: "DELETE" });
+        notify(result.message || "User account deleted.");
+        await loadOwnerDashboard();
+    } catch (error) {
+        notify(error.message);
     }
 }
 
@@ -2990,6 +3043,13 @@ async function updateOwnerTicketStatus(ticketId, status) {
 }
 
 document.addEventListener("click", event => {
+    const ban = event.target.closest("[data-owner-ban]");
+    if (ban) { banOwnerCustomer(ban.dataset.ownerBan); return; }
+    const unban = event.target.closest("[data-owner-unban]");
+    if (unban) { unbanOwnerCustomer(unban.dataset.ownerUnban); return; }
+    const remove = event.target.closest("[data-owner-delete]");
+    if (remove) { deleteOwnerCustomer(remove.dataset.ownerDelete, remove.dataset.ownerEmail); return; }
+
     const refresh = event.target.closest("[data-owner-refresh]");
 
     if (refresh) {
