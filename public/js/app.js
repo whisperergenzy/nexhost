@@ -903,7 +903,7 @@ function renderServers() {
 
     target.innerHTML = servers.map(server => {
         const progress = Math.max(0, Math.min(100, Number(server.progress) || 0));
-        const active = ["queued", "provisioning", "installing", "starting"].includes(server.status);
+        const active = ["queued", "provisioning", "installing"].includes(server.status);
         const failure = server.failure_message
             ? `<p class="muted">${escapeHTML(server.failure_message)}</p>`
             : "";
