@@ -3232,3 +3232,13 @@ html {
         padding: 14px;
     }
 }
+
+.server-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.server-card-actions .small-btn {
+    min-height: 38px;
+    padding: 8px 13px;
+}
