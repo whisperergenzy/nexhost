@@ -99,8 +99,6 @@ function showAuth() {
 }
 
 async function showDashboard() {
-    // Keep the current screen covered while session data and the saved workspace
-    // are restored. This prevents the dashboard's default section flashing first.
     $("#auth-screen").classList.add("hidden");
     $("#dashboard").classList.add("hidden");
     $("#session-loading")?.classList.remove("hidden");
@@ -111,6 +109,10 @@ async function showDashboard() {
             currentUser = result.user;
         }
 
+        if (!currentUser?.email) {
+            throw new Error("The session response did not include an account.");
+        }
+
         $("#user-email").textContent = currentUser.email;
         const ownerNav = $("#owner-dashboard-nav");
         if (ownerNav) {
@@ -118,9 +120,6 @@ async function showDashboard() {
         }
 
         renderAccount();
-
-        // Restore data and any open file/editor before exposing the dashboard.
-        await Promise.all([loadBots(), loadServers()]);
 
         const savedView = localStorage.getItem("nexhost_current_view");
         const allowedViews = ["overview", "bots", "deployments", "account", "settings", "help", "owner"];
@@ -130,9 +129,16 @@ async function showDashboard() {
                 ? savedView
                 : "overview";
 
+        // Reveal the workspace as soon as authentication is confirmed. Bot,
+        // server, resource and saved-file requests must never hold the whole
+        // application behind the session overlay.
         switchView(initialView);
         $("#dashboard").classList.remove("hidden");
         $("#session-loading")?.classList.add("hidden");
+
+        Promise.all([loadBots(), loadServers()]).catch(error => {
+            console.error("[DASHBOARD] Background data refresh failed:", error);
+        });
     } catch (error) {
         console.error("[ACCOUNT]", error);
         $("#session-loading")?.classList.add("hidden");
