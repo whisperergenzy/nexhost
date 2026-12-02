@@ -265,6 +265,16 @@ async function findOrCreateAccount(identity) {
 
     try {
         return await withTransaction(async client => {
+            const restriction = await client.query(
+                "SELECT 1 FROM restricted_emails WHERE email = LOWER($1) AND released_at IS NULL",
+                [identity.email]
+            );
+            if (restriction.rowCount) {
+                throw new OAuthError(
+                    "This email address is not currently eligible to create a NEXHOST account. Contact NEXHOST Support if you believe this is an error."
+                );
+            }
+
             let result = await client.query(
                 `SELECT users.id, users.username, users.email, users.role, users.email_verified, users.banned_at
                  FROM oauth_accounts
