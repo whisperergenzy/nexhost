@@ -798,6 +798,21 @@ async function loadBots() {
         bots = result.bots || [];
         renderBots();
         await loadResources();
+        if (pendingRefreshWorkspace) {
+            const saved = pendingRefreshWorkspace;
+            pendingRefreshWorkspace = null;
+            if (saved.botId && bots.some(bot => bot.id === saved.botId)) {
+                activeBotId = saved.botId;
+                detailMode = ["logs", "terminal", "files", "deployments", "environment"].includes(saved.detailMode)
+                    ? saved.detailMode : "logs";
+                fileManagerPath = typeof saved.fileManagerPath === "string" ? saved.fileManagerPath : "";
+                editingFilePath = typeof saved.editingFilePath === "string" ? saved.editingFilePath : "";
+                await openDetails(activeBotId, detailMode);
+                if (detailMode === "files" && editingFilePath) {
+                    await openFileEditor(editingFilePath);
+                }
+            }
+        }
     } catch (error) {
         notify(error.message);
     }
@@ -1558,6 +1573,7 @@ async function openDetails(id, mode = "logs") {
     }
     activeBotId = id;
     detailMode = mode;
+    saveRefreshWorkspace();
 
     const bot = bots.find(item => item.id === id);
     $("#details-title").textContent = bot ? bot.name : "Bot details";
@@ -2028,6 +2044,32 @@ async function loadBotConfig() {
 }
 
 
+
+// Preserve the active workspace when the browser performs a pull-to-refresh reload.
+const REFRESH_WORKSPACE_KEY = "nexhost_refresh_workspace";
+function saveRefreshWorkspace() {
+    try {
+        sessionStorage.setItem(REFRESH_WORKSPACE_KEY, JSON.stringify({
+            view: localStorage.getItem("nexhost_current_view") || "overview",
+            botId: activeBotId,
+            detailMode,
+            fileManagerPath,
+            editingFilePath
+        }));
+    } catch (_) {}
+}
+function readRefreshWorkspace() {
+    try {
+        const value = sessionStorage.getItem(REFRESH_WORKSPACE_KEY);
+        sessionStorage.removeItem(REFRESH_WORKSPACE_KEY);
+        return value ? JSON.parse(value) : null;
+    } catch (_) {
+        return null;
+    }
+}
+let pendingRefreshWorkspace = readRefreshWorkspace();
+window.addEventListener("pagehide", saveRefreshWorkspace);
+
 let fileManagerPath = "";
 
 function fileManagerUrl(endpoint, params = {}) {
@@ -2140,6 +2182,7 @@ async function openFileEditor(path) {
     try {
         const result = await api(fileManagerUrl("file", { path }));
         editingFilePath = path;
+        saveRefreshWorkspace();
 
         $("#fm-browser").innerHTML = `
             <div class="fm-editor-toolbar">
@@ -2592,6 +2635,7 @@ document.addEventListener("click", async event => {
             refreshFileList();
         } else if (action === "up") {
             fileManagerPath = fileManagerPath.split("/").slice(0, -1).join("/");
+            saveRefreshWorkspace();
             refreshFileList();
         } else if (action === "create-file") {
             const name = prompt("New file name (extensions are optional; names like .env are allowed):");
@@ -2615,11 +2659,13 @@ document.addEventListener("click", async event => {
             }
         } else if (action === "breadcrumb") {
             fileManagerPath = fmAction.dataset.path || "";
+            saveRefreshWorkspace();
             refreshFileList();
         } else if (action === "open-folder") {
             if (!fmAction.disabled) {
                 fileManagerPath = [fileManagerPath, fmAction.dataset.name]
                     .filter(Boolean).join("/");
+                saveRefreshWorkspace();
                 refreshFileList();
             }
         }
@@ -3164,48 +3210,3 @@ document.addEventListener("click", event => {
     openDetails(selectedBot.id, button.dataset.openBotView);
 });
 
-
-/* Stop mobile browser pull-to-refresh from replacing the active workspace.
-   Normal scrolling remains enabled; only downward overscroll at the top edge
-   is cancelled. */
-(() => {
-    let startY = 0;
-    let startX = 0;
-    let tracking = false;
-
-    document.addEventListener("touchstart", event => {
-        if (event.touches.length !== 1) {
-            tracking = false;
-            return;
-        }
-        startY = event.touches[0].clientY;
-        startX = event.touches[0].clientX;
-        tracking = true;
-    }, { passive: true, capture: true });
-
-    document.addEventListener("touchmove", event => {
-        if (!tracking || event.touches.length !== 1) return;
-        const touch = event.touches[0];
-        const deltaY = touch.clientY - startY;
-        const deltaX = touch.clientX - startX;
-        if (deltaY <= 0 || Math.abs(deltaY) <= Math.abs(deltaX)) return;
-
-        let node = event.target instanceof Element ? event.target : null;
-        while (node && node !== document.body && node !== document.documentElement) {
-            const style = window.getComputedStyle(node);
-            if (/(auto|scroll|overlay)/.test(style.overflowY) &&
-                node.scrollHeight > node.clientHeight &&
-                node.scrollTop > 0) {
-                return;
-            }
-            node = node.parentElement;
-        }
-
-        if (window.scrollY <= 0) {
-            event.preventDefault();
-        }
-    }, { passive: false, capture: true });
-
-    document.addEventListener("touchend", () => { tracking = false; }, { passive: true, capture: true });
-    document.addEventListener("touchcancel", () => { tracking = false; }, { passive: true, capture: true });
-})();
