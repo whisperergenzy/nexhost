@@ -199,13 +199,18 @@ async function startBotInternal(botId, ownerId) {
     const runtimeConfig = await botConfigService.getRuntimeConfig(botId);
 
     try {
+        const pythonExecutable = path.join(botDir, ".venv", "bin", "python");
+        const isPython = runtimeConfig.runtime === "python";
+        const executable = isPython
+            ? (fs.existsSync(pythonExecutable) ? pythonExecutable : "python3")
+            : process.execPath;
+        const runtimeArgs = isPython
+            ? ["-u", realEntryFile, ...runtimeConfig.startupArgs]
+            : [`--max-old-space-size=${BOT_MAX_OLD_SPACE_MB}`, realEntryFile, ...runtimeConfig.startupArgs];
+
         child = spawn(
-            process.execPath,
-            [
-                `--max-old-space-size=${BOT_MAX_OLD_SPACE_MB}`,
-                realEntryFile,
-                ...runtimeConfig.startupArgs
-            ],
+            executable,
+            runtimeArgs,
             {
                 cwd: botDir,
                 shell: false,
@@ -216,6 +221,7 @@ async function startBotInternal(botId, ownerId) {
                     HOME: botHome,
                     TMPDIR: botTmp,
                     NODE_ENV: "production",
+                    PYTHONUNBUFFERED: "1",
                     ...runtimeConfig.environment
                 }
             }
@@ -232,6 +238,7 @@ async function startBotInternal(botId, ownerId) {
 
     record.child = child;
     processes.set(botId, record);
+    await botConfigService.markConfigApplied(botId, runtimeConfig.configRevision);
 
     child.stdout.on("data", data => writeBoundedLog(record, data));
     child.stderr.on("data", data => writeBoundedLog(record, data));
