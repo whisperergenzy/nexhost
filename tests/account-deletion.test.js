@@ -23,6 +23,10 @@ function fakeDatabase(initial = {}) {
             return { rows: user ? [{ id: user.id, password_hash: user.password_hash }] : [], rowCount: user ? 1 : 0 };
         }
 
+        if (statement.startsWith("SELECT source_archive_path FROM servers WHERE owner_id")) {
+            return { rows: [], rowCount: 0 };
+        }
+
         if (statement.startsWith("SELECT id FROM bots WHERE owner_id")) {
             const rows = state.bots
                 .filter(item => item.owner_id === params[0])
@@ -187,6 +191,20 @@ test("deletes hosted bots and cascades account-linked records", async () => {
     assert.equal(state.sessions.some(session => session.user_id === "customer-1"), false);
     assert.equal(result.deletedBots, 2);
     assert.equal(result.cleanupPending, false);
+});
+
+test("supports administrator deletion without the target user's password", async () => {
+    const { state, service, removed } = fixture();
+
+    const result = await service.deleteAccount({
+        userId: "customer-1",
+        confirmation: "DELETE",
+        skipPasswordVerification: true
+    });
+
+    assert.equal(state.users.some(user => user.id === "customer-1"), false);
+    assert.deepEqual(removed, ["bot-1", "bot-2"]);
+    assert.equal(result.deletedBots, 2);
 });
 
 test("keeps the account if a bot cannot be safely removed", async () => {
