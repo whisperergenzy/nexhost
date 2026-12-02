@@ -330,6 +330,21 @@ async function deleteFile(botId, relative) {
     });
 }
 
+async function deleteAllFiles(botId) {
+    const root = await getRoot(botId);
+    const entries = await fs.promises.readdir(root, { withFileTypes: true });
+    for (const entry of entries) {
+        if (blocked(entry.name) || entry.isSymbolicLink()) continue;
+        const target = path.join(root, entry.name);
+        const stat = await fs.promises.lstat(target);
+        if (stat.isSymbolicLink()) continue;
+        await fs.promises.rm(target, {
+            recursive: stat.isDirectory(),
+            force: false
+        });
+    }
+}
+
 module.exports = {
     listFiles,
     readFile,
@@ -338,5 +353,6 @@ module.exports = {
     uploadFile,
     downloadFile,
     renameFile,
-    deleteFile
+    deleteFile,
+    deleteAllFiles
 };
