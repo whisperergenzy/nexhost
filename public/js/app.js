@@ -737,11 +737,11 @@ function botCard(bot) {
                 <button class="small-btn" data-action="restart" data-id="${id}">Restart</button>
                 <button class="small-btn" data-action="details" data-id="${id}">Console</button>
                 <button class="small-btn" data-action="deployments" data-id="${id}">History</button>
-                <button class="small-btn" data-action="upload" data-id="${id}">Upload ZIP</button>
+                <button class="small-btn" data-action="upload" data-id="${id}">Upload Files</button>
                 <button class="small-btn danger" data-action="delete" data-id="${id}">Delete</button>
             </div>
 
-            <input class="upload-input" type="file" accept=".zip"
+            <input class="upload-input" type="file" multiple
                 data-upload-id="${id}">
         </article>
     `;
@@ -943,7 +943,7 @@ function renderServers() {
                     </div>
                 ` : `<p class="muted">${escapeHTML(server.status_message || "")}</p>`}
                 ${failure}
-                ${server.status === "awaiting_source" ? '<p class="muted">Server installation is complete. Connect your application source when you are ready.</p><div class="server-card-actions"><button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Clone GitHub Repository</button><button class="small-btn" data-server-upload-trigger>Upload ZIP</button><input class="hidden" type="file" accept=".zip,application/zip" data-server-source-upload></div>' : ""}
+                ${server.status === "awaiting_source" ? '<p class="muted">Server installation is complete. Connect your application source when you are ready.</p><div class="server-card-actions"><button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Clone GitHub Repository</button><button class="small-btn" data-server-upload-trigger>Upload Files</button><input class="hidden" type="file" multiple data-server-source-upload></div>' : ""}
                 ${server.status === "failed" ? '<div class="server-card-actions"><button class="small-btn" data-server-retry="' + escapeHTML(server.id) + '">' + (server.source_type === "none" ? "Retry server installation" : "Retry source import") + '</button>' + (server.source_type !== "none" ? '<button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Change GitHub Source</button><button class="small-btn" data-server-upload-trigger>Upload ZIP</button><input class="hidden" type="file" accept=".zip,application/zip" data-server-source-upload>' : '') + '</div>' : ""}
                 <div class="server-card-actions">
                     <button class="small-btn" data-server-console="${escapeHTML(server.id)}">Open Console</button>
@@ -963,7 +963,7 @@ async function loadServers() {
             const previousStatus = previous.get(server.id);
             if (server.status === "awaiting_source" &&
                 ["queued", "provisioning", "installing"].includes(previousStatus)) {
-                notify(`Server installation for ${server.name} is complete. You can now clone a repository or upload a ZIP.`);
+                notify(`Server installation for ${server.name} is complete. You can now clone a repository or upload application files.`);
             } else if (server.status === "stopped" &&
                 ["queued", "provisioning", "installing"].includes(previousStatus)) {
                 notify(`Source import for ${server.name} is complete. The server is stopped; press Start when ready.`);
@@ -1006,17 +1006,123 @@ async function retryServerInstallation(serverId) {
     }
 }
 
-async function uploadServerSource(serverId, file) {
-    if (!file) return;
-    if (file.size > 25 * 1024 * 1024) {
-        notify("ZIP archives must be 25 MB or smaller.");
+async function createUploadArchive(fileList, archiveName = "application-source.zip") {
+    const files = Array.from(fileList || []);
+    if (!files.length) throw new Error("Select at least one file to upload.");
+    if (files.length > 500) throw new Error("Select no more than 500 files at a time.");
+
+    const MAX_TOTAL = 100 * 1024 * 1024;
+    const MAX_ARCHIVE = 25 * 1024 * 1024;
+    const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+    if (totalBytes > MAX_TOTAL) throw new Error("Selected files exceed the 100 MB total limit.");
+
+    const crcTable = createUploadArchive.crcTable || (createUploadArchive.crcTable = (() => {
+        const table = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) {
+            let c = n;
+            for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+            table[n] = c >>> 0;
+        }
+        return table;
+    })());
+
+    const crc32 = bytes => {
+        let crc = 0xFFFFFFFF;
+        for (const byte of bytes) crc = crcTable[(crc ^ byte) & 0xFF] ^ (crc >>> 8);
+        return (crc ^ 0xFFFFFFFF) >>> 0;
+    };
+    const encoder = new TextEncoder();
+    const parts = [];
+    const central = [];
+    let offset = 0;
+    const now = new Date();
+    const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2);
+    const dosDate = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+
+    for (const file of files) {
+        const relativeName = file.webkitRelativePath || file.name;
+        const safeName = relativeName.replace(/\\/g, "/").replace(/^\/+/, "");
+        const segments = safeName.split("/");
+        if (!safeName || segments.some(part => !part || part === "." || part === "..")) {
+            throw new Error("A selected file has an unsafe path.");
+        }
+        const nameBytes = encoder.encode(safeName);
+        if (nameBytes.length > 65535) throw new Error("A selected file path is too long.");
+        const data = new Uint8Array(await file.arrayBuffer());
+        const crc = crc32(data);
+
+        const local = new Uint8Array(30 + nameBytes.length);
+        const lv = new DataView(local.buffer);
+        lv.setUint32(0, 0x04034B50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint16(6, 0x0800, true);
+        lv.setUint16(8, 0, true);
+        lv.setUint16(10, dosTime, true);
+        lv.setUint16(12, dosDate, true);
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, data.length, true);
+        lv.setUint32(22, data.length, true);
+        lv.setUint16(26, nameBytes.length, true);
+        lv.setUint16(28, 0, true);
+        local.set(nameBytes, 30);
+        parts.push(local, data);
+
+        const directory = new Uint8Array(46 + nameBytes.length);
+        const dv = new DataView(directory.buffer);
+        dv.setUint32(0, 0x02014B50, true);
+        dv.setUint16(4, 20, true);
+        dv.setUint16(6, 20, true);
+        dv.setUint16(8, 0x0800, true);
+        dv.setUint16(10, 0, true);
+        dv.setUint16(12, dosTime, true);
+        dv.setUint16(14, dosDate, true);
+        dv.setUint32(16, crc, true);
+        dv.setUint32(20, data.length, true);
+        dv.setUint32(24, data.length, true);
+        dv.setUint16(28, nameBytes.length, true);
+        dv.setUint16(30, 0, true);
+        dv.setUint16(32, 0, true);
+        dv.setUint16(34, 0, true);
+        dv.setUint16(36, 0, true);
+        dv.setUint32(38, 0, true);
+        dv.setUint32(42, offset, true);
+        directory.set(nameBytes, 46);
+        central.push(directory);
+        offset += local.length + data.length;
+    }
+
+    const centralSize = central.reduce((sum, item) => sum + item.length, 0);
+    const end = new Uint8Array(22);
+    const ev = new DataView(end.buffer);
+    ev.setUint32(0, 0x06054B50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+    const archive = new Blob([...parts, ...central, end], { type: "application/zip" });
+    if (archive.size > MAX_ARCHIVE) {
+        throw new Error("The generated upload archive exceeds the 25 MB server limit. Select fewer or smaller files.");
+    }
+    return new File([archive], archiveName, { type: "application/zip" });
+}
+
+async function uploadServerSource(serverId, selectedFiles) {
+    if (!selectedFiles || !selectedFiles.length) return;
+    let file;
+    try {
+        file = await createUploadArchive(selectedFiles, "server-source.zip");
+    } catch (error) {
+        notify(error.message);
         return;
     }
     const server = servers.find(item => item.id === serverId);
     if (server) {
         server.status = "provisioning";
         server.progress = 0;
-        server.status_message = "Uploading ZIP archive";
+        server.status_message = "Preparing application files";
         renderServers();
     }
     try {
@@ -1032,7 +1138,7 @@ async function uploadServerSource(serverId, file) {
                 server.status = "provisioning";
                 server.source_type = "zip";
                 server.progress = Math.min(8, Math.round((event.loaded / event.total) * 8));
-                server.status_message = `Uploading ZIP archive (${Math.round((event.loaded / event.total) * 100)}%)`;
+                server.status_message = `Uploading application files (${Math.round((event.loaded / event.total) * 100)}%)`;
                 renderServers();
             });
             xhr.addEventListener("load", () => {
@@ -1048,7 +1154,7 @@ async function uploadServerSource(serverId, file) {
             xhr.addEventListener("timeout", () => reject(new Error("ZIP upload timed out. Try a smaller archive or a more stable connection.")));
             xhr.send(form);
         });
-        notify(result.message || "ZIP received. File import is queued; the server will remain stopped until you press Start.");
+        notify(result.message || "Application files received. Import is queued; the server will remain stopped until you press Start.");
         await loadServers();
     } catch (error) {
         notify(error.message);
@@ -1239,16 +1345,16 @@ function showUploadProgress(file, percent, status, phase = "uploading", loaded =
         });
 }
 
-async function uploadBot(id, file) {
-    if (!file || uploadInProgress) return;
-
-    if (!file.name.toLowerCase().endsWith(".zip")) {
-        notify("Please select a ZIP file.");
-        return;
-    }
-
-    if (file.size > 20 * 1024 * 1024) {
-        notify("ZIP file exceeds the 20 MB upload limit.");
+async function uploadBot(id, selectedFiles) {
+    if (!selectedFiles || !selectedFiles.length || uploadInProgress) return;
+    let file;
+    try {
+        file = await createUploadArchive(selectedFiles, "bot-source.zip");
+        if (file.size > 20 * 1024 * 1024) {
+            throw new Error("The generated upload archive exceeds the 20 MB bot upload limit.");
+        }
+    } catch (error) {
+        notify(error.message);
         return;
     }
 
@@ -2582,12 +2688,12 @@ document.addEventListener("change", event => {
     if (event.target.matches("[data-server-source-upload]")) {
         const card = event.target.closest(".server-card");
         const server = servers.find(item => card && card.querySelector("h3")?.textContent === item.name);
-        if (server) uploadServerSource(server.id, event.target.files[0]);
+        if (server) uploadServerSource(server.id, event.target.files);
         event.target.value = "";
         return;
     }
     if (event.target.matches("[data-upload-id]")) {
-        uploadBot(event.target.dataset.uploadId, event.target.files[0]);
+        uploadBot(event.target.dataset.uploadId, event.target.files);
         event.target.value = "";
     }
 });
