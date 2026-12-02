@@ -1,6 +1,6 @@
 const crypto = require("node:crypto");
 const { query, withTransaction } = require("../../database/postgres");
-const { sendSupportTicketEmails } = require("../services/email.service");
+const { sendSupportTicketEmails, sendAccountStatusEmail } = require("../services/email.service");
 const runtimeManager = require("../runtimes");
 const botLifecycleLock = require("../middleware/bot-lifecycle-lock");
 
