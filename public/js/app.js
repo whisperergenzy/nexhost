@@ -2098,76 +2098,213 @@ async function deleteBotEnvironmentVariable(name) {
 async function loadBotConfig() {
     const target = $("#details-content");
     const botId = activeBotId;
-
-    const result = await api(
-        `/bots/${encodeURIComponent(botId)}/config`
-    );
-
+    const result = await api(`/bots/${encodeURIComponent(botId)}/config`);
     if (activeBotId !== botId || detailMode !== "config") return;
 
     const config = result.config || result;
-    const args = Array.isArray(config.startupArgs)
-        ? config.startupArgs
-        : [];
-
+    const args = Array.isArray(config.startupArgs) ? config.startupArgs : [];
     const names = config.environmentVariableNames || [];
+    const history = config.history || [];
+    const runtime = config.runtime === "python" ? "python" : "node";
+    const restartRequired = Boolean(config.restartRequired);
+
+    const historyLabel = item => ({
+        runtime: "Runtime settings saved",
+        startup_arguments: "Startup arguments saved",
+        environment_variables: "Environment variables saved",
+        environment_variable_deleted: "Environment variable deleted"
+    })[item.changeType] || "Configuration updated";
 
     target.innerHTML = `
-        <section class="settings-section">
-            <h3>Startup Arguments</h3>
-            <p class="muted">
-                One argument per line. These are passed to your bot,
-                not to the Node.js runtime.
-            </p>
-            <form id="startup-config-form">
-                <textarea id="startup-args" rows="5"
-                    maxlength="9000"
-                    placeholder="--mode&#10;production">${escapeHTML(args.join("\n"))}</textarea>
-                <button class="primary-btn" type="submit">
-                    Save Startup Arguments
-                </button>
-            </form>
-        </section>
+        <div class="config-workspace">
+            <header class="config-intro">
+                <div>
+                    <span class="eyebrow">APPLICATION SETTINGS</span>
+                    <h3>Configuration</h3>
+                    <p class="muted">Changes are saved as a staged configuration. A running process keeps its current settings until you restart it.</p>
+                </div>
+                <span class="config-state ${restartRequired ? "pending" : "saved"}">${restartRequired ? "Restart required" : "Settings applied"}</span>
+            </header>
 
-        <section class="settings-section">
-            <h3>Environment Variables</h3>
-            <p class="muted">
-                Values are encrypted when stored and are never displayed again.
-            </p>
-            <form id="environment-config-form">
-                <label for="environment-name">Variable Name</label>
-                <input id="environment-name" required
-                    maxlength="128" pattern="[A-Za-z_][A-Za-z0-9_]*"
-                    placeholder="API_KEY" autocomplete="off">
+            ${restartRequired ? `
+                <div class="config-notice warning">
+                    <strong>Pending restart</strong>
+                    <p>Saved settings will be used the next time this application starts. Open Console and restart it when you're ready.</p>
+                </div>
+            ` : `
+                <div class="config-notice">
+                    <strong>Configuration is up to date</strong>
+                    <p>There are no saved changes waiting for a restart.</p>
+                </div>
+            `}
 
-                <label for="environment-value">Variable Value</label>
-                <input id="environment-value" type="password"
-                    required maxlength="8192"
-                    autocomplete="new-password"
-                    placeholder="Enter variable value">
-
-                <button class="primary-btn" type="submit">
-                    Save Variable
-                </button>
-            </form>
-
-            <h3>Saved Variables</h3>
-            <div class="environment-list">
-                ${names.length ? names.map(name => `
-                    <div class="deployment-row">
-                        <strong>${escapeHTML(name)}</strong>
-                        <button class="small-btn danger"
-                            data-action="env-delete"
-                            data-name="${escapeHTML(name)}">
-                            Delete
-                        </button>
+            <section class="settings-section config-card">
+                <div class="config-section-title">
+                    <span class="config-icon">⌘</span>
+                    <div><h3>Runtime & startup</h3><p class="muted">Choose how your application is launched.</p></div>
+                </div>
+                <form id="runtime-config-form">
+                    <div class="config-form-grid">
+                        <div>
+                            <label for="config-runtime">Runtime</label>
+                            <select id="config-runtime" required>
+                                <option value="node" ${runtime === "node" ? "selected" : ""}>Node.js</option>
+                                <option value="python" ${runtime === "python" ? "selected" : ""}>Python</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="config-entry-file">Entry file</label>
+                            <input id="config-entry-file" required maxlength="255"
+                                value="${escapeHTML(config.entryFile || (runtime === "python" ? "main.py" : "index.js"))}"
+                                placeholder="${runtime === "python" ? "main.py" : "index.js"}">
+                        </div>
+                        <div id="node-version-field" class="${runtime === "node" ? "" : "hidden"}">
+                            <label for="config-node-version">Node.js version</label>
+                            <select id="config-node-version">
+                                ${["18", "20", "22", "24"].map(v => `<option value="${v}" ${String(config.nodeVersion || "22") === v ? "selected" : ""}>Node.js ${v}</option>`).join("")}
+                            </select>
+                        </div>
+                        <div id="python-version-field" class="${runtime === "python" ? "" : "hidden"}">
+                            <label for="config-python-version">Python version</label>
+                            <select id="config-python-version">
+                                ${["3.10", "3.11", "3.12", "3.13"].map(v => `<option value="${v}" ${String(config.pythonVersion || "3.12") === v ? "selected" : ""}>Python ${v}</option>`).join("")}
+                            </select>
+                        </div>
                     </div>
-                `).join("") : `<p class="muted">No variables configured.</p>`}
-            </div>
-        </section>
+                    <p class="muted config-help">Docker hosts use the selected runtime version. Local development uses the runtime installed on the host.</p>
+                    <label for="startup-args">Startup arguments <span class="muted">(one argument per line)</span></label>
+                    <textarea id="startup-args" rows="5" maxlength="9000" placeholder="--mode&#10;production">${escapeHTML(args.join("\n"))}</textarea>
+                    <p class="muted config-help">Each line is passed as one separate argument to your application. Arguments are not run through a shell.</p>
+                    <div class="config-command-preview">
+                        <span class="muted">COMMAND PREVIEW</span>
+                        <code id="config-command-preview">${escapeHTML(runtime === "python" ? "python main.py" : "node index.js")}</code>
+                    </div>
+                    <button class="primary-btn" type="submit">Save runtime & startup settings</button>
+                </form>
+            </section>
+
+            <section class="settings-section config-card">
+                <div class="config-section-title">
+                    <span class="config-icon">⌁</span>
+                    <div><h3>Environment variables</h3><p class="muted">Private application settings and secrets.</p></div>
+                </div>
+                <div class="config-notice">
+                    Values are encrypted before storage. NEXHOST only shows variable names after saving; it never returns saved secret values.
+                </div>
+                <form id="environment-config-form">
+                    <div class="config-form-grid">
+                        <div>
+                            <label for="environment-name">Variable name</label>
+                            <input id="environment-name" required maxlength="128"
+                                pattern="[A-Za-z_][A-Za-z0-9_]*" placeholder="API_KEY" autocomplete="off">
+                        </div>
+                        <div>
+                            <label for="environment-value">Variable value</label>
+                            <input id="environment-value" type="password" required maxlength="8192"
+                                autocomplete="new-password" placeholder="Enter a value">
+                        </div>
+                    </div>
+                    <button class="primary-btn" type="submit">Save variable</button>
+                </form>
+                <div class="env-import-row">
+                    <div><strong>Import a .env file</strong><p class="muted">Import up to 64 KEY=value entries. Existing names are replaced.</p></div>
+                    <label class="small-btn env-import-label" for="env-file-import">Choose .env file</label>
+                    <input id="env-file-import" class="hidden" type="file" accept=".env,text/plain">
+                </div>
+                <h4>Saved variables <span class="muted">(${names.length})</span></h4>
+                <div class="environment-list">
+                    ${names.length ? names.map(name => `
+                        <div class="deployment-row">
+                            <div><strong>${escapeHTML(name)}</strong><small class="muted">Encrypted · value hidden</small></div>
+                            <button class="small-btn danger" data-action="env-delete" data-name="${escapeHTML(name)}">Delete</button>
+                        </div>
+                    `).join("") : `<p class="muted">No variables configured yet.</p>`}
+                </div>
+            </section>
+
+            <section class="settings-section config-card">
+                <div class="config-section-title">
+                    <span class="config-icon">↻</span>
+                    <div><h3>Configuration history</h3><p class="muted">Recent changes. Secret values are never recorded.</p></div>
+                </div>
+                <div class="config-history">
+                    ${history.length ? history.map(item => `
+                        <article class="config-history-item">
+                            <span class="config-history-dot"></span>
+                            <div><strong>${escapeHTML(historyLabel(item))}</strong>
+                                <small class="muted">${escapeHTML(new Date(item.createdAt).toLocaleString())}</small>
+                                <p class="muted">${escapeHTML((item.summary?.changedNames || []).join(", ") || (item.summary?.argumentCount != null ? item.summary.argumentCount + " arguments" : item.summary?.entryFile || item.summary?.runtime || "Settings updated"))}</p>
+                            </div>
+                        </article>
+                    `).join("") : `<p class="muted">Configuration changes will appear here.</p>`}
+                </div>
+            </section>
+        </div>
     `;
+
+    const runtimeSelect = $("#config-runtime");
+    const entryInput = $("#config-entry-file");
+    const updateRuntimeFields = () => {
+        const isPython = runtimeSelect.value === "python";
+        $("#node-version-field").classList.toggle("hidden", isPython);
+        $("#python-version-field").classList.toggle("hidden", !isPython);
+        entryInput.placeholder = isPython ? "main.py" : "index.js";
+        $("#config-command-preview").textContent = isPython
+            ? "python " + (entryInput.value || "main.py")
+            : "node " + (entryInput.value || "index.js");
+    };
+    runtimeSelect.addEventListener("change", updateRuntimeFields);
+    entryInput.addEventListener("input", updateRuntimeFields);
+    updateRuntimeFields();
 }
 
+async function importEnvironmentFile(file) {
+    if (!file) return;
+    if (file.size > 256 * 1024) {
+        notify(".env file is too large. Maximum size is 256 KB.");
+        return;
+    }
+
+    try {
+        const content = await file.text();
+        const variables = {};
+        for (const [index, rawLine] of content.split(/\r?\n/).entries()) {
+            const line = rawLine.trim();
+            if (!line || line.startsWith("#")) continue;
+            const normalized = line.startsWith("export ") ? line.slice(7).trim() : line;
+            const separator = normalized.indexOf("=");
+            if (separator < 1) throw new Error(`Invalid .env entry on line ${index + 1}.`);
+            const name = normalized.slice(0, separator).trim();
+            let value = normalized.slice(separator + 1).trim();
+            if ((value.startsWith('"') && value.endsWith('"')) ||
+                (value.startsWith("'") && value.endsWith("'"))) {
+                value = value.slice(1, -1);
+            }
+            if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name) || /^(PATH|HOME|TMPDIR|NODE_OPTIONS|NODE_ENV|PWD|SHELL)$/i.test(name)) {
+                throw new Error(`Invalid or reserved variable name on line ${index + 1}: ${name}`);
+            }
+            if (Object.prototype.hasOwnProperty.call(variables, name)) {
+                throw new Error(`Duplicate variable name: ${name}`);
+            }
+            if (value.length > 8192 || value.includes("\0")) {
+                throw new Error(`Variable value on line ${index + 1} is too long or invalid.`);
+            }
+            variables[name] = value;
+        }
+        const entries = Object.entries(variables);
+        if (!entries.length) throw new Error("No KEY=value entries were found in this .env file.");
+        if (entries.length > 64) throw new Error("A maximum of 64 variables can be imported at once.");
+
+        const result = await api(`/bots/${encodeURIComponent(activeBotId)}/config/environment`, {
+            method: "PUT",
+            body: { variables }
+        });
+        notify(result.message || `${entries.length} environment variables imported and encrypted.`);
+        await loadDetails();
+    } catch (error) {
+        notify(error.message || "Unable to import .env file.");
+    }
+}
 
 
 // Preserve the active workspace when the browser performs a pull-to-refresh reload.
