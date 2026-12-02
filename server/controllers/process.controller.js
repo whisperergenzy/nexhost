@@ -2,6 +2,7 @@ const manager = require("../services/process-manager");
 const dependencyInstaller = require("../services/dependency-installer.service");
 const path = require("node:path");
 const storage = require("../../storage/paths");
+const { query } = require("../../database/postgres");
 
 function handleError(res, error) {
     const status = error.message === "Bot not found."
@@ -26,6 +27,11 @@ function handleError(res, error) {
 
 async function start(req, res) {
     try {
+        const ownedBot = await query(
+            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+            [req.params.id, req.user.id]
+        );
+        if (!ownedBot.rowCount) throw new Error("Bot not found.");
         await dependencyInstaller.installDependencies(path.join(storage.bots, req.params.id));
         const result = await manager.startBot(req.params.id, req.user.id);
 
