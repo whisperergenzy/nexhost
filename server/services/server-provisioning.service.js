@@ -13,21 +13,19 @@ async function createServer({ id, ownerId, name, applicationType, runtime, entry
         await client.query(`
             INSERT INTO servers (
                 id, bot_id, owner_id, name, application_type, runtime, entry_file,
-                source_type, status, status_message
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,'none','awaiting_source','Server created; connect a source when you are ready')
+                source_type, status, progress, status_message
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,'none','queued',0,'Preparing your server workspace')
         `, [id, id, ownerId, name, applicationType, runtime, entryFile]);
+        const jobId = crypto.randomUUID();
+        await client.query(`
+            INSERT INTO server_provisioning_jobs (id, server_id, owner_id, job_type)
+            VALUES ($1, $2, $3, 'server_install')
+        `, [jobId, id, ownerId]);
         await client.query(`
             INSERT INTO server_installation_events
-                (server_id, phase, message, progress)
-            VALUES ($1, 'created', 'Server environment created. No application source is connected yet.', 0)
-        `, [id]);
-        await client.query(`
-            INSERT INTO server_notification_attempts
-                (server_id, notification_type, recipient, status)
-            SELECT $1, 'created', email, 'queued'
-            FROM users WHERE id = $2
-            ON CONFLICT (server_id, notification_type) DO NOTHING
-        `, [id, ownerId]);
+                (server_id, job_id, phase, message, progress)
+            VALUES ($1, $2, 'queued', 'Server installation queued', 0)
+        `, [id, jobId]);
         const result = await client.query(
             `SELECT ${SERVER_FIELDS} FROM servers WHERE id = $1 AND owner_id = $2`,
             [id, ownerId]
