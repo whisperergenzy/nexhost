@@ -922,16 +922,17 @@ function renderServers() {
                 </div>
                 ${active ? `
                     <div class="server-progress-heading">
-                        <span class="muted">${escapeHTML(server.status_message || "Preparing server")}</span>
+                        <span class="muted">${escapeHTML(server.name)} is in the ${server.source_type === "none" ? "server installation" : "source import"} process</span>
                         <strong>${progress}%</strong>
                     </div>
-                    <div class="server-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}">
+                    <p class="muted server-progress-message">${escapeHTML(server.status_message || "Preparing server")}</p>
+                    <div class="server-progress" role="progressbar" aria-label="${escapeHTML(server.name)} progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}">
                         <div class="server-progress-fill" style="width:${progress}%"></div>
                     </div>
                 ` : `<p class="muted">${escapeHTML(server.status_message || "")}</p>`}
                 ${failure}
-                ${server.status === "awaiting_source" ? '<div class="server-card-actions"><button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Connect GitHub</button><button class="small-btn" data-server-upload-trigger>Upload ZIP</button><input class="hidden" type="file" accept=".zip,application/zip" data-server-source-upload></div>' : ""}
-                ${server.status === "failed" ? '<div class="server-card-actions"><button class="small-btn" data-server-retry="' + escapeHTML(server.id) + '">Retry installation</button><button class="small-btn" data-server-delete="' + escapeHTML(server.id) + '">Delete</button></div>' : ""}
+                ${server.status === "awaiting_source" ? '<p class="muted">Server installation is complete. Connect your application source when you are ready.</p><div class="server-card-actions"><button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Clone GitHub Repository</button><button class="small-btn" data-server-upload-trigger>Upload ZIP</button><input class="hidden" type="file" accept=".zip,application/zip" data-server-source-upload></div>' : ""}
+                ${server.status === "failed" ? '<div class="server-card-actions"><button class="small-btn" data-server-retry="' + escapeHTML(server.id) + '">' + (server.source_type === "none" ? "Retry server installation" : "Retry source import") + '</button><button class="small-btn" data-server-delete="' + escapeHTML(server.id) + '">Delete</button></div>' : ""}
                 ${["ready", "running", "stopped"].includes(server.status) ? (
                     '<div class="server-card-actions">' +
                     (server.status === "stopped"
@@ -998,7 +999,7 @@ async function uploadServerSource(serverId, file) {
             method: "POST",
             body: form
         });
-        notify("ZIP uploaded. Server installation has been queued.");
+        notify("ZIP received. File import has been queued; the server will remain stopped when it completes.");
         await loadServers();
     } catch (error) {
         notify(error.message);
@@ -1065,7 +1066,7 @@ async function connectGitHubSource(event) {
         $("#connect-github-form").reset();
         $("#connect-github-token").value = "";
         $("#server-source-modal").classList.add("hidden");
-        notify(result.message || "GitHub source connected. Deployment is queued.");
+        notify(result.message || "Repository connection queued. File import will run separately; the server will not start automatically.");
         await loadServers();
     } catch (error) {
         notify(error.message);
