@@ -6,7 +6,32 @@
     <meta name="theme-color" content="#090d18">
     <title>NEXHOST — Application Hosting</title>
     <link rel="stylesheet" href="/css/style.css">
-    <script src="/js/app.js" defer></script>
+    <script>
+        // Keep the page recoverable if the main application bundle fails to load
+        // or throws before its session-restoration routine can run.
+        window.addEventListener("error", () => {
+            const loader = document.getElementById("session-loading");
+            const auth = document.getElementById("auth-screen");
+            if (loader && !loader.classList.contains("hidden")) {
+                loader.classList.add("hidden");
+                auth?.classList.remove("hidden");
+            }
+        });
+        window.addEventListener("DOMContentLoaded", () => {
+            window.setTimeout(() => {
+                const loader = document.getElementById("session-loading");
+                const auth = document.getElementById("auth-screen");
+                if (loader && !loader.classList.contains("hidden")) {
+                    loader.classList.add("hidden");
+                    auth?.classList.remove("hidden");
+                    const error = document.getElementById("auth-error");
+                    if (error) error.textContent =
+                        "NEXHOST could not finish loading. Reload the page; if this continues, check the server logs.";
+                }
+            }, 15000);
+        });
+    </script>
+    <script src="/js/app.js?v=c672d82" defer></script>
 </head>
 <body>
     <div id="toast" class="toast"></div>
