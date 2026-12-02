@@ -203,6 +203,7 @@ function setAuthMode(mode) {
     $("#forgot-password-link").classList.toggle("hidden", registering);
     $("#auth-submit").innerHTML = registering ? 'Create account <span>→</span>' : 'Sign in <span>→</span>';
     $("#auth-error").textContent = "";
+    updateAuthSupportButton(null);
     showAuthPanel("login");
 }
 
@@ -256,6 +257,7 @@ async function submitAuth(event) {
         notify("Welcome back!");
     } catch (error) {
         $("#auth-error").textContent = error.message;
+        updateAuthSupportButton(error);
 
         if (error.message.includes("verify your email address")) {
             pendingVerificationEmail = error.data?.email || identifier;
