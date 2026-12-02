@@ -24,7 +24,7 @@ function quotaError(code, message) {
 
 async function assertAccountActive(client, ownerId) {
     const result = await client.query(
-        "SELECT deletion_pending FROM users WHERE id = $1 FOR UPDATE",
+        "SELECT deletion_pending, banned_at FROM users WHERE id = $1 FOR UPDATE",
         [ownerId]
     );
 
@@ -34,6 +34,12 @@ async function assertAccountActive(client, ownerId) {
         throw quotaError(
             "ACCOUNT_DELETION_PENDING",
             "This account is being deleted and cannot start or create bots."
+        );
+    }
+    if (account.banned_at) {
+        throw quotaError(
+            "ACCOUNT_BANNED",
+            "This account is suspended and cannot start or create bots."
         );
     }
 }
