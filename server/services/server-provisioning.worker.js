@@ -5,7 +5,7 @@ const { downloadGitHubRepository } = require("./github-import.service");
 const deploymentService = require("./deployment.service");
 const { uploadBotArchive } = require("./bot-upload.service");
 const runtimeManager = require("../runtimes");
-const { sendServerReadyEmail } = require("./email.service");
+const { sendServerReadyEmail, sendServerCreatedEmail } = require("./email.service");
 
 const WORKER_ID = `server-worker-${process.pid}-${crypto.randomUUID().slice(0, 8)}`;
 const POLL_INTERVAL_MS = 2500;
@@ -249,11 +249,15 @@ async function runNotifications() {
         SELECT n.id, n.server_id, n.recipient, s.name
         FROM server_notification_attempts n
         JOIN servers s ON s.id = n.server_id
-        WHERE n.notification_type = 'ready'
+        WHERE n.notification_type IN ('created', 'ready')
           AND n.status IN ('queued', 'failed')
           AND n.attempts < 5
           AND (n.status = 'queued' OR n.updated_at < CURRENT_TIMESTAMP - INTERVAL '2 minutes')
-          AND s.status IN ('ready', 'running', 'stopped')
+          AND (
+              (n.notification_type = 'created' AND s.status = 'awaiting_source')
+              OR
+              (n.notification_type = 'ready' AND s.status IN ('ready', 'running', 'stopped'))
+          )
         ORDER BY n.created_at
         LIMIT 5
     `);
@@ -266,10 +270,15 @@ async function runNotifications() {
         `, [notification.id]);
         if (!claimed.rowCount) continue;
         try {
-            await sendServerReadyEmail(notification.recipient, {
+            const serverDetails = {
                 id: notification.server_id,
                 name: notification.name
-            });
+            };
+            if (notification.notification_type === "created") {
+                await sendServerCreatedEmail(notification.recipient, serverDetails);
+            } else {
+                await sendServerReadyEmail(notification.recipient, serverDetails);
+            }
             await query(`
                 UPDATE server_notification_attempts
                 SET status = 'sent', sent_at = CURRENT_TIMESTAMP,
@@ -283,7 +292,7 @@ async function runNotifications() {
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = $2
             `, [String(error.message || error).slice(0, 1000), notification.id]);
-            console.error("[SERVER READY EMAIL]", notification.server_id, error.message);
+            console.error("[SERVER EMAIL]", notification.server_id, notification.notification_type, error.message);
         }
     }
 }
