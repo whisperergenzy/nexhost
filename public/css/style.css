@@ -2898,15 +2898,24 @@ html {
 }
 
 .session-loading {
+    position: fixed;
+    inset: 0;
+    z-index: 20000;
     min-height: 100vh;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 12px;
     padding: 24px;
-    color: var(--text);
-    background: var(--bg);
-    font-size: 14px;
+    color: transparent;
+    background: rgba(4, 7, 14, .88);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    font-size: 0;
+}
+
+.session-loading .session-spinner {
+    opacity: .22;
 }
 
 .session-spinner {
