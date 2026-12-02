@@ -2021,6 +2021,7 @@ async function loadFileManager() {
         <div class="fm-toolbar">
             <button class="small-btn" data-fm-action="refresh">Refresh</button>
             <button class="small-btn" data-fm-action="up">Up</button>
+            <button class="small-btn" data-fm-action="create-file">+ New file</button>
             <button class="small-btn danger" data-fm-action="delete-all">Delete all files</button>
         </div>
         <div class="fm-warning">
@@ -2554,6 +2555,26 @@ document.addEventListener("click", async event => {
         } else if (action === "up") {
             fileManagerPath = fileManagerPath.split("/").slice(0, -1).join("/");
             refreshFileList();
+        } else if (action === "create-file") {
+            const name = prompt("New file name (include extension if needed):");
+            if (name === null) return;
+            const cleanName = name.trim();
+            if (!cleanName) {
+                notify("Enter a file name.");
+                return;
+            }
+            const newPath = [fileManagerPath, cleanName].filter(Boolean).join("/");
+            try {
+                await api(fileManagerUrl("files/create"), {
+                    method: "POST",
+                    body: JSON.stringify({ path: newPath, content: "" })
+                });
+                notify("File created. You can now edit it.");
+                await refreshFileList();
+                await openFileEditor(newPath);
+            } catch (error) {
+                notify(error.message || "Unable to create file.");
+            }
         } else if (action === "breadcrumb") {
             fileManagerPath = fmAction.dataset.path || "";
             refreshFileList();
