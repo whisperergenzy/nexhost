@@ -58,6 +58,7 @@ async function api(path, options = {}) {
 
         const error = new Error(data.message || `Request failed (${response.status})`);
         error.data = data;
+        error.status = response.status;
         throw error;
     }
 
@@ -2285,7 +2286,7 @@ async function checkSession() {
             return;
         }
 
-        if (error.data?.success === false || /401|403/.test(String(error.message))) {
+        if (error.status === 401 || error.status === 403) {
             logout(false);
             showAuthPanel("login");
             return;
