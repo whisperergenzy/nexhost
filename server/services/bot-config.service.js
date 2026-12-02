@@ -234,6 +234,15 @@ async function setEnvironmentVariables(botId, variables, actorId) {
     await withTransaction(async client => {
         const bot = await client.query("SELECT id FROM bots WHERE id = $1 FOR UPDATE", [botId]);
         if (!bot.rowCount) throw new Error("Bot not found.");
+        const existing = await client.query(
+            "SELECT name FROM bot_environment_variables WHERE bot_id = $1",
+            [botId]
+        );
+        const resultingNames = new Set(existing.rows.map(row => row.name));
+        for (const [name] of entries) resultingNames.add(name);
+        if (resultingNames.size > 64) {
+            throw new Error("A maximum of 64 environment variables can be saved per application.");
+        }
 
         for (const [name, value] of entries) {
             const encrypted = encrypt(value);
