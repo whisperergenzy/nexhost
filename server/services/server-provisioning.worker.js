@@ -209,7 +209,18 @@ async function processSourceImport(job) {
     const uploaded = await uploadBotArchive(bot, archive, deployment, {
         stripRoot: Boolean(gitMetadata),
         requireEntryFile: false,
-        installDependencies: false
+        installDependencies: false,
+        onProgress: async (processed, total) => {
+            const ratio = Math.min(1, processed / Math.max(1, total));
+            const progress = 45 + Math.round(ratio * 40);
+            await setPhase(
+                server.id,
+                job.job_id,
+                "installing",
+                progress,
+                `Importing application files (${processed} of ${total})`
+            );
+        }
     });
     await query(`
         UPDATE deployments
