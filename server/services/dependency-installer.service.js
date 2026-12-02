@@ -432,7 +432,7 @@ async function installDependencies(directory) {
     const botId = path.basename(absoluteDirectory);
     await fs.promises.mkdir(BUILD_LOGS_DIR, { recursive: true, mode: 0o700 });
     const buildLog = path.join(BUILD_LOGS_DIR, `build-${botId}.log`);
-    await fs.promises.writeFile(buildLog, `[NEXHOST] Dependency installation started for ${botId}\n`, { mode: 0o600 });
+    await fs.promises.writeFile(buildLog, `[NEXHOST] Dependency installation started for ${botId}\\n`, { mode: 0o600 });
     const onOutput = chunk => {
         try {
             fs.appendFileSync(buildLog, chunk);
@@ -442,6 +442,18 @@ async function installDependencies(directory) {
                 fs.writeFileSync(buildLog, tail);
             }
         } catch (error) {
+            console.error("[BUILD LOG]", error.message);
+        }
+    };
+
+    let node;
+    let python;
+    try {
+        onOutput("[NEXHOST] Detecting application dependencies...\\n");
+        node = await installNodeDependencies(absoluteDirectory, onOutput);
+        python = await installPythonDependencies(absoluteDirectory, onOutput);
+        onOutput("[NEXHOST] Dependency installation checks completed.\\n");
+    } catch (error) {
         if (error.code !== "ENOENT") {
             onOutput("[NEXHOST] Dependency installation failed: " + error.message + "\\n");
             throw error;
