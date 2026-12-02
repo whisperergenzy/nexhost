@@ -64,11 +64,13 @@ async function api(path, options = {}) {
 }
 
 function showAuth() {
+    $("#session-loading")?.classList.add("hidden");
     $("#auth-screen").classList.remove("hidden");
     $("#dashboard").classList.add("hidden");
 }
 
 async function showDashboard() {
+    $("#session-loading")?.classList.add("hidden");
     $("#auth-screen").classList.add("hidden");
     $("#dashboard").classList.remove("hidden");
 
@@ -2534,58 +2536,6 @@ document.addEventListener("click", event => {
         }
     }
 });
-
-/* MOBILE NAVIGATION CONTROLLER */
-(() => {
-    const menuButton = document.getElementById("mobile-menu-toggle");
-    const sidebar = document.getElementById("main-sidebar");
-    const backdrop = document.getElementById("sidebar-backdrop");
-
-    if (!menuButton || !sidebar || !backdrop) return;
-
-    function openMobileNav() {
-        if (window.innerWidth > 800) return;
-
-        sidebar.classList.add("is-open");
-        backdrop.classList.add("is-visible");
-        document.body.classList.add("nav-open");
-
-        menuButton.setAttribute("aria-expanded", "true");
-        menuButton.setAttribute("aria-label", "Close navigation");
-    }
-
-    function closeMobileNav() {
-        sidebar.classList.remove("is-open");
-        backdrop.classList.remove("is-visible");
-        document.body.classList.remove("nav-open");
-
-        menuButton.setAttribute("aria-expanded", "false");
-        menuButton.setAttribute("aria-label", "Open navigation");
-    }
-
-    menuButton.addEventListener("click", () => {
-        if (sidebar.classList.contains("is-open")) {
-            closeMobileNav();
-        } else {
-            openMobileNav();
-        }
-    });
-
-    backdrop.addEventListener("click", closeMobileNav);
-
-    sidebar.querySelectorAll(".nav-item").forEach(button => {
-        button.addEventListener("click", closeMobileNav);
-    });
-
-    document.addEventListener("keydown", event => {
-        if (event.key === "Escape") closeMobileNav();
-    });
-
-    window.addEventListener("resize", () => {
-        if (window.innerWidth > 800) closeMobileNav();
-    });
-})();
-
 
 /* Console and file navigation shortcuts */
 document.addEventListener("click", event => {
