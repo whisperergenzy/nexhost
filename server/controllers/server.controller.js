@@ -15,6 +15,7 @@ function validateGitHubUrl(value) {
         const url = new URL(value);
         return url.protocol === "https:" &&
             url.hostname.toLowerCase() === "github.com" &&
+            !url.port && !url.search && !url.hash &&
             !url.username && !url.password &&
             /^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(url.pathname);
     } catch {
@@ -92,6 +93,9 @@ function createServer(req, res) {
             server
         });
     })().catch(error => {
+        if (error.code === "BOT_ACCOUNT_LIMIT") {
+            return res.status(403).json({ success: false, message: error.message });
+        }
         if (error.code === "23505") {
             return res.status(409).json({ success: false, message: "You already have a server with this name." });
         }
