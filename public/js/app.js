@@ -2154,30 +2154,10 @@ Each command starts in /app. Use: cd folder && command
             );
 
             target.innerHTML = `
-                <form id="github-import-form" class="github-import-form">
-                    <h3>Deploy from GitHub</h3>
-                    <label for="github-repo-url">Repository URL</label>
-                    <input id="github-repo-url" type="url"
-                        placeholder="https://github.com/owner/repository"
-                        required>
-                    <label for="github-branch">Branch</label>
-                    <input id="github-branch" type="text"
-                        value="main" placeholder="main" required>
-                    <label for="github-token">Access token (private repositories)</label>
-                    <input id="github-token" type="password"
-                        placeholder="Optional GitHub token"
-                        autocomplete="off">
-                    <button type="submit" class="primary-btn">
-                        Import Repository
-                    </button>
-    <div id="github-import-progress" class="github-import-progress hidden"
-         role="status" aria-live="polite">
-        <div class="github-progress-track">
-            <div class="github-progress-bar"></div>
-        </div>
-        <p id="github-progress-label">Preparing import...</p>
-    </div>
-</form>
+                <div class="deployments-history-heading">
+                    <h3>Deployment History</h3>
+                    <p class="muted">Connect or change your application source from the server dashboard.</p>
+                </div>
             ` + (result.deployments.length
                 ? result.deployments.map(deployment => `
                     <div class="deployment-row">
@@ -2582,48 +2562,6 @@ document.addEventListener("submit", async event => {
         }
     }
 
-    if (event.target.id === "github-import-form") {
-        event.preventDefault();
-
-        const repoUrl = $("#github-repo-url").value.trim();
-        const branch = $("#github-branch").value.trim();
-        const tokenValue = $("#github-token").value.trim();
-        const button = event.target.querySelector('button[type="submit"]');
-    const progress = $("#github-import-progress");
-    const progressLabel = $("#github-progress-label");
-
-        button.disabled = true;
-        button.textContent = "Importing...";
-    progress.classList.remove("hidden");
-    progressLabel.textContent =
-        "Downloading and extracting repository. Please wait...";
-
-        try {
-            const result = await api(
-                `/bots/${encodeURIComponent(activeBotId)}/github`,
-                {
-                    method: "POST",
-                    body: JSON.stringify({
-                        repoUrl,
-                        branch,
-                        token: tokenValue
-                    })
-                }
-            );
-
-            notify(
-                result.dependencies?.deferred
-                    ? `GitHub source imported as version ${result.deployment.version}. Dependencies are pending until Docker is available.`
-                    : `GitHub import successful. Version ${result.deployment.version} imported.`
-            );
-            await loadDetails();
-        } catch (error) {
-            notify(error.message);
-            progress.classList.add("hidden");
-                    button.disabled = false;
-            button.textContent = "Import Repository";
-        }
-    }
 });
 
 document.addEventListener("keydown", event => {
