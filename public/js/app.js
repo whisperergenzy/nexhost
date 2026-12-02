@@ -2489,8 +2489,12 @@ document.addEventListener("click", async event => {
     if (renameButton) {
         const server = servers.find(item => item.id === renameButton.dataset.serverRename);
         if (!server) return;
-        const name = prompt("Enter a new server name:", server.name);
-        if (name === null || !name.trim() || name.trim() === server.name) return;
+        const name = prompt("Enter a new server name (3–80 characters):", server.name);
+        if (name === null || name.trim() === server.name) return;
+        if (name.trim().length < 3 || name.trim().length > 80) {
+            notify("Server name must be 3–80 characters.");
+            return;
+        }
         try {
             const result = await api("/servers/" + encodeURIComponent(server.id), {
                 method: "PATCH",
@@ -2590,7 +2594,7 @@ document.addEventListener("click", async event => {
             fileManagerPath = fileManagerPath.split("/").slice(0, -1).join("/");
             refreshFileList();
         } else if (action === "create-file") {
-            const name = prompt("New file name (include extension if needed):");
+            const name = prompt("New file name (extensions are optional; names like .env are allowed):");
             if (name === null) return;
             const cleanName = name.trim();
             if (!cleanName) {
@@ -2621,7 +2625,7 @@ document.addEventListener("click", async event => {
         }
         else if (action === "rename") {
             const oldName = fmAction.dataset.name;
-            const nextName = prompt("Enter the new name:", oldName);
+            const nextName = prompt("Enter the new file or folder name (extensions are optional; names like .env are allowed):", oldName);
             if (nextName === null || !nextName.trim() || nextName.trim() === oldName) return;
             try {
                 await api(fileManagerUrl("file"), {
