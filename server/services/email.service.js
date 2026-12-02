@@ -315,5 +315,6 @@ module.exports = {
     sendVerificationEmail,
     sendPasswordResetEmail,
     sendSupportTicketEmails,
-    sendSupportReplyNotification
+    sendSupportReplyNotification,
+    sendServerReadyEmail
 };
