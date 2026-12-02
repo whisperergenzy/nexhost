@@ -25,10 +25,19 @@ async function recordEvent(serverId, jobId, phase, message, level = "info", prog
 async function setPhase(serverId, jobId, status, progress, message) {
     await withTransaction(async client => {
         await client.query(`
-            UPDATE servers SET status = $1, progress = $2,
-                status_message = $3, updated_at = CURRENT_TIMESTAMP
-            WHERE id = $4
-        `, [status, progress, message, serverId]);
+            const updated = await client.query(`
+                UPDATE servers SET status = $1, progress = $2,
+                    status_message = $3, updated_at = CURRENT_TIMESTAMP
+                WHERE id = $4
+                  AND EXISTS (
+                      SELECT 1 FROM users
+                      WHERE users.id = servers.owner_id
+                        AND users.banned_at IS NULL
+                        AND users.deletion_pending = 0
+                  )
+                RETURNING id
+            `, [status, progress, message, serverId]);
+            if (!updated.rowCount) throw new Error("Account is suspended or deleting; provisioning has been stopped.");
         await client.query(`
             INSERT INTO server_installation_events
                 (server_id, job_id, phase, message, progress)
@@ -42,7 +51,10 @@ async function claimJob() {
         const result = await client.query(`
             SELECT j.id AS job_id, j.server_id, j.job_type
             FROM server_provisioning_jobs j
+            JOIN servers s ON s.id = j.server_id
+            JOIN users u ON u.id = s.owner_id
             WHERE j.status = 'queued' AND j.available_at <= CURRENT_TIMESTAMP
+              AND u.banned_at IS NULL AND u.deletion_pending = 0
             ORDER BY j.created_at
             FOR UPDATE SKIP LOCKED
             LIMIT 1
@@ -103,6 +115,8 @@ async function loadServerForJob(serverId) {
         JOIN bots b ON b.id = s.bot_id
         JOIN users u ON u.id = s.owner_id
         WHERE s.id = $1
+          AND u.banned_at IS NULL
+          AND u.deletion_pending = 0
     `, [serverId]);
     const server = result.rows[0];
     if (!server) throw new Error("Server or associated runtime record no longer exists.");
@@ -112,12 +126,21 @@ async function loadServerForJob(serverId) {
 async function completeJob(job, serverId, status, message) {
     await withTransaction(async client => {
         await client.query(`
-            UPDATE servers SET status = $1, progress = 100,
-                status_message = $2, failure_message = NULL,
-                ready_at = CASE WHEN $1 = 'awaiting_source' THEN CURRENT_TIMESTAMP ELSE ready_at END,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = $3
-        `, [status, message, serverId]);
+            const updated = await client.query(`
+                UPDATE servers SET status = $1, progress = 100,
+                    status_message = $2, failure_message = NULL,
+                    ready_at = CASE WHEN $1 = 'awaiting_source' THEN CURRENT_TIMESTAMP ELSE ready_at END,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = $3
+                  AND EXISTS (
+                      SELECT 1 FROM users
+                      WHERE users.id = servers.owner_id
+                        AND users.banned_at IS NULL
+                        AND users.deletion_pending = 0
+                  )
+                RETURNING id
+            `, [status, message, serverId]);
+            if (!updated.rowCount) throw new Error("Account is suspended or deleting; provisioning has been stopped.");
         await client.query(`
             UPDATE server_provisioning_jobs
             SET status = 'completed', locked_at = NULL, locked_by = NULL,
@@ -265,7 +288,10 @@ async function runNotifications() {
         SELECT n.id, n.server_id, n.recipient, n.notification_type, s.name
         FROM server_notification_attempts n
         JOIN servers s ON s.id = n.server_id
-        WHERE n.notification_type IN ('created', 'ready')
+        JOIN users u ON u.id = s.owner_id
+        WHERE u.banned_at IS NULL
+          AND u.deletion_pending = 0
+          AND n.notification_type IN ('created', 'ready')
           AND n.status IN ('queued', 'failed')
           AND n.attempts < 5
           AND (n.status = 'queued' OR n.updated_at < CURRENT_TIMESTAMP - INTERVAL '2 minutes')
