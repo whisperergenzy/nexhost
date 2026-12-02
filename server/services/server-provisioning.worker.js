@@ -186,7 +186,22 @@ async function processSourceImport(job) {
         const imported = await downloadGitHubRepository(
             server.source_url,
             server.source_branch || "main",
-            githubToken
+            githubToken,
+            async (downloadedBytes, totalBytes) => {
+                const ratio = totalBytes > 0
+                    ? Math.min(1, downloadedBytes / totalBytes)
+                    : Math.min(0.9, downloadedBytes / (25 * 1024 * 1024));
+                const progress = 10 + Math.round(ratio * 18);
+                await setPhase(
+                    server.id,
+                    job.job_id,
+                    "provisioning",
+                    progress,
+                    totalBytes > 0
+                        ? `Downloading GitHub repository (${Math.round(ratio * 100)}%)`
+                        : "Downloading GitHub repository"
+                );
+            }
         );
         archive = imported.buffer;
         gitMetadata = imported;
