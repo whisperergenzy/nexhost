@@ -1066,13 +1066,13 @@ async function connectGitHubSource(event) {
         $("#connect-github-form").reset();
         $("#connect-github-token").value = "";
         $("#server-source-modal").classList.add("hidden");
-        notify(result.message || "Repository connection queued. File import will run separately; the server will not start automatically.");
+        notify(result.message || "Repository clone queued. The server will stay stopped until you press Start.");
         await loadServers();
     } catch (error) {
         notify(error.message);
     } finally {
         button.disabled = false;
-        button.textContent = "Connect and Deploy";
+        button.textContent = "Clone Repository";
     }
 }
 
