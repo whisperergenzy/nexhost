@@ -918,7 +918,7 @@ function renderServers() {
                     <span>·</span>
                     <span>${server.runtime === "python" ? "Python" : "Node.js"}</span>
                     <span>·</span>
-                    <span>${escapeHTML(server.source_type === "github" ? "GitHub" : "ZIP upload")}</span>
+                    <span>${escapeHTML(server.source_type === "github" ? "GitHub" : server.source_type === "zip" ? "ZIP upload" : "No source connected")}</span>
                 </div>
                 ${active ? `
                     <div class="server-progress-heading">
@@ -930,7 +930,7 @@ function renderServers() {
                     </div>
                 ` : `<p class="muted">${escapeHTML(server.status_message || "")}</p>`}
                 ${failure}
-                ${server.status === "awaiting_source" ? '<div class="server-card-actions"><button class="small-btn" data-server-upload-trigger>Upload ZIP</button><input class="hidden" type="file" accept=".zip,application/zip" data-server-source-upload></div>' : ""}
+                ${server.status === "awaiting_source" ? '<div class="server-card-actions"><button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Connect GitHub</button><button class="small-btn" data-server-upload-trigger>Upload ZIP</button><input class="hidden" type="file" accept=".zip,application/zip" data-server-source-upload></div>' : ""}
                 ${server.status === "failed" ? '<div class="server-card-actions"><button class="small-btn" data-server-retry="' + escapeHTML(server.id) + '">Retry installation</button><button class="small-btn" data-server-delete="' + escapeHTML(server.id) + '">Delete</button></div>' : ""}
                 ${["ready", "running", "stopped"].includes(server.status) ? (
                     '<div class="server-card-actions">' +
@@ -1023,38 +1023,19 @@ async function createServer(event) {
     const button = $("#create-server-form button[type='submit']");
     button.disabled = true;
     button.textContent = "Creating server…";
-
     try {
-        const sourceType = $("#server-source-type").value;
-        const zipFile = $("#server-zip-file").files[0];
-        if (sourceType === "zip" && !zipFile) throw new Error("Choose a ZIP file to upload.");
         const payload = {
             name: $("#server-name").value.trim(),
             applicationType: $("#server-type").value,
-            runtime: $("#server-runtime").value,
-            entryFile: $("#server-entry").value.trim(),
-            sourceType,
-            sourceUrl: sourceType === "github" ? $("#server-github-url").value.trim() : null,
-            sourceBranch: $("#server-github-branch").value.trim() || "main"
+            runtime: $("#server-runtime").value
         };
         const result = await api("/servers", {
             method: "POST",
             body: JSON.stringify(payload)
         });
-
         $("#create-server-form").reset();
-        $("#server-entry").value = "index.js";
         $("#server-modal").classList.add("hidden");
-
-        if (sourceType === "zip") {
-            const form = new FormData();
-            form.append("file", zipFile);
-            await api(`/servers/${encodeURIComponent(result.server.id)}/source`, {
-                method: "POST",
-                body: form
-            });
-        }
-        notify("Server created. Installation is continuing in the background.");
+        notify(result.message || "Server created. Connect an application source whenever you are ready.");
         await loadServers();
         switchView("bots");
     } catch (error) {
@@ -1063,6 +1044,32 @@ async function createServer(event) {
     } finally {
         button.disabled = false;
         button.textContent = "Create Server";
+    }
+}
+
+async function connectGitHubSource(event) {
+    event.preventDefault();
+    const button = $("#connect-github-form button[type='submit']");
+    const serverId = $("#connect-github-server-id").value;
+    button.disabled = true;
+    button.textContent = "Connecting…";
+    try {
+        const result = await api("/servers/" + encodeURIComponent(serverId) + "/source/github", {
+            method: "POST",
+            body: JSON.stringify({
+                sourceUrl: $("#connect-github-url").value.trim(),
+                sourceBranch: $("#connect-github-branch").value.trim() || "main"
+            })
+        });
+        $("#connect-github-form").reset();
+        $("#server-source-modal").classList.add("hidden");
+        notify(result.message || "GitHub source connected. Deployment is queued.");
+        await loadServers();
+    } catch (error) {
+        notify(error.message);
+    } finally {
+        button.disabled = false;
+        button.textContent = "Connect and Deploy";
     }
 }
 
@@ -2256,6 +2263,12 @@ function toggleMobileNav() {
 }
 
 document.addEventListener("click", event => {
+    const githubButton = event.target.closest("[data-server-connect-github]");
+    if (githubButton) {
+        $("#connect-github-server-id").value = githubButton.dataset.serverConnectGithub;
+        $("#server-source-modal").classList.remove("hidden");
+        return;
+    }
     const retryButton = event.target.closest("[data-server-retry]");
     if (retryButton) {
         retryServerInstallation(retryButton.dataset.serverRetry);
@@ -2551,6 +2564,7 @@ document.querySelectorAll("[data-auth-back]").forEach(button => {
 });
 
 $("#create-server-form").addEventListener("submit", createServer);
+$("#connect-github-form").addEventListener("submit", connectGitHubSource);
 $("#support-ticket-form").addEventListener("submit", submitSupportTicket);
 $("#refresh-support-tickets").addEventListener("click", loadSupportTickets);
 
