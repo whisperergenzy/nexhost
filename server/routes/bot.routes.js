@@ -47,6 +47,7 @@ router.get("/:id/status", processController.status);
 router.get("/:id/resources", processController.resources);
 router.get("/:id/deployments", botController.listDeployments);
 router.get("/:id/logs", processController.logs);
+router.delete("/:id/logs", botMutationLock, processController.clearLogs);
 router.get("/:id/terminal/status", processController.terminalStatus);
 router.post("/:id/terminal", terminalLimiter, processController.terminal);
 
