@@ -2,9 +2,9 @@ name: Node.js checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/postgresql-migration]
   push:
-    branches: [main]
+    branches: [main, feature/postgresql-migration]
 
 permissions:
   contents: read
@@ -12,6 +12,20 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nexhost_test
+          POSTGRES_PASSWORD: nexhost_test
+          POSTGRES_DB: nexhost_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nexhost_test -d nexhost_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -29,4 +43,7 @@ jobs:
         run: find server database tests -type f -name '*.js' -print0 | xargs -0 -n1 node --check
 
       - name: Run tests
+        env:
+          DATABASE_URL: postgres://nexhost_test:nexhost_test@localhost:5432/nexhost_test
+          POSTGRES_INTEGRATION: "true"
         run: npm test

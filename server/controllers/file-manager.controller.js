@@ -1,11 +1,12 @@
-const { db } = require("../../database/db");
+const { query } = require("../../database/postgres");
 const manager = require("../services/file-manager.service");
 
-function ownedBot(req) {
-    return db.prepare(`
+async function ownedBot(req) {
+    const result = await query(`
         SELECT id FROM bots
-        WHERE id = ? AND owner_id = ?
-    `).get(req.params.id, req.user.id);
+        WHERE id = $1 AND owner_id = $2
+    `, [req.params.id, req.user.id]);
+    return result.rows[0] || null;
 }
 
 function respondError(res, error) {
@@ -47,8 +48,8 @@ function respondError(res, error) {
     });
 }
 
-function requireBot(req, res) {
-    const bot = ownedBot(req);
+async function requireBot(req, res) {
+    const bot = await ownedBot(req);
 
     if (!bot) {
         res.status(404).json({
@@ -63,7 +64,7 @@ function requireBot(req, res) {
 
 async function list(req, res) {
     try {
-        const bot = requireBot(req, res);
+        const bot = await requireBot(req, res);
         if (!bot) return;
 
         res.json({
@@ -77,7 +78,7 @@ async function list(req, res) {
 
 async function read(req, res) {
     try {
-        const bot = requireBot(req, res);
+        const bot = await requireBot(req, res);
         if (!bot) return;
 
         res.json({
@@ -91,7 +92,7 @@ async function read(req, res) {
 
 async function save(req, res) {
     try {
-        const bot = requireBot(req, res);
+        const bot = await requireBot(req, res);
         if (!bot) return;
 
         await manager.writeFile(bot.id, req.body.path, req.body.content);
@@ -103,7 +104,7 @@ async function save(req, res) {
 
 async function create(req, res) {
     try {
-        const bot = requireBot(req, res);
+        const bot = await requireBot(req, res);
         if (!bot) return;
 
         await manager.writeFile(
@@ -121,7 +122,7 @@ async function create(req, res) {
 
 async function folder(req, res) {
     try {
-        const bot = requireBot(req, res);
+        const bot = await requireBot(req, res);
         if (!bot) return;
 
         await manager.createFolder(bot.id, req.body.path);
@@ -133,7 +134,7 @@ async function folder(req, res) {
 
 async function upload(req, res) {
     try {
-        const bot = requireBot(req, res);
+        const bot = await requireBot(req, res);
         if (!bot) return;
 
         if (!req.file) {
@@ -158,7 +159,7 @@ async function upload(req, res) {
 
 async function download(req, res) {
     try {
-        const bot = requireBot(req, res);
+        const bot = await requireBot(req, res);
         if (!bot) return;
 
         const result = await manager.downloadFile(bot.id, req.query.path);
@@ -176,7 +177,7 @@ async function download(req, res) {
 
 async function rename(req, res) {
     try {
-        const bot = requireBot(req, res);
+        const bot = await requireBot(req, res);
         if (!bot) return;
 
         await manager.renameFile(
@@ -193,7 +194,7 @@ async function rename(req, res) {
 
 async function remove(req, res) {
     try {
-        const bot = requireBot(req, res);
+        const bot = await requireBot(req, res);
         if (!bot) return;
 
         await manager.deleteFile(bot.id, req.query.path);

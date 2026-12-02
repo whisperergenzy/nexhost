@@ -4,8 +4,9 @@ const crypto = require("node:crypto");
 const yauzl = require("yauzl");
 const { pipeline } = require("node:stream/promises");
 
-const BOTS_DIR = path.resolve(__dirname, "../../storage/bots");
-const SNAPSHOTS_DIR = path.resolve(__dirname, "../../storage/snapshots");
+const storage = require("../../storage/paths");
+const BOTS_DIR = storage.bots;
+const SNAPSHOTS_DIR = storage.snapshots;
 const { installDependencies } = require("./dependency-installer.service");
 
 const MAX_FILES = 500;

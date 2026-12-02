@@ -1,5 +1,8 @@
 const crypto = require("node:crypto");
-const { db } = require("../../database/db");
+const fs = require("node:fs");
+const path = require("node:path");
+const storage = require("../../storage/paths");
+const { query } = require("../../database/postgres");
 const botConfigService = require("../services/bot-config.service");
 const deploymentService = require("../services/deployment.service");
 const { downloadGitHubRepository } = require("../services/github-import.service");
@@ -17,7 +20,7 @@ const botFields = `
     updated_at
 `;
 
-function createBot(req, res) {
+async function createBot(req, res) {
     try {
         const { name, entryFile = "index.js", runtime = "node" } = req.body;
 
@@ -47,7 +50,7 @@ function createBot(req, res) {
 
         const id = crypto.randomUUID();
 
-        resourceQuotaService.createBotRecord({
+        await resourceQuotaService.createBotRecord({
             id,
             ownerId: req.user.id,
             name,
@@ -55,11 +58,11 @@ function createBot(req, res) {
             entryFile
         });
 
-        const bot = db.prepare(`
-            SELECT ${botFields}
-            FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(id, req.user.id);
+        const botResult = await query(
+            `SELECT ${botFields} FROM bots WHERE id = $1 AND owner_id = $2`,
+            [id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         return res.status(201).json({
             success: true,
@@ -75,7 +78,7 @@ function createBot(req, res) {
             });
         }
 
-        if (error.code === "ERR_SQLITE_ERROR" && error.message.includes("UNIQUE")) {
+        if (error.code === "23505") {
             return res.status(409).json({
                 success: false,
                 message: "You already have a bot with this name."
@@ -91,14 +94,13 @@ function createBot(req, res) {
     }
 }
 
-function listBots(req, res) {
+async function listBots(req, res) {
     try {
-        const bots = db.prepare(`
-            SELECT ${botFields}
-            FROM bots
-            WHERE owner_id = ?
-            ORDER BY created_at DESC
-        `).all(req.user.id);
+        const botResult = await query(
+            `SELECT ${botFields} FROM bots WHERE owner_id = $1 ORDER BY created_at DESC`,
+            [req.user.id]
+        );
+        const bots = botResult.rows;
 
         return res.json({
             success: true,
@@ -116,13 +118,13 @@ function listBots(req, res) {
     }
 }
 
-function getBot(req, res) {
+async function getBot(req, res) {
     try {
-        const bot = db.prepare(`
-            SELECT ${botFields}
-            FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(req.params.id, req.user.id);
+        const botResult = await query(
+            `SELECT ${botFields} FROM bots WHERE id = $1 AND owner_id = $2`,
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -146,7 +148,7 @@ function getBot(req, res) {
     }
 }
 
-function updateBot(req, res) {
+async function updateBot(req, res) {
     try {
         const { name, entryFile } = req.body;
 
@@ -178,10 +180,11 @@ function updateBot(req, res) {
             });
         }
 
-        const existing = db.prepare(`
-            SELECT id FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(req.params.id, req.user.id);
+        const existingResult = await query(
+            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+            [req.params.id, req.user.id]
+        );
+        const existing = existingResult.rows[0];
 
         if (!existing) {
             return res.status(404).json({
@@ -191,32 +194,32 @@ function updateBot(req, res) {
         }
 
         if (name !== undefined && entryFile !== undefined) {
-            db.prepare(`
-                UPDATE bots
-                SET name = ?, entry_file = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ? AND owner_id = ?
-            `).run(name, entryFile, req.params.id, req.user.id);
+            await query(
+                `UPDATE bots SET name = $1, entry_file = $2, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = $3 AND owner_id = $4`,
+                [name, entryFile, req.params.id, req.user.id]
+            );
 
         } else if (name !== undefined) {
-            db.prepare(`
-                UPDATE bots
-                SET name = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ? AND owner_id = ?
-            `).run(name, req.params.id, req.user.id);
+            await query(
+                `UPDATE bots SET name = $1, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = $2 AND owner_id = $3`,
+                [name, req.params.id, req.user.id]
+            );
 
         } else {
-            db.prepare(`
-                UPDATE bots
-                SET entry_file = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ? AND owner_id = ?
-            `).run(entryFile, req.params.id, req.user.id);
+            await query(
+                `UPDATE bots SET entry_file = $1, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = $2 AND owner_id = $3`,
+                [entryFile, req.params.id, req.user.id]
+            );
         }
 
-        const bot = db.prepare(`
-            SELECT ${botFields}
-            FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(req.params.id, req.user.id);
+        const botResult = await query(
+            `SELECT ${botFields} FROM bots WHERE id = $1 AND owner_id = $2`,
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         return res.json({
             success: true,
@@ -225,7 +228,7 @@ function updateBot(req, res) {
         });
 
     } catch (error) {
-        if (error.code === "ERR_SQLITE_ERROR" && error.message.includes("UNIQUE")) {
+        if (error.code === "23505") {
             return res.status(409).json({
                 success: false,
                 message: "A bot with this name already exists."
@@ -279,11 +282,13 @@ async function deleteBot(req, res) {
     }
 }
 
-function getBotConfig(req, res) {
+async function getBotConfig(req, res) {
     try {
-        const bot = db.prepare(
-            "SELECT id FROM bots WHERE id = ? AND owner_id = ?"
-        ).get(req.params.id, req.user.id);
+        const botResult = await query(
+            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -294,7 +299,7 @@ function getBotConfig(req, res) {
 
         return res.json({
             success: true,
-            config: botConfigService.getConfig(bot.id)
+            config: await botConfigService.getConfig(bot.id)
         });
     } catch (error) {
         console.error("[BOT CONFIG GET]", error.message);
@@ -305,11 +310,13 @@ function getBotConfig(req, res) {
     }
 }
 
-function updateBotStartupConfig(req, res) {
+async function updateBotStartupConfig(req, res) {
     try {
-        const bot = db.prepare(
-            "SELECT id FROM bots WHERE id = ? AND owner_id = ?"
-        ).get(req.params.id, req.user.id);
+        const botResult = await query(
+            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -318,7 +325,7 @@ function updateBotStartupConfig(req, res) {
             });
         }
 
-        const config = botConfigService.updateStartupArgs(
+        const config = await botConfigService.updateStartupArgs(
             bot.id,
             req.body?.startupArgs
         );
@@ -339,11 +346,13 @@ function updateBotStartupConfig(req, res) {
     }
 }
 
-function updateBotEnvironment(req, res) {
+async function updateBotEnvironment(req, res) {
     try {
-        const bot = db.prepare(
-            "SELECT id FROM bots WHERE id = ? AND owner_id = ?"
-        ).get(req.params.id, req.user.id);
+        const botResult = await query(
+            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -352,7 +361,7 @@ function updateBotEnvironment(req, res) {
             });
         }
 
-        const config = botConfigService.setEnvironmentVariables(
+        const config = await botConfigService.setEnvironmentVariables(
             bot.id,
             req.body?.variables
         );
@@ -375,11 +384,13 @@ function updateBotEnvironment(req, res) {
     }
 }
 
-function deleteBotEnvironment(req, res) {
+async function deleteBotEnvironment(req, res) {
     try {
-        const bot = db.prepare(
-            "SELECT id FROM bots WHERE id = ? AND owner_id = ?"
-        ).get(req.params.id, req.user.id);
+        const botResult = await query(
+            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -388,7 +399,7 @@ function deleteBotEnvironment(req, res) {
             });
         }
 
-        const config = botConfigService.deleteEnvironmentVariable(
+        const config = await botConfigService.deleteEnvironmentVariable(
             bot.id,
             req.params.name
         );
@@ -431,11 +442,12 @@ async function uploadBotFiles(req, res) {
     let deployment = null;
 
     try {
-        const bot = db.prepare(`
-            SELECT id, owner_id, entry_file, status
-            FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(req.params.id, req.user.id);
+        const botResult = await query(
+            `SELECT id, owner_id, entry_file, status
+             FROM bots WHERE id = $1 AND owner_id = $2`,
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -458,7 +470,7 @@ async function uploadBotFiles(req, res) {
             });
         }
 
-        deployment = deploymentService.createUploadDeployment(
+        deployment = await deploymentService.createUploadDeployment(
             bot.id,
             req.file.buffer
         );
@@ -471,18 +483,18 @@ async function uploadBotFiles(req, res) {
             deployment
         );
 
-        db.prepare(`
-            UPDATE deployments
-            SET status = 'stopped',
-                finished_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-        `).run(deployment.id);
+        await query(
+            `UPDATE deployments
+             SET status = 'stopped', finished_at = CURRENT_TIMESTAMP
+             WHERE id = $1`,
+            [deployment.id]
+        );
 
-        db.prepare(`
-            UPDATE bots
-            SET updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND owner_id = ?
-        `).run(bot.id, req.user.id);
+        await query(
+            `UPDATE bots SET updated_at = CURRENT_TIMESTAMP
+             WHERE id = $1 AND owner_id = $2`,
+            [bot.id, req.user.id]
+        );
 
         return res.json({
             success: true,
@@ -507,7 +519,7 @@ async function uploadBotFiles(req, res) {
     } catch (error) {
         if (deployment) {
             try {
-                deploymentService.markDeploymentFailed(
+                await deploymentService.markDeploymentFailed(
                     deployment.id,
                     error
                 );
@@ -531,11 +543,12 @@ async function importGitHubRepository(req, res) {
     let deployment;
 
     try {
-        const bot = db.prepare(`
-            SELECT id, owner_id, name, runtime, entry_file, status
-            FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(req.params.id, req.user.id);
+        const botResult = await query(
+            `SELECT id, owner_id, name, runtime, entry_file, status
+             FROM bots WHERE id = $1 AND owner_id = $2`,
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -566,7 +579,7 @@ async function importGitHubRepository(req, res) {
             token
         );
 
-        deployment = deploymentService.createGitDeployment(
+        deployment = await deploymentService.createGitDeployment(
             bot.id,
             imported.buffer,
             {
@@ -585,18 +598,18 @@ async function importGitHubRepository(req, res) {
             { stripRoot: true }
         );
 
-        db.prepare(`
-            UPDATE deployments
-            SET status = 'stopped',
-                finished_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-        `).run(deployment.id);
+        await query(
+            `UPDATE deployments
+             SET status = 'stopped', finished_at = CURRENT_TIMESTAMP
+             WHERE id = $1`,
+            [deployment.id]
+        );
 
-        db.prepare(`
-            UPDATE bots
-            SET updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND owner_id = ?
-        `).run(bot.id, req.user.id);
+        await query(
+            `UPDATE bots SET updated_at = CURRENT_TIMESTAMP
+             WHERE id = $1 AND owner_id = $2`,
+            [bot.id, req.user.id]
+        );
 
         return res.json({
             success: true,
@@ -618,7 +631,7 @@ async function importGitHubRepository(req, res) {
     } catch (error) {
         if (deployment) {
             try {
-                deploymentService.markDeploymentFailed(deployment.id, error);
+                await deploymentService.markDeploymentFailed(deployment.id, error);
             } catch (markError) {
                 console.error("[GITHUB DEPLOYMENT FAILURE]", markError.message);
             }
@@ -633,13 +646,13 @@ async function importGitHubRepository(req, res) {
     }
 }
 
-function listDeployments(req, res) {
+async function listDeployments(req, res) {
     try {
-        const bot = db.prepare(`
-            SELECT id
-            FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(req.params.id, req.user.id);
+        const botResult = await query(
+            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -648,7 +661,7 @@ function listDeployments(req, res) {
             });
         }
 
-        const deployments = deploymentService.listDeployments(bot.id);
+        const deployments = await deploymentService.listDeployments(bot.id);
 
         return res.json({
             success: true,
@@ -676,11 +689,12 @@ async function rollbackDeployment(req, res) {
         const path = require("node:path");
         const crypto = require("node:crypto");
 
-        const bot = db.prepare(`
-            SELECT id, owner_id, entry_file, status
-            FROM bots
-            WHERE id = ? AND owner_id = ?
-        `).get(req.params.id, req.user.id);
+        const botResult = await query(
+            `SELECT id, owner_id, entry_file, status
+             FROM bots WHERE id = $1 AND owner_id = $2`,
+            [req.params.id, req.user.id]
+        );
+        const bot = botResult.rows[0];
 
         if (!bot) {
             return res.status(404).json({
@@ -696,11 +710,12 @@ async function rollbackDeployment(req, res) {
             });
         }
 
-        const original = db.prepare(`
-            SELECT id, bot_id, version, source_type, source_ref
-            FROM deployments
-            WHERE id = ? AND bot_id = ?
-        `).get(req.params.deploymentId, bot.id);
+        const originalResult = await query(
+            `SELECT id, bot_id, version, source_type, source_ref
+             FROM deployments WHERE id = $1 AND bot_id = $2`,
+            [req.params.deploymentId, bot.id]
+        );
+        const original = originalResult.rows[0];
 
         if (!original) {
             return res.status(404).json({
@@ -725,8 +740,7 @@ async function rollbackDeployment(req, res) {
         }
 
         const snapshotPath = path.resolve(
-            __dirname,
-            "../../storage/snapshots",
+            storage.snapshots,
             bot.id,
             original.id + ".zip"
         );
@@ -748,7 +762,7 @@ async function rollbackDeployment(req, res) {
             throw new Error("Snapshot integrity verification failed.");
         }
 
-        rollback = deploymentService.createRollbackDeployment(
+        rollback = await deploymentService.createRollbackDeployment(
             bot.id,
             original
         );
@@ -757,18 +771,18 @@ async function rollbackDeployment(req, res) {
 
         const result = await restoreBotArchive(bot, archive, { stripRoot: original.source_type === "git" });
 
-        db.prepare(`
-            UPDATE deployments
-            SET status = 'stopped',
-                finished_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-        `).run(rollback.id);
+        await query(
+            `UPDATE deployments
+             SET status = 'stopped', finished_at = CURRENT_TIMESTAMP
+             WHERE id = $1`,
+            [rollback.id]
+        );
 
-        db.prepare(`
-            UPDATE bots
-            SET updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND owner_id = ?
-        `).run(bot.id, req.user.id);
+        await query(
+            `UPDATE bots SET updated_at = CURRENT_TIMESTAMP
+             WHERE id = $1 AND owner_id = $2`,
+            [bot.id, req.user.id]
+        );
 
         return res.json({
             success: true,
@@ -786,7 +800,7 @@ async function rollbackDeployment(req, res) {
     } catch (error) {
         if (rollback) {
             try {
-                deploymentService.markDeploymentFailed(
+                await deploymentService.markDeploymentFailed(
                     rollback.id,
                     error
                 );

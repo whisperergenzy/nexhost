@@ -1,0 +1,110 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+    MIGRATIONS,
+    runPostgresMigrations
+} = require("../database/postgres-migrations");
+
+function fakeDatabase(initialVersions = []) {
+    const applied = new Set(initialVersions);
+    const statements = [];
+
+    const database = {
+        async query(sql) {
+            statements.push(sql.trim());
+            return { rows: [], rowCount: 0 };
+        },
+
+        async withTransaction(callback) {
+            const before = new Set(applied);
+            const client = {
+                async query(sql, values = []) {
+                    const statement = sql.trim();
+                    statements.push(statement);
+
+                    if (statement.startsWith("SELECT version FROM schema_migrations")) {
+                        return {
+                            rows: [...applied].sort((a, b) => a - b).map(version => ({ version })),
+                            rowCount: applied.size
+                        };
+                    }
+
+                    if (statement.startsWith("INSERT INTO schema_migrations")) {
+                        applied.add(Number(values[0]));
+                        return { rows: [], rowCount: 1 };
+                    }
+
+                    return { rows: [], rowCount: 0 };
+                }
+            };
+
+            try {
+                return await callback(client);
+            } catch (error) {
+                applied.clear();
+                for (const version of before) applied.add(version);
+                throw error;
+            }
+        }
+    };
+
+    return { database, applied, statements };
+}
+
+test("PostgreSQL migrations are explicitly ordered from 1 through 13", () => {
+    assert.deepEqual(
+        MIGRATIONS.map(migration => migration.version),
+        Array.from({ length: 13 }, (_, index) => index + 1)
+    );
+    assert.ok(MIGRATIONS.every(migration =>
+        typeof migration.name === "string" &&
+        typeof migration.up === "function"
+    ));
+});
+
+test("fresh PostgreSQL databases apply each migration in order and record it", async () => {
+    const ctx = fakeDatabase();
+
+    await runPostgresMigrations(ctx.database);
+
+    assert.deepEqual(
+        [...ctx.applied].sort((a, b) => a - b),
+        Array.from({ length: 13 }, (_, index) => index + 1)
+    );
+
+    const recorded = ctx.statements
+        .filter(statement => statement.startsWith("INSERT INTO schema_migrations"))
+        .length;
+
+    assert.equal(recorded, 13);
+    assert.ok(ctx.statements.some(statement =>
+        statement.includes("pg_advisory_xact_lock")
+    ));
+});
+
+test("re-running migrations does not apply already-recorded versions", async () => {
+    const ctx = fakeDatabase();
+
+    await runPostgresMigrations(ctx.database);
+    const firstRunCount = ctx.statements.length;
+
+    await runPostgresMigrations(ctx.database);
+
+    const recorded = ctx.statements
+        .filter(statement => statement.startsWith("INSERT INTO schema_migrations"))
+        .length;
+
+    assert.equal(recorded, 13);
+    assert.ok(ctx.statements.length > firstRunCount);
+});
+
+test("unknown future migration versions block startup migration", async () => {
+    const ctx = fakeDatabase([99]);
+
+    await assert.rejects(
+        runPostgresMigrations(ctx.database),
+        /unsupported migration version 99/
+    );
+
+    assert.deepEqual([...ctx.applied], [99]);
+});

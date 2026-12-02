@@ -1,23 +1,32 @@
 require("dotenv").config();
 
+const {
+    initializeDatabase,
+    closeDatabase
+} = require("../database/postgres");
+
 const { cleanupExpiredSessions } = require("./services/auth.service");
 
-const { closeDatabase } = require("../database/db");
 const app = require("./app");
 const manager = require("./services/process-manager");
+
 const {
     startSupportEmailListener,
     stopSupportEmailListener
 } = require("./services/support-email-listener");
 
-
-cleanupExpiredSessions();
-
 const PORT = process.env.PORT || 3000;
 
 let server;
+let shuttingDown = false;
 
 async function startServer() {
+    await initializeDatabase();
+    console.log("[NEXHOST] PostgreSQL initialized.");
+
+    await cleanupExpiredSessions();
+    console.log("[NEXHOST] Expired sessions cleaned.");
+
     await manager.recoverStaleBots();
 
     startSupportEmailListener();
@@ -35,13 +44,6 @@ async function startServer() {
     });
 }
 
-startServer().catch(error => {
-    console.error("[NEXHOST] Startup failed:", error);
-    process.exitCode = 1;
-});
-
-let shuttingDown = false;
-
 async function shutdown(signal) {
     if (shuttingDown) return;
 
@@ -49,10 +51,12 @@ async function shutdown(signal) {
 
     console.log(`\n[NEXHOST] ${signal} received. Shutting down...`);
 
-    server.close();
+    if (server) {
+        server.close();
 
-    if (typeof server.closeAllConnections === "function") {
-        server.closeAllConnections();
+        if (typeof server.closeAllConnections === "function") {
+            server.closeAllConnections();
+        }
     }
 
     try {
@@ -72,7 +76,7 @@ async function shutdown(signal) {
     }
 
     try {
-        closeDatabase();
+        await closeDatabase();
         console.log("[NEXHOST] Database connection closed.");
     } catch (error) {
         console.error("[NEXHOST] Database close error:", error);
@@ -80,6 +84,11 @@ async function shutdown(signal) {
 
     process.exit(0);
 }
+
+startServer().catch(error => {
+    console.error("[NEXHOST] Startup failed:", error);
+    process.exitCode = 1;
+});
 
 process.once("SIGINT", () => shutdown("SIGINT"));
 process.once("SIGTERM", () => shutdown("SIGTERM"));
