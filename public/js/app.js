@@ -930,6 +930,15 @@ function renderServers() {
                     </div>
                 ` : `<p class="muted">${escapeHTML(server.status_message || "")}</p>`}
                 ${failure}
+                ${["ready", "running", "stopped"].includes(server.status) ? (
+                    '<div class="server-card-actions">' +
+                    (server.status === "stopped"
+                        ? '<button class="small-btn" data-server-action="start" data-server-id="' + escapeHTML(server.id) + '">Start</button>'
+                        : '<button class="small-btn" data-server-action="stop" data-server-id="' + escapeHTML(server.id) + '">Stop</button>') +
+                    '<button class="small-btn" data-server-action="restart" data-server-id="' + escapeHTML(server.id) + '">Restart</button>' +
+                    '<button class="small-btn" data-server-console="' + escapeHTML(server.id) + '">Console</button>' +
+                    '</div>'
+                ) : ""}
             </article>
         `;
     }).join("");
@@ -952,6 +961,20 @@ async function loadServers() {
         if (target && !servers.length) {
             target.innerHTML = `<p class="muted">${escapeHTML(error.message)}</p>`;
         }
+    }
+}
+
+
+async function runServerAction(serverId, action) {
+    try {
+        const result = await api(`/servers/${encodeURIComponent(serverId)}/${action}`, {
+            method: "POST"
+        });
+        notify(result.message || `Server ${action} completed.`);
+        await Promise.all([loadServers(), loadBots()]);
+    } catch (error) {
+        notify(error.message);
+        await loadServers();
     }
 }
 
@@ -2193,6 +2216,17 @@ function toggleMobileNav() {
 }
 
 document.addEventListener("click", event => {
+    const serverAction = event.target.closest("[data-server-action]");
+    if (serverAction) {
+        runServerAction(serverAction.dataset.serverId, serverAction.dataset.serverAction);
+        return;
+    }
+    const serverConsole = event.target.closest("[data-server-console]");
+    if (serverConsole) {
+        activeBotId = serverConsole.dataset.serverConsole;
+        openDetails(activeBotId, "logs");
+        return;
+    }
     if (event.target.closest("#mobile-nav-overlay")) {
         closeMobileNav();
         return;
