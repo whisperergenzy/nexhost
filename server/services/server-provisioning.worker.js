@@ -198,7 +198,7 @@ async function runNotifications() {
         WHERE n.notification_type = 'ready'
           AND n.status IN ('queued', 'failed')
           AND n.attempts < 5
-          AND n.updated_at < CURRENT_TIMESTAMP - INTERVAL '2 minutes'
+          AND (n.status = 'queued' OR n.updated_at < CURRENT_TIMESTAMP - INTERVAL '2 minutes')
           AND s.status IN ('ready', 'running', 'stopped')
         ORDER BY n.created_at
         LIMIT 5
