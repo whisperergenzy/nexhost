@@ -2500,6 +2500,11 @@ $("#server-runtime").addEventListener("change", event => {
     $("#server-entry").value = event.target.value === "python" ? "main.py" : "index.js";
 });
 
+$("#server-type").addEventListener("change", event => {
+    const requiresIngress = ["web", "api"].includes(event.target.value);
+    $("#server-web-warning").classList.toggle("hidden", !requiresIngress);
+});
+
 $("#server-source-type").addEventListener("change", event => {
     const useZip = event.target.value === "zip";
     $("#server-github-fields").classList.toggle("hidden", useZip);
