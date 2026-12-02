@@ -67,6 +67,31 @@ async function api(path, options = {}) {
     return data;
 }
 
+async function openSupportContact() {
+    try {
+        const response = await fetch("/api/support/contact", {
+            headers: { Accept: "application/json" }
+        });
+        const result = await response.json();
+        if (!response.ok || !result.email) {
+            throw new Error(result.message || "Support contact is currently unavailable.");
+        }
+        const subject = encodeURIComponent("NEXHOST support request");
+        window.location.href = `mailto:${result.email}?subject=${subject}`;
+    } catch (error) {
+        notify(error.message || "Unable to open support contact.");
+    }
+}
+
+function updateAuthSupportButton(error) {
+    const button = $("#auth-form [data-contact-support]");
+    if (!button) return;
+    const relevant = error?.status === 403 ||
+        error?.data?.code === "EMAIL_ACCESS_RESTRICTED" ||
+        /not eligible|restricted|banned|suspended|contact.*support/i.test(error?.message || "");
+    button.classList.toggle("hidden", !relevant);
+}
+
 function showAuth() {
     $("#session-loading")?.classList.add("hidden");
     $("#auth-screen").classList.remove("hidden");
@@ -2439,6 +2464,13 @@ function toggleMobileNav() {
 }
 
 document.addEventListener("click", async event => {
+    const supportButton = event.target.closest("[data-contact-support]");
+    if (supportButton) {
+        event.preventDefault();
+        await openSupportContact();
+        return;
+    }
+
     const menuToggle = event.target.closest("[data-server-menu-toggle]");
     if (menuToggle) {
         const menu = menuToggle.parentElement.querySelector(".server-menu");
