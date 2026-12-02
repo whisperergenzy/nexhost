@@ -309,8 +309,9 @@ async function uploadBotArchive(bot, buffer, deployment, options = {}) {
     try {
         const result = await extractZip(buffer, staging, options);
 
-        const entryPath = path.resolve(staging, bot.entry_file);
-        const entryRelative = path.relative(staging, entryPath);
+        let selectedEntryFile = bot.entry_file;
+        let entryPath = path.resolve(staging, selectedEntryFile);
+        let entryRelative = path.relative(staging, entryPath);
 
         if (
             entryRelative.startsWith("..") ||
@@ -319,16 +320,27 @@ async function uploadBotArchive(bot, buffer, deployment, options = {}) {
             throw new Error("Invalid bot entry file path.");
         }
 
-        if (options.requireEntryFile !== false) {
-            const entryStat = await fs.promises
-                .stat(entryPath)
-                .catch(() => null);
-
-            if (!entryStat || !entryStat.isFile()) {
-                throw new Error(
-                    `Entry file "${bot.entry_file}" was not found in the ZIP archive. Choose the correct entry file before starting this server.`
-                );
+        let entryStat = await fs.promises.stat(entryPath).catch(() => null);
+        if (!entryStat && options.requireEntryFile === false) {
+            const candidates = bot.runtime === "python"
+                ? ["main.py", "app.py", "bot.py"]
+                : ["index.js", "main.js", "app.js", "server.js"];
+            for (const candidate of candidates) {
+                const candidatePath = path.join(staging, candidate);
+                const candidateStat = await fs.promises.stat(candidatePath).catch(() => null);
+                if (candidateStat?.isFile()) {
+                    selectedEntryFile = candidate;
+                    entryPath = candidatePath;
+                    entryStat = candidateStat;
+                    break;
+                }
             }
+        }
+
+        if (options.requireEntryFile !== false && (!entryStat || !entryStat.isFile())) {
+            throw new Error(
+                `Entry file "${bot.entry_file}" was not found in the ZIP archive. Choose the correct entry file before starting this server.`
+            );
         }
 
         if (
@@ -390,6 +402,7 @@ async function uploadBotArchive(bot, buffer, deployment, options = {}) {
         return {
             files: result.fileCount,
             extractedBytes: result.totalSize,
+            entryFile: selectedEntryFile,
             directory: target,
             snapshotId: deployment.id,
             archiveHash,
