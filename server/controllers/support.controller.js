@@ -284,148 +284,90 @@ async function updateTicketStatus(req, res) {
 
 
 async function banCustomer(req, res) {
-    try {
-        if (req.user.role !== "admin") {
-            return res.status(403).json({ success: false, message: "Administrator access required." });
-        }
-        const targetId = req.params.id;
-        if (!targetId || targetId === req.user.id) {
-            return res.status(400).json({ success: false, message: "You cannot ban your own administrator account." });
-        }
-        const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 500) : "";
-        const result = await withTransaction(async client => {
-            const target = await client.query("SELECT id, role FROM users WHERE id = $1 FOR UPDATE", [targetId]);
-            if (!target.rows[0]) return { kind: "missing" };
-            if (target.rows[0].role === "admin") return { kind: "admin" };
-            await client.query(
-                "UPDATE users SET banned_at = CURRENT_TIMESTAMP, banned_reason = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
-                [targetId, reason || null]
-            );
-            await client.query(
-                "UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND revoked_at IS NULL",
-                [targetId]
-            );
-            await client.query(`
-                UPDATE server_provisioning_jobs
-                SET status = 'failed', last_error = 'Account suspended by an administrator',
-                    locked_at = NULL, locked_by = NULL, updated_at = CURRENT_TIMESTAMP
-                WHERE owner_id = $1 AND status = 'queued'
-            `, [targetId]);
-            await client.query(`
-                UPDATE servers
-                SET status = 'failed', progress = 0,
-                    status_message = 'Account suspended by an administrator',
-                    failure_message = 'Account suspended by an administrator',
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE owner_id = $1 AND status IN ('queued', 'provisioning', 'installing')
-            `, [targetId]);
-            await client.query(`
-                UPDATE server_notification_attempts
-                SET status = 'failed', last_error = 'Account suspended by an administrator',
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE server_id IN (SELECT id FROM servers WHERE owner_id = $1)
-                  AND status IN ('queued', 'failed')
-            `, [targetId]);
-            const bots = await client.query(
-                "SELECT id FROM bots WHERE owner_id = $1 ORDER BY created_at, id",
-                [targetId]
-            );
-            return { kind: "success", bots: bots.rows };
-        });
-        if (result.kind === "missing") return res.status(404).json({ success: false, message: "User not found." });
-        if (result.kind === "admin") return res.status(409).json({ success: false, message: "Administrator accounts cannot be banned here." });
-
-        let serversPendingStop = 0;
-        for (const bot of result.bots || []) {
-            const release = botLifecycleLock.acquire(bot.id);
-            if (!release) {
-                serversPendingStop++;
-                continue;
-            }
-            try {
-                await runtimeManager.stopBot(bot.id, targetId);
-                await query(
-                    "UPDATE servers SET status = 'stopped', status_message = 'Account suspended by an administrator', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND owner_id = $2",
-                    [bot.id, targetId]
-                );
-            } catch (stopError) {
-                serversPendingStop++;
-                console.error("[OWNER BAN SERVER STOP]", bot.id, stopError.message);
-            } finally {
-                try { release(); } catch {}
-            }
-        }
-
-        return res.json({
-            success: true,
-            serversPendingStop,
-            message: serversPendingStop
-                ? `User banned and sessions revoked. ${serversPendingStop} server(s) could not be stopped immediately.`
-                : "User banned, all active sessions revoked, and hosted servers stopped."
-        });
-    } catch (error) {
-        console.error("[OWNER BAN USER]", error.message);
-        return res.status(500).json({ success: false, message: "Unable to ban this user." });
-    }
+ try {
+  if(req.user.role!=="admin") return res.status(403).json({success:false,message:"Administrator access required."});
+  const id=req.params.id;
+  if(!id||id===req.user.id) return res.status(400).json({success:false,message:"You cannot ban your own administrator account."});
+  const reason=typeof req.body?.reason==="string"?req.body.reason.trim().slice(0,500):"";
+  const result=await withTransaction(async client=>{
+   const t=await client.query("SELECT id,email,role FROM users WHERE id=$1 FOR UPDATE",[id]);
+   if(!t.rows[0])return {kind:"missing"}; if(t.rows[0].role==="admin")return {kind:"admin"};
+   const email=String(t.rows[0].email).trim().toLowerCase();
+   await client.query("UPDATE users SET banned_at=CURRENT_TIMESTAMP,banned_reason=$2,updated_at=CURRENT_TIMESTAMP WHERE id=$1",[id,reason||null]);
+   await client.query(`INSERT INTO restricted_emails(email,action,reason) VALUES($1,'ban',$2)
+    ON CONFLICT(email) DO UPDATE SET action='ban',reason=EXCLUDED.reason,created_at=CURRENT_TIMESTAMP,released_at=NULL,released_by=NULL`,[email,reason||null]);
+   await client.query("UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND revoked_at IS NULL",[id]);
+   await client.query("UPDATE server_provisioning_jobs SET status='failed',last_error='Account suspended by an administrator',locked_at=NULL,locked_by=NULL,updated_at=CURRENT_TIMESTAMP WHERE owner_id=$1 AND status='queued'",[id]);
+   await client.query("UPDATE servers SET status='failed',progress=0,status_message='Account suspended by an administrator',failure_message='Account suspended by an administrator',updated_at=CURRENT_TIMESTAMP WHERE owner_id=$1 AND status IN ('queued','provisioning','installing')",[id]);
+   await client.query("UPDATE server_notification_attempts SET status='failed',last_error='Account suspended by an administrator',updated_at=CURRENT_TIMESTAMP WHERE server_id IN (SELECT id FROM servers WHERE owner_id=$1) AND status IN ('queued','failed')",[id]);
+   const bots=await client.query("SELECT id FROM bots WHERE owner_id=$1 ORDER BY created_at,id",[id]);
+   return {kind:"ok",email,bots:bots.rows};
+  });
+  if(result.kind==="missing")return res.status(404).json({success:false,message:"User not found."});
+  if(result.kind==="admin")return res.status(409).json({success:false,message:"Administrator accounts cannot be banned here."});
+  let pending=0;
+  for(const bot of result.bots){const release=botLifecycleLock.acquire(bot.id);if(!release){pending++;continue;}try{await runtimeManager.stopBot(bot.id,id);await query("UPDATE servers SET status='stopped',status_message='Account suspended by an administrator',updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND owner_id=$2",[bot.id,id]);}catch(e){pending++;console.error("[OWNER BAN SERVER STOP]",bot.id,e.message);}finally{try{release();}catch{}}}
+  let emailSent=false;try{await sendAccountStatusEmail(result.email,{action:"banned",reason});emailSent=true;}catch(e){console.error("[OWNER BAN EMAIL]",e.message);}
+  return res.json({success:true,emailSent,serversPendingStop:pending,message:pending?`User banned. ${pending} server(s) could not be stopped immediately.`:"User banned, sessions revoked, and hosted servers stopped."});
+ }catch(e){console.error("[OWNER BAN USER]",e.message);return res.status(500).json({success:false,message:"Unable to ban this user."});}
 }
 
-async function unbanCustomer(req, res) {
-    try {
-        if (req.user.role !== "admin") {
-            return res.status(403).json({ success: false, message: "Administrator access required." });
-        }
-        const result = await query(
-            "UPDATE users SET banned_at = NULL, banned_reason = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND banned_at IS NOT NULL",
-            [req.params.id]
-        );
-        if (!result.rowCount) return res.status(404).json({ success: false, message: "Banned user not found." });
-        return res.json({ success: true, message: "User unbanned. They can sign in again." });
-    } catch (error) {
-        console.error("[OWNER UNBAN USER]", error.message);
-        return res.status(500).json({ success: false, message: "Unable to unban this user." });
-    }
+async function unbanCustomer(req,res){
+ try{
+  if(req.user.role!=="admin")return res.status(403).json({success:false,message:"Administrator access required."});
+  const data=await withTransaction(async client=>{
+   const t=await client.query("SELECT email,banned_reason FROM users WHERE id=$1 AND banned_at IS NOT NULL FOR UPDATE",[req.params.id]);
+   if(!t.rows[0])return null;const email=String(t.rows[0].email).trim().toLowerCase();
+   await client.query("UPDATE users SET banned_at=NULL,banned_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=$1",[req.params.id]);
+   await client.query("DELETE FROM restricted_emails WHERE email=$1 AND action='ban' AND released_at IS NULL",[email]);
+   return {email,reason:t.rows[0].banned_reason};
+  });
+  if(!data)return res.status(404).json({success:false,message:"Banned user not found."});
+  let emailSent=false;try{await sendAccountStatusEmail(data.email,{action:"restored",reason:data.reason});emailSent=true;}catch(e){console.error("[OWNER UNBAN EMAIL]",e.message);}
+  return res.json({success:true,emailSent,message:"User unbanned. They can sign in again."});
+ }catch(e){console.error("[OWNER UNBAN USER]",e.message);return res.status(500).json({success:false,message:"Unable to unban this user."});}
 }
 
-async function deleteCustomer(req, res) {
-    try {
-        if (req.user.role !== "admin") {
-            return res.status(403).json({ success: false, message: "Administrator access required." });
-        }
-        if (!req.params.id || req.params.id === req.user.id) {
-            return res.status(400).json({ success: false, message: "You cannot delete your own administrator account here." });
-        }
-        if (req.body?.confirmation !== "DELETE") {
-            return res.status(400).json({ success: false, message: "Type DELETE in the confirmation field to permanently remove this account." });
-        }
-        const target = await query("SELECT role FROM users WHERE id = $1", [req.params.id]);
-        if (!target.rowCount) return res.status(404).json({ success: false, message: "User not found." });
-        if (target.rows[0].role === "admin") {
-            return res.status(409).json({ success: false, message: "Administrator accounts are protected from deletion here." });
-        }
-        const result = await require("../services/account-deletion.service").deleteAccount({
-            userId: req.params.id,
-            confirmation: "DELETE",
-            skipPasswordVerification: true
-        });
-        return res.json({
-            success: true,
-            message: result.cleanupPending
-                ? "User account deleted. Some temporary storage cleanup remains pending."
-                : "User account and hosted resources deleted.",
-            cleanupPending: result.cleanupPending,
-            deletedServers: result.deletedBots
-        });
-    } catch (error) {
-        const status = error.code === "ACCOUNT_DELETE_NOT_FOUND" ? 404
-            : error.code === "ACCOUNT_DELETE_LAST_ADMIN" || error.code === "ACCOUNT_DELETE_PENDING" ? 409
-            : error.code === "ACCOUNT_DELETE_BOT_BUSY" || error.code === "ACCOUNT_DELETE_CLEANUP_FAILED" ? 409
-            : 500;
-        console.error("[OWNER DELETE USER]", error.message);
-        return res.status(status).json({
-            success: false,
-            message: error.message || "Unable to safely delete this user account."
-        });
-    }
+async function deleteCustomer(req,res){
+ try{
+  if(req.user.role!=="admin")return res.status(403).json({success:false,message:"Administrator access required."});
+  if(!req.params.id||req.params.id===req.user.id)return res.status(400).json({success:false,message:"You cannot delete your own administrator account here."});
+  if(req.body?.confirmation!=="DELETE")return res.status(400).json({success:false,message:"Type DELETE exactly to confirm account deletion."});
+  const target=await query("SELECT email,role FROM users WHERE id=$1",[req.params.id]);
+  if(!target.rowCount)return res.status(404).json({success:false,message:"User not found."});
+  if(target.rows[0].role==="admin")return res.status(409).json({success:false,message:"Administrator accounts are protected from deletion here."});
+  const email=String(target.rows[0].email).trim().toLowerCase();
+  const reason=typeof req.body?.reason==="string"?req.body.reason.trim().slice(0,500):"";
+  await withTransaction(async client=>{
+   await client.query("UPDATE users SET banned_at=CURRENT_TIMESTAMP,banned_reason=$2,updated_at=CURRENT_TIMESTAMP WHERE id=$1",[req.params.id,reason||"Account deleted by an administrator."]);
+   await client.query("UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND revoked_at IS NULL",[req.params.id]);
+   await client.query(`INSERT INTO restricted_emails(email,action,reason) VALUES($1,'delete',$2)
+    ON CONFLICT(email) DO UPDATE SET action='delete',reason=EXCLUDED.reason,created_at=CURRENT_TIMESTAMP,released_at=NULL,released_by=NULL`,[email,reason||null]);
+  });
+  let result;
+  try{result=await require("../services/account-deletion.service").deleteAccount({userId:req.params.id,confirmation:"DELETE",skipPasswordVerification:true});}
+  catch(e){console.error("[OWNER DELETE USER CLEANUP]",e.message);return res.status(e.code==="ACCOUNT_DELETE_NOT_FOUND"?404:409).json({success:false,message:e.message||"Unable to safely delete this user. The email address remains restricted until an administrator grants access."});}
+  let emailSent=false;try{await sendAccountStatusEmail(email,{action:"deleted",reason});emailSent=true;}catch(e){console.error("[OWNER DELETE EMAIL]",e.message);}
+  return res.json({success:true,emailSent,message:result.cleanupPending?"User account deleted. Some temporary storage cleanup remains pending.":"User account and hosted resources deleted.",cleanupPending:result.cleanupPending,deletedServers:result.deletedBots});
+ }catch(e){console.error("[OWNER DELETE USER]",e.message);return res.status(500).json({success:false,message:e.message||"Unable to delete this user."});}
+}
+
+async function grantEmailAccess(req,res){
+ try{
+  if(req.user.role!=="admin")return res.status(403).json({success:false,message:"Administrator access required."});
+  const email=typeof req.body?.email==="string"?req.body.email.trim().toLowerCase():"";
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return res.status(400).json({success:false,message:"Enter a valid email address."});
+  const restriction=await withTransaction(async client=>{
+   const r=await client.query("SELECT action,reason FROM restricted_emails WHERE email=$1 AND released_at IS NULL FOR UPDATE",[email]);
+   if(!r.rows[0])return null;
+   await client.query("UPDATE restricted_emails SET released_at=CURRENT_TIMESTAMP,released_by=$2 WHERE email=$1",[email,req.user.id]);
+   await client.query("UPDATE users SET banned_at=NULL,banned_reason=NULL,updated_at=CURRENT_TIMESTAMP WHERE LOWER(email)=$1",[email]);
+   return r.rows[0];
+  });
+  if(!restriction)return res.status(404).json({success:false,message:"No active email restriction was found."});
+  let emailSent=false;try{await sendAccountStatusEmail(email,{action:restriction.action==="delete"?"granted":"restored",reason:restriction.reason});emailSent=true;}catch(e){console.error("[OWNER GRANT ACCESS EMAIL]",e.message);}
+  return res.json({success:true,emailSent,message:restriction.action==="delete"?"Email access granted. This address can register again.":"Account restriction lifted. The user can sign in again."});
+ }catch(e){console.error("[OWNER GRANT EMAIL ACCESS]",e.message);return res.status(500).json({success:false,message:"Unable to grant access to this email address."});}
 }
 
 async function getOwnerDashboard(req, res) {
@@ -437,7 +379,7 @@ async function getOwnerDashboard(req, res) {
             });
         }
 
-        const [statisticsResult, customerStatsResult, customersResult, ticketsResult] =
+        const [statisticsResult, customerStatsResult, customersResult, ticketsResult, restrictedEmailsResult] =
             await Promise.all([
                 query(`
                     SELECT
@@ -474,7 +416,8 @@ async function getOwnerDashboard(req, res) {
                     JOIN users u ON u.id = t.user_id
                     ORDER BY t.updated_at DESC
                     LIMIT 20
-                `)
+                `),
+                query("SELECT email,action,reason,created_at FROM restricted_emails WHERE released_at IS NULL ORDER BY created_at DESC")
             ]);
 
         return res.json({
@@ -484,6 +427,7 @@ async function getOwnerDashboard(req, res) {
                 total_customers: customerStatsResult.rows[0].total_customers
             },
             customers: customersResult.rows,
+            restrictedEmails: restrictedEmailsResult.rows,
             recentTickets: ticketsResult.rows
         });
     } catch (error) {
@@ -504,5 +448,6 @@ module.exports = {
     getOwnerDashboard,
     banCustomer,
     unbanCustomer,
-    deleteCustomer
+    deleteCustomer,
+    grantEmailAccess
 };
