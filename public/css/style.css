@@ -1,4 +1,4 @@
-:root {
+nano public/index.html:root {
     color-scheme: dark;
     --bg: #090d18;
     --panel: #111827;
@@ -3022,3 +3022,4 @@ html {
 .terminal-screen .bot-terminal-form { display:flex; align-items:center; gap:10px; padding:12px; }
 .terminal-screen .bot-terminal-form input { min-width:0; flex:1; }
 .console-terminal-safety { margin:10px 2px; color:#9993b0; font-size:11px; line-height:1.6; }
+>>>>>>> origin/main
