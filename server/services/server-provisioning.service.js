@@ -1,0 +1,121 @@
+const crypto = require("node:crypto");
+const { query, withTransaction } = require("../../database/postgres");
+
+const SERVER_FIELDS = `
+    id, owner_id, name, application_type, runtime, entry_file,
+    source_type, source_url, source_branch, status, progress,
+    status_message, failure_message, created_at, updated_at, ready_at
+`;
+
+async function createServer({ ownerId, name, applicationType, runtime, entryFile, sourceType, sourceUrl, sourceBranch }) {
+    const id = crypto.randomUUID();
+    const jobId = crypto.randomUUID();
+    const initialStatus = sourceType === "zip" ? "awaiting_source" : "queued";
+
+    return withTransaction(async client => {
+        await client.query(`
+            INSERT INTO servers (
+                id, owner_id, name, application_type, runtime, entry_file,
+                source_type, source_url, source_branch, status, status_message
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        `, [
+            id, ownerId, name, applicationType, runtime, entryFile,
+            sourceType, sourceUrl || null, sourceBranch || null,
+            initialStatus,
+            sourceType === "zip" ? "Waiting for application ZIP upload" : "Waiting for provisioning worker"
+        ]);
+
+        if (initialStatus === "queued") {
+            await client.query(`
+                INSERT INTO server_provisioning_jobs (id, server_id, owner_id)
+                VALUES ($1, $2, $3)
+            `, [jobId, id, ownerId]);
+            await client.query(`
+                INSERT INTO server_installation_events (server_id, job_id, phase, message, progress)
+                VALUES ($1, $2, 'queued', 'Server creation request accepted', 0)
+            `, [id, jobId]);
+        } else {
+            await client.query(`
+                INSERT INTO server_installation_events (server_id, phase, message, progress)
+                VALUES ($1, 'source', 'Server created; waiting for ZIP source', 0)
+            `, [id]);
+        }
+
+        const result = await client.query(
+            `SELECT ${SERVER_FIELDS} FROM servers WHERE id = $1 AND owner_id = $2`,
+            [id, ownerId]
+        );
+        return result.rows[0];
+    }, { isolationLevel: "SERIALIZABLE" });
+}
+
+async function listServers(ownerId) {
+    const result = await query(
+        `SELECT ${SERVER_FIELDS} FROM servers WHERE owner_id = $1 ORDER BY created_at DESC`,
+        [ownerId]
+    );
+    return result.rows;
+}
+
+async function getServer(serverId, ownerId) {
+    const result = await query(
+        `SELECT ${SERVER_FIELDS} FROM servers WHERE id = $1 AND owner_id = $2`,
+        [serverId, ownerId]
+    );
+    return result.rows[0] || null;
+}
+
+async function getInstallation(serverId, ownerId) {
+    const server = await getServer(serverId, ownerId);
+    if (!server) return null;
+    const events = await query(`
+        SELECT id, level, phase, message, progress, created_at
+        FROM server_installation_events
+        WHERE server_id = $1
+        ORDER BY created_at ASC, id ASC
+    `, [serverId]);
+    return { server, events: events.rows };
+}
+
+async function enqueueZipSource(serverId, ownerId, archivePath) {
+    return withTransaction(async client => {
+        const locked = await client.query(`
+            SELECT id, status FROM servers
+            WHERE id = $1 AND owner_id = $2
+            FOR UPDATE
+        `, [serverId, ownerId]);
+        const server = locked.rows[0];
+        if (!server) return null;
+        if (server.status !== "awaiting_source") {
+            const error = new Error("This server is not waiting for a ZIP source.");
+            error.code = "SERVER_SOURCE_ALREADY_SET";
+            throw error;
+        }
+
+        const jobId = crypto.randomUUID();
+        await client.query(`
+            UPDATE servers
+            SET source_archive_path = $1, status = 'queued',
+                status_message = 'Source uploaded; waiting for provisioning worker',
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = $2 AND owner_id = $3
+        `, [archivePath, serverId, ownerId]);
+        await client.query(`
+            INSERT INTO server_provisioning_jobs (id, server_id, owner_id)
+            VALUES ($1, $2, $3)
+        `, [jobId, serverId, ownerId]);
+        await client.query(`
+            INSERT INTO server_installation_events (server_id, job_id, phase, message, progress)
+            VALUES ($1, $2, 'queued', 'Application source uploaded; provisioning queued', 0)
+        `, [serverId, jobId]);
+        return jobId;
+    }, { isolationLevel: "SERIALIZABLE" });
+}
+
+module.exports = {
+    createServer,
+    listServers,
+    getServer,
+    getInstallation,
+    enqueueZipSource
+};
