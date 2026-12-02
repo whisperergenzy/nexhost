@@ -3195,3 +3195,26 @@ html {
     .fm-file-date { display:none; }
     .fm-file-actions { grid-column:1 / -1; justify-content:flex-end; }
 }
+
+
+/* Contextual support contact actions */
+.auth-support-button {
+    width: 100%;
+    margin-top: 12px;
+}
+.support-panel-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+.support-panel-heading h3 {
+    margin: 0;
+}
+@media (max-width: 480px) {
+    .support-panel-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
