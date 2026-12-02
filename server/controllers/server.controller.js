@@ -6,6 +6,7 @@ const provisioning = require("../services/server-provisioning.service");
 const resourceQuotaService = require("../services/resource-quota.service");
 const { query } = require("../../database/postgres");
 const runtimeManager = require("../runtimes");
+const botDeletionService = require("../services/bot-deletion.service");
 
 const APPLICATION_TYPES = new Set(["bot", "web", "api", "other"]);
 const RUNTIMES = new Set(["node", "python"]);
@@ -214,4 +215,29 @@ async function restartServer(req, res) {
     }
 }
 
-module.exports = { createServer, listServers, getServer, getInstallation, uploadSource, startServer, stopServer, restartServer };
+
+async function deleteServer(req, res) {
+    try {
+        const server = await provisioning.getServer(req.params.id, req.user.id);
+        if (!server) return res.status(404).json({ success: false, message: "Server not found." });
+        const result = await botDeletionService.deleteBot(server.id, req.user.id);
+        return res.json({
+            success: true,
+            message: result.cleanupPending
+                ? "Server deleted. Temporary cleanup remains pending."
+                : "Server deleted successfully.",
+            cleanupPending: result.cleanupPending
+        });
+    } catch (error) {
+        console.error("[SERVER DELETE]", error.message);
+        if (error.message === "Bot not found.") {
+            return res.status(404).json({ success: false, message: "Server not found." });
+        }
+        if (error.code === "BOT_DELETE_CONFLICT") {
+            return res.status(409).json({ success: false, message: error.message });
+        }
+        return res.status(500).json({ success: false, message: "Unable to safely delete server." });
+    }
+}
+
+module.exports = { createServer, listServers, getServer, getInstallation, uploadSource, startServer, stopServer, restartServer, deleteServer };
