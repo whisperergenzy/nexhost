@@ -31,18 +31,18 @@ function createAccountDeletionService({
         );
     }
 
-    async function deleteAccount({ userId, currentPassword, confirmation }) {
+    async function deleteAccount({ userId, currentPassword, confirmation, skipPasswordVerification = false }) {
         if (typeof userId !== "string" || !userId) {
             throw accountError("ACCOUNT_DELETE_NOT_FOUND", "Account not found.");
         }
         if (confirmation !== "DELETE") {
             throw accountError("ACCOUNT_DELETE_CONFIRMATION", 'Type DELETE exactly to confirm account deletion.');
         }
-        if (
+        if (!skipPasswordVerification && (
             typeof currentPassword !== "string" ||
             currentPassword.length === 0 ||
             currentPassword.length > 128
-        ) {
+        )) {
             throw accountError("ACCOUNT_DELETE_PASSWORD", "Enter your current password to continue.");
         }
 
@@ -56,12 +56,14 @@ function createAccountDeletionService({
             throw accountError("ACCOUNT_DELETE_NOT_FOUND", "Account not found.");
         }
 
-        const passwordMatches = await verifyPassword(
-            currentPassword,
-            initialUser.password_hash
-        );
-        if (!passwordMatches) {
-            throw accountError("ACCOUNT_DELETE_PASSWORD", "Your current password is incorrect.");
+        if (!skipPasswordVerification) {
+            const passwordMatches = await verifyPassword(
+                currentPassword,
+                initialUser.password_hash
+            );
+            if (!passwordMatches) {
+                throw accountError("ACCOUNT_DELETE_PASSWORD", "Your current password is incorrect.");
+            }
         }
 
         await database.withTransaction(async client => {
