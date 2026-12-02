@@ -286,18 +286,14 @@ async function installNodeDependencies(directory, onOutput) {
         throw new Error("Invalid package-lock.json file.");
     }
 
-    const installCommand = lockStat
-        ? "npm ci --omit=dev --no-audit --no-fund --ignore-scripts"
-        : "npm install --omit=dev --no-audit --no-fund --ignore-scripts";
-
-    const command =
-        "rm -rf /app/node_modules && " + installCommand;
+    const installCommand = "npm install --omit=dev --no-audit --no-fund --ignore-scripts";
+    const command = installCommand;
 
     const result = await runBuilder(
         directory,
         validateImage(NODE_IMAGE),
         command,
-        lockStat ? "npm ci" : "npm install",
+        "npm install",
         onOutput
     );
 
