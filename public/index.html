@@ -676,7 +676,7 @@
                 <h2>Connect Application Source</h2>
                 <button class="close-btn" data-close="server-source-modal" type="button" aria-label="Close">×</button>
             </div>
-            <p class="muted">Connect a GitHub repository or upload a ZIP. Deployment starts only after you connect a source.</p>
+            <p class="muted">Connect a GitHub repository or upload a ZIP. Cloning imports your files only. The server stays stopped until you press Start.</p>
             <form id="connect-github-form">
                 <input id="connect-github-server-id" type="hidden">
                 <label for="connect-github-url">GitHub repository URL</label>
@@ -686,7 +686,7 @@
                 <label for="connect-github-token">GitHub personal access token (private repositories only)</label>
                 <input id="connect-github-token" type="password" autocomplete="off" maxlength="500" placeholder="Optional for public repositories">
                 <p class="muted">For a private repository, use a fine-grained token with read-only Contents access to that repository. The token is encrypted before it is stored.</p>
-                <button class="primary-btn full-btn" type="submit">Connect and Deploy</button>
+                <button class="primary-btn full-btn" type="submit">Clone Repository</button>
             </form>
         </div>
     </div>
