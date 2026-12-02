@@ -101,8 +101,8 @@ async function enqueueZipSource(serverId, ownerId, archivePath) {
         const jobId = crypto.randomUUID();
         await client.query(`
             UPDATE servers
-            SET source_type = 'zip', source_archive_path = $1, status = 'queued',
-                status_message = 'Source uploaded; waiting for provisioning worker',
+            SET source_type = 'zip', source_archive_path = $1, status = 'queued', progress = 0,
+                failure_message = NULL, status_message = 'ZIP upload received; file import queued',
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = $2 AND owner_id = $3
         `, [archivePath, serverId, ownerId]);
@@ -139,7 +139,8 @@ async function enqueueGitHubSource(serverId, ownerId, sourceUrl, sourceBranch = 
             SET source_type = 'github', source_url = $1, source_branch = $2,
                 source_token_iv = $3, source_token_auth_tag = $4,
                 source_token_ciphertext = $5,
-                status = 'queued', status_message = 'GitHub source connected; deployment queued',
+                status = 'queued', progress = 0, failure_message = NULL,
+                status_message = 'GitHub repository connected; clone queued',
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = $6 AND owner_id = $7
         `, [
