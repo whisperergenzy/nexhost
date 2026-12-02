@@ -202,6 +202,12 @@ async function startServer(req, res) {
         await query("UPDATE servers SET status = 'running', progress = 100, status_message = 'Application is running', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [server.id]);
         return res.json({ success: true, message: "Server started." });
     } catch (error) {
+        await query(`
+            UPDATE servers
+            SET status = 'stopped', status_message = 'Start failed. Review the error and try again.',
+                failure_message = $1, updated_at = CURRENT_TIMESTAMP
+            WHERE id = $2 AND owner_id = $3
+        `, [String(error.message || error).slice(0, 1800), req.params.id, req.user.id]).catch(() => {});
         console.error("[SERVER START]", error.message);
         return res.status(409).json({ success: false, message: error.message || "Unable to start server." });
     }
