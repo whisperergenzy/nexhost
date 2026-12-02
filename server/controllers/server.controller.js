@@ -216,6 +216,18 @@ async function restartServer(req, res) {
 }
 
 
+
+async function retryServer(req, res) {
+    try {
+        const result = await provisioning.retryServer(req.params.id, req.user.id);
+        if (!result) return res.status(404).json({ success: false, message: "Server not found." });
+        return res.status(202).json({ success: true, message: "Server installation retry queued." });
+    } catch (error) {
+        const status = error.code === "SERVER_NOT_RETRYABLE" ? 409 : 500;
+        return res.status(status).json({ success: false, message: error.message || "Unable to retry server installation." });
+    }
+}
+
 async function deleteServer(req, res) {
     try {
         const server = await provisioning.getServer(req.params.id, req.user.id);
@@ -240,4 +252,4 @@ async function deleteServer(req, res) {
     }
 }
 
-module.exports = { createServer, listServers, getServer, getInstallation, uploadSource, startServer, stopServer, restartServer, deleteServer };
+module.exports = { createServer, listServers, getServer, getInstallation, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer };
