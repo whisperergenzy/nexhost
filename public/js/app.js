@@ -2935,8 +2935,8 @@ async function loadOwnerDashboard() {
                     : isAdmin
                         ? '<span class="muted">Admin protected</span>'
                         : banned
-                            ? '<button class="small-btn" data-owner-unban="${escapeHTML(customer.id)}">Unban</button> <button class="small-btn danger" data-owner-delete="${escapeHTML(customer.id)}" data-owner-email="${escapeHTML(customer.email)}">Delete</button>'
-                            : '<button class="small-btn" data-owner-ban="${escapeHTML(customer.id)}">Ban</button> <button class="small-btn danger" data-owner-delete="${escapeHTML(customer.id)}" data-owner-email="${escapeHTML(customer.email)}">Delete</button>';
+                            ? `<button class="small-btn" data-owner-unban="${escapeHTML(customer.id)}">Unban</button> <button class="small-btn danger" data-owner-delete="${escapeHTML(customer.id)}" data-owner-email="${escapeHTML(customer.email)}">Delete</button>`
+                            : `<button class="small-btn" data-owner-ban="${escapeHTML(customer.id)}">Ban</button> <button class="small-btn danger" data-owner-delete="${escapeHTML(customer.id)}" data-owner-email="${escapeHTML(customer.email)}">Delete</button>`;
                 return `
                     <tr>
                         <td>${escapeHTML(customer.username || "—")}</td>
