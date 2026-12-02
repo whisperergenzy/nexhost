@@ -55,7 +55,7 @@ async function claimJob() {
             WHERE j.status = 'queued' AND j.available_at <= CURRENT_TIMESTAMP
               AND u.banned_at IS NULL AND u.deletion_pending = 0
             ORDER BY j.created_at
-            FOR UPDATE SKIP LOCKED
+            FOR UPDATE OF j SKIP LOCKED
             LIMIT 1
         `);
         const job = result.rows[0];
