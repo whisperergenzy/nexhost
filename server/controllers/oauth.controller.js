@@ -266,7 +266,7 @@ async function findOrCreateAccount(identity) {
     try {
         return await withTransaction(async client => {
             let result = await client.query(
-                `SELECT users.id, users.username, users.email, users.role, users.email_verified
+                `SELECT users.id, users.username, users.email, users.role, users.email_verified, users.banned_at
                  FROM oauth_accounts
                  JOIN users ON users.id = oauth_accounts.user_id
                  WHERE oauth_accounts.provider = $1
@@ -278,7 +278,7 @@ async function findOrCreateAccount(identity) {
 
             if (!user) {
                 result = await client.query(
-                    `SELECT id, username, email, role, email_verified
+                    `SELECT id, username, email, role, email_verified, banned_at
                      FROM users
                      WHERE LOWER(email) = LOWER($1)
                      FOR UPDATE`,
@@ -316,6 +316,12 @@ async function findOrCreateAccount(identity) {
             if (!user || !user.email_verified) {
                 throw new OAuthError(
                     "This NEXHOST account is not eligible for provider sign-in."
+                );
+            }
+
+            if (user.banned_at) {
+                throw new OAuthError(
+                    "This account has been suspended by a NEXHOST administrator. Contact support."
                 );
             }
 
