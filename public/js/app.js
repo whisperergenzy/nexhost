@@ -1609,6 +1609,37 @@ function renderLogLines(logText) {
         .join("\n");
 }
 
+async function copyConsoleOutput(output) {
+    if (!output) {
+        notify("Console output is not available.");
+        return;
+    }
+    const text = output.textContent || "";
+    if (!text.trim()) {
+        notify("There are no console logs to copy.");
+        return;
+    }
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+        } else {
+            const field = document.createElement("textarea");
+            field.value = text;
+            field.setAttribute("readonly", "");
+            field.style.position = "fixed";
+            field.style.opacity = "0";
+            document.body.appendChild(field);
+            field.select();
+            const copied = document.execCommand("copy");
+            field.remove();
+            if (!copied) throw new Error("Clipboard copy was blocked.");
+        }
+        notify("Console logs copied to clipboard.");
+    } catch (error) {
+        notify("Unable to copy logs. Check clipboard permission and try again.");
+    }
+}
+
 async function loadBotLogs() {
     if (logRequestRunning || !activeBotId) return;
 
@@ -2260,6 +2291,7 @@ async function loadDetails() {
                         <span><i class="console-terminal-dot"></i> LIVE CONSOLE</span>
                         <span id="log-refresh-status">● AUTO-REFRESH: ON</span>
                         <div class="log-controls">
+                            <button class="small-btn" data-log-action="copy" title="Copy console logs to clipboard">Copy logs</button>
                             <button class="small-btn" data-log-action="clear">Clear</button>
                         </div>
                     </div>
@@ -2733,7 +2765,9 @@ document.addEventListener("click", async event => {
     if (logAction) {
         const action = logAction.dataset.logAction;
 
-        if (action === "clear") {
+        if (action === "copy") {
+            await copyConsoleOutput($("#details-content").querySelector(".log-output"));
+        } else if (action === "clear") {
             logRequestRunning = true;
             logAction.disabled = true;
             try {
