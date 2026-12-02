@@ -103,7 +103,7 @@ async function enqueueZipSource(serverId, ownerId, archivePath) {
         const jobId = crypto.randomUUID();
         await client.query(`
             UPDATE servers
-            SET source_archive_path = $1, status = 'queued',
+            SET source_type = 'zip', source_archive_path = $1, status = 'queued',
                 status_message = 'Source uploaded; waiting for provisioning worker',
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = $2 AND owner_id = $3
@@ -120,10 +120,46 @@ async function enqueueZipSource(serverId, ownerId, archivePath) {
     }, { isolationLevel: "SERIALIZABLE" });
 }
 
+
+async function enqueueGitHubSource(serverId, ownerId, sourceUrl, sourceBranch = "main") {
+    return withTransaction(async client => {
+        const locked = await client.query(`
+            SELECT id, status FROM servers
+            WHERE id = $1 AND owner_id = $2
+            FOR UPDATE
+        `, [serverId, ownerId]);
+        const server = locked.rows[0];
+        if (!server) return null;
+        if (server.status !== "awaiting_source") {
+            const error = new Error("A source is already connected or deployment has started.");
+            error.code = "SERVER_SOURCE_ALREADY_SET";
+            throw error;
+        }
+        const jobId = crypto.randomUUID();
+        await client.query(`
+            UPDATE servers
+            SET source_type = 'github', source_url = $1, source_branch = $2,
+                status = 'queued', status_message = 'GitHub source connected; deployment queued',
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = $3 AND owner_id = $4
+        `, [sourceUrl, sourceBranch, serverId, ownerId]);
+        await client.query(`
+            INSERT INTO server_provisioning_jobs (id, server_id, owner_id)
+            VALUES ($1, $2, $3)
+        `, [jobId, serverId, ownerId]);
+        await client.query(`
+            INSERT INTO server_installation_events (server_id, job_id, phase, message, progress)
+            VALUES ($1, $2, 'queued', 'GitHub repository connected; deployment queued', 0)
+        `, [serverId, jobId]);
+        return jobId;
+    }, { isolationLevel: "SERIALIZABLE" });
+}
+
 module.exports = {
     createServer,
     listServers,
     getServer,
     getInstallation,
-    enqueueZipSource
+    enqueueZipSource,
+    enqueueGitHubSource
 };
