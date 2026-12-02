@@ -6,6 +6,7 @@ const deploymentService = require("./deployment.service");
 const { uploadBotArchive } = require("./bot-upload.service");
 const runtimeManager = require("../runtimes");
 const { sendServerReadyEmail, sendServerCreatedEmail } = require("./email.service");
+const botConfigService = require("./bot-config.service");
 
 const WORKER_ID = `server-worker-${process.pid}-${crypto.randomUUID().slice(0, 8)}`;
 const POLL_INTERVAL_MS = 2500;
@@ -154,10 +155,17 @@ async function processJob(job) {
     let gitMetadata = null;
     if (server.source_type === "github") {
         await setPhase(server.id, job.job_id, "provisioning", 10, "Downloading GitHub repository");
+        const githubToken = server.source_token_ciphertext
+            ? botConfigService.decryptSecret({
+                iv: server.source_token_iv,
+                auth_tag: server.source_token_auth_tag,
+                ciphertext: server.source_token_ciphertext
+            })
+            : "";
         const imported = await downloadGitHubRepository(
             server.source_url,
             server.source_branch || "main",
-            ""
+            githubToken
         );
         archive = imported.buffer;
         gitMetadata = imported;
