@@ -3150,7 +3150,7 @@ document.addEventListener("click", event => {
     const selectedBot = bots.find(item => item.id === activeBotId) || bots[0];
     if (!selectedBot) {
         switchView("bots");
-        notify("Create a bot before opening its console or files.");
+        notify("Create a server before opening its console or files.");
         return;
     }
 
