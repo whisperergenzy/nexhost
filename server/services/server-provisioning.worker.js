@@ -254,7 +254,7 @@ async function processJob(job) {
 
 async function runNotifications() {
     const pending = await query(`
-        SELECT n.id, n.server_id, n.recipient, s.name
+        SELECT n.id, n.server_id, n.recipient, n.notification_type, s.name
         FROM server_notification_attempts n
         JOIN servers s ON s.id = n.server_id
         WHERE n.notification_type IN ('created', 'ready')
