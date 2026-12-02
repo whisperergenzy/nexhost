@@ -5,6 +5,7 @@ const crypto = require("node:crypto");
 
 const storage = require("../../storage/paths");
 const BOTS_DIR = storage.bots;
+const BUILD_LOGS_DIR = storage.logs;
 
 const BUILD_TIMEOUT = 5 * 60 * 1000;
 const DOCKER_TIMEOUT = 15000;
@@ -87,7 +88,7 @@ async function validateBotDirectory(directory) {
     return realDirectory;
 }
 
-function runDocker(args, label, timeout = BUILD_TIMEOUT) {
+function runDocker(args, label, timeout = BUILD_TIMEOUT, onOutput = null) {
     return new Promise((resolve, reject) => {
         let settled = false;
         let timedOut = false;
@@ -103,7 +104,9 @@ function runDocker(args, label, timeout = BUILD_TIMEOUT) {
         });
 
         function capture(chunk) {
-            output += chunk.toString();
+            const text = chunk.toString("utf8");
+            output += text;
+            if (typeof onOutput === "function") onOutput(text);
 
             if (output.length > OUTPUT_LIMIT) {
                 output = output.slice(-OUTPUT_LIMIT);
@@ -194,7 +197,7 @@ async function cleanupBuilder(container, network) {
     }
 }
 
-async function runBuilder(directory, image, command, label) {
+async function runBuilder(directory, image, command, label, onOutput = null) {
     const identity = getBuilderIdentity();
     const id = crypto.randomUUID();
 
@@ -245,7 +248,7 @@ async function runBuilder(directory, image, command, label) {
             command
         ];
 
-        return await runDocker(args, label, BUILD_TIMEOUT);
+        return await runDocker(args, label, BUILD_TIMEOUT, onOutput);
 
     } catch (error) {
         dockerUnavailable = error.code === "ENOENT";
@@ -257,7 +260,7 @@ async function runBuilder(directory, image, command, label) {
     }
 }
 
-async function installNodeDependencies(directory) {
+async function installNodeDependencies(directory, onOutput) {
     const packageFile = path.join(directory, "package.json");
 
     const packageStat = await fs.promises.lstat(packageFile)
@@ -294,7 +297,8 @@ async function installNodeDependencies(directory) {
         directory,
         validateImage(NODE_IMAGE),
         command,
-        lockStat ? "npm ci" : "npm install"
+        lockStat ? "npm ci" : "npm install",
+        onOutput
     );
 
     return {
@@ -304,7 +308,7 @@ async function installNodeDependencies(directory) {
     };
 }
 
-async function installPythonDependencies(directory) {
+async function installPythonDependencies(directory, onOutput) {
     const requirementsFile = path.join(directory, "requirements.txt");
 
     const requirementsStat = await fs.promises.lstat(requirementsFile)
@@ -337,7 +341,8 @@ async function installPythonDependencies(directory) {
         directory,
         validateImage(PYTHON_IMAGE),
         command,
-        "Python dependency installation"
+        "Python dependency installation",
+        onOutput
     );
 
     return {
@@ -350,18 +355,38 @@ async function installPythonDependencies(directory) {
 
 async function installDependencies(directory) {
     const absoluteDirectory = await validateBotDirectory(directory);
+    const botId = path.basename(absoluteDirectory);
+    await fs.promises.mkdir(BUILD_LOGS_DIR, { recursive: true, mode: 0o700 });
+    const buildLog = path.join(BUILD_LOGS_DIR, `build-${botId}.log`);
+    await fs.promises.writeFile(buildLog, `[NEXHOST] Dependency installation started for ${botId}\n`, { mode: 0o600 });
+    const onOutput = chunk => {
+        try {
+            fs.appendFileSync(buildLog, chunk);
+            const stat = fs.statSync(buildLog);
+            if (stat.size > 512 * 1024) {
+                const tail = fs.readFileSync(buildLog, "utf8").slice(-384 * 1024);
+                fs.writeFileSync(buildLog, tail);
+            }
+        } catch (error) {
+            console.error("[BUILD LOG]", error.message);
+        }
+    };
 
     let node;
     let python;
 
     try {
-        node = await installNodeDependencies(absoluteDirectory);
-        python = await installPythonDependencies(absoluteDirectory);
+        onOutput("[NEXHOST] Detecting application dependencies...\n");
+        node = await installNodeDependencies(absoluteDirectory, onOutput);
+        python = await installPythonDependencies(absoluteDirectory, onOutput);
+        onOutput("[NEXHOST] Dependency installation checks completed.\n");
     } catch (error) {
         if (error.code !== "ENOENT") {
+            onOutput(`[NEXHOST] Dependency installation failed: ${error.message}\n`);
             throw error;
         }
 
+        onOutput(`[NEXHOST] Dependency installation deferred: ${error.message}\n`);
         const nodeDetected = await fs.promises
             .lstat(path.join(absoluteDirectory, "package.json"))
             .then(stat => stat.isFile() && !stat.isSymbolicLink())
