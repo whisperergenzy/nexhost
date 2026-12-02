@@ -131,7 +131,7 @@ async function connectGitHubSource(req, res) {
             return res.status(400).json({ success: false, message: "Invalid Git branch name." });
         }
         if (typeof sourceToken !== "string" || sourceToken.length > 500 ||
-            /[\\u0000-\\u0020\\u007f]/.test(sourceToken)) {
+            /[\x00-\x20\x7f]/.test(sourceToken)) {
             return res.status(400).json({ success: false, message: "Invalid GitHub access token." });
         }
         const encryptedToken = sourceToken
