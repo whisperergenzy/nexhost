@@ -956,8 +956,15 @@ async function loadServers() {
         servers = result.servers || [];
         renderServers();
         for (const server of servers) {
-            if (server.status === "ready" && previous.get(server.id) &&
-                !["ready", "running", "stopped"].includes(previous.get(server.id))) {
+            const previousStatus = previous.get(server.id);
+            if (server.status === "awaiting_source" &&
+                ["queued", "provisioning", "installing"].includes(previousStatus)) {
+                notify(`Server installation for ${server.name} is complete. You can now clone a repository or upload a ZIP.`);
+            } else if (server.status === "stopped" &&
+                ["queued", "provisioning", "installing"].includes(previousStatus)) {
+                notify(`Source import for ${server.name} is complete. The server is stopped; press Start when ready.`);
+            } else if (server.status === "ready" && previousStatus &&
+                !["ready", "running", "stopped"].includes(previousStatus)) {
                 notify(`Your server ${server.name} is ready for use.`);
             }
         }
@@ -1016,12 +1023,14 @@ async function uploadServerSource(serverId, file) {
             xhr.upload.addEventListener("progress", event => {
                 if (!event.lengthComputable || !server) return;
                 server.status = "provisioning";
+                server.source_type = "zip";
                 server.progress = Math.min(20, Math.round((event.loaded / event.total) * 20));
                 server.status_message = `Uploading ZIP archive (${Math.round((event.loaded / event.total) * 100)}%)`;
                 renderServers();
             });
             xhr.addEventListener("load", () => {
-                const data = JSON.parse(xhr.responseText || "{}");
+                let data = {};
+                try { data = JSON.parse(xhr.responseText || "{}"); } catch {}
                 if (xhr.status < 200 || xhr.status >= 300 || data.success === false) {
                     reject(new Error(data.message || `Upload failed (${xhr.status})`));
                 } else {
@@ -2681,7 +2690,7 @@ setInterval(() => {
         loadServers();
 
     }
-}, 10000);
+}, 5000);
 
 
 setInterval(() => {
