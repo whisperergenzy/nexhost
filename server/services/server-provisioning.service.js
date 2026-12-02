@@ -9,37 +9,25 @@ const SERVER_FIELDS = `
 
 async function createServer({ id, ownerId, name, applicationType, runtime, entryFile }) {
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid server ID.");
-    const initialStatus = "awaiting_source";
-
     return withTransaction(async client => {
         await client.query(`
             INSERT INTO servers (
                 id, bot_id, owner_id, name, application_type, runtime, entry_file,
-                source_type, source_url, source_branch, status, status_message
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-        `, [
-            id, id, ownerId, name, applicationType, runtime, entryFile,
-            sourceType, sourceUrl || null, sourceBranch || null,
-            initialStatus,
-            sourceType === "zip" ? "Waiting for application ZIP upload" : "Waiting for provisioning worker"
-        ]);
-
-        if (initialStatus === "queued") {
-            await client.query(`
-                INSERT INTO server_provisioning_jobs (id, server_id, owner_id)
-                VALUES ($1, $2, $3)
-            `, [jobId, id, ownerId]);
-            await client.query(`
-                INSERT INTO server_installation_events (server_id, job_id, phase, message, progress)
-                VALUES ($1, $2, 'queued', 'Server creation request accepted', 0)
-            `, [id, jobId]);
-        } else {
-            await client.query(`
-                INSERT INTO server_installation_events (server_id, phase, message, progress)
-                VALUES ($1, 'source', 'Server created; waiting for ZIP source', 0)
-            `, [id]);
-        }
-
+                source_type, status, status_message
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,'none','awaiting_source','Server created; connect a source when you are ready')
+        `, [id, id, ownerId, name, applicationType, runtime, entryFile]);
+        await client.query(`
+            INSERT INTO server_installation_events
+                (server_id, phase, message, progress)
+            VALUES ($1, 'created', 'Server environment created. No application source is connected yet.', 0)
+        `, [id]);
+        await client.query(`
+            INSERT INTO server_notification_attempts
+                (server_id, notification_type, recipient, status)
+            SELECT $1, 'created', email, 'queued'
+            FROM users WHERE id = $2
+            ON CONFLICT (server_id, notification_type) DO NOTHING
+        `, [id, ownerId]);
         const result = await client.query(
             `SELECT ${SERVER_FIELDS} FROM servers WHERE id = $1 AND owner_id = $2`,
             [id, ownerId]
