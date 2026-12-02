@@ -282,7 +282,25 @@ async function getRuntimeConfig(botId) {
     };
 }
 
+function encryptSecret(value) {
+    if (typeof value !== "string" || !value || value.length > 500) {
+        throw new Error("Invalid secret value.");
+    }
+    const result = encrypt(value);
+    return {
+        iv: result.iv,
+        auth_tag: result.authTag,
+        ciphertext: result.ciphertext
+    };
+}
+
+function decryptSecret(record) {
+    return decrypt(record);
+}
+
 module.exports = {
+    encryptSecret,
+    decryptSecret,
     getConfig,
     updateStartupArgs,
     setEnvironmentVariables,
