@@ -332,7 +332,7 @@ async function sendServerCreatedEmail(userEmail, server) {
             "",
             `Your server "${server.name}" has been created successfully.`,
             "Your server workspace is ready. No application has been installed or started yet.",
-            "Open the server dashboard to connect a GitHub repository or upload a ZIP when you are ready.",
+            "Open the server dashboard to connect a public or private GitHub repository, or upload a ZIP when you are ready.",
             "",
             `Open your NEXHOST dashboard: ${dashboardUrl}`,
             "",
@@ -344,7 +344,7 @@ async function sendServerCreatedEmail(userEmail, server) {
                 <p>Hello,</p>
                 <p>Your server <strong>${safeName}</strong> has been created successfully.</p>
                 <p>Your server workspace is ready. No application has been installed or started yet.</p>
-                <p>When you are ready, open its dashboard to connect a GitHub repository or upload a ZIP archive.</p>
+                <p>When you are ready, open its dashboard to connect a public or private GitHub repository, or upload a ZIP archive.</p>
                 <p><a href="${dashboardUrl}" style="display:inline-block;padding:12px 18px;background:#6658e8;color:#fff;text-decoration:none;border-radius:8px">Open Server Dashboard</a></p>
                 <p style="color:#777;font-size:12px">NEXHOST Team</p>
             </div>
