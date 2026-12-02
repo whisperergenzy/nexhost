@@ -26,6 +26,14 @@ app.get("/console", (req, res) => {
     res.sendFile(path.resolve(__dirname, "../public/console.html"));
 });
 
+app.get("/api/support/contact", (req, res) => {
+    const email = process.env.SUPPORT_EMAIL || process.env.IMAP_USER || null;
+    if (!email) {
+        return res.status(503).json({ success: false, message: "Support email is not configured yet." });
+    }
+    return res.json({ success: true, email });
+});
+
 app.get("/api/health", async (req, res) => {
     try {
         await query("SELECT 1 AS connected");
