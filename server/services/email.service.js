@@ -67,6 +67,86 @@ function createTransporter(config) {
     });
 }
 
+async function sendAccountStatusEmail(email, { action, reason }) {
+    if (typeof email !== "string" || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+        throw new Error("A valid account email address is required.");
+    }
+    if (!["banned", "deleted", "restored"].includes(action)) {
+        throw new Error("Invalid account notification action.");
+    }
+
+    const config = getEmailConfig();
+    const transporter = createTransporter(config);
+    const safeReason = escapeHtml(
+        typeof reason === "string" && reason.trim()
+            ? reason.trim().slice(0, 500)
+            : "The account was found to be inconsistent with NEXHOST Terms of Service or platform safety requirements."
+    );
+    const dashboardUrl = `${config.publicUrl}/`;
+
+    const content = action === "banned"
+        ? {
+            subject: "Your NEXHOST account has been restricted",
+            heading: "Your account has been restricted",
+            summary: "Access to your NEXHOST account and hosted servers has been suspended by an administrator.",
+            next: "No action is required if you understand this decision. If you believe this restriction was made in error or want it reviewed, contact NEXHOST Support by replying to this email.",
+            apology: "We are sorry for the inconvenience."
+        }
+        : action === "deleted"
+            ? {
+                subject: "Your NEXHOST account has been deleted",
+                heading: "Your account has been deleted",
+                summary: "Your NEXHOST account and its hosted resources have been permanently deleted by an administrator.",
+                next: "No action is required. The email address used by this account is restricted from creating another NEXHOST account unless an administrator explicitly grants access again.",
+                apology: "We are sorry for the inconvenience."
+            }
+            : {
+                subject: "Your NEXHOST account restriction has been lifted",
+                heading: "Your account access has been restored",
+                summary: "An administrator has lifted the restriction on your NEXHOST account. You can sign in and use the platform again.",
+                next: "No further action is required. You can sign in using your existing credentials.",
+                apology: "Thank you for your patience."
+            };
+
+    const textBody = [
+        "Hello,",
+        "",
+        content.summary,
+        "",
+        `Reason: ${typeof reason === "string" && reason.trim() ? reason.trim().slice(0, 500) : "Possible violation of NEXHOST Terms of Service or platform safety requirements."}`,
+        "",
+        content.next,
+        "",
+        content.apology,
+        "",
+        "NEXHOST Support"
+    ].join("\\n");
+
+    await transporter.sendMail({
+        from: config.from,
+        to: email,
+        replyTo: process.env.SUPPORT_EMAIL || process.env.IMAP_USER || config.from,
+        subject: content.subject,
+        text: textBody,
+        html: `
+            <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;color:#182033">
+                <h2>${content.heading}</h2>
+                <p>Hello,</p>
+                <p>${escapeHtml(content.summary)}</p>
+                <div style="margin:22px 0;padding:16px;background:#f3f4f6;border-radius:8px">
+                    <strong>Reason</strong>
+                    <p style="margin-bottom:0">${safeReason}</p>
+                </div>
+                <p>${escapeHtml(content.next)}</p>
+                <p>${escapeHtml(content.apology)}</p>
+                <p><a href="${dashboardUrl}" style="display:inline-block;padding:11px 17px;background:#6658e8;color:#fff;text-decoration:none;border-radius:8px">NEXHOST</a></p>
+                <p style="color:#777;font-size:12px">NEXHOST Support</p>
+            </div>
+        `
+    });
+    return true;
+}
+
 async function sendVerificationEmail(email, code) {
     if (typeof code !== "string" || !/^\d{8}$/.test(code)) {
         throw new Error("Invalid email verification code.");
@@ -358,5 +438,6 @@ module.exports = {
     sendSupportTicketEmails,
     sendSupportReplyNotification,
     sendServerReadyEmail,
-    sendServerCreatedEmail
+    sendServerCreatedEmail,
+    sendAccountStatusEmail
 };
