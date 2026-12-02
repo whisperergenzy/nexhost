@@ -405,7 +405,7 @@ async function updateBotEnvironment(req, res) {
     } catch (error) {
         const status = /Bot not found/.test(error.message)
             ? 404
-            : /Stop the bot|Invalid environment|maximum of 64|reserved|must be an object/.test(error.message)
+            : /Invalid or reserved environment|Invalid environment|maximum of 64|must be an object/.test(error.message)
                 ? 400 : 500;
 
         return res.status(status).json({
@@ -444,7 +444,7 @@ async function deleteBotEnvironment(req, res) {
     } catch (error) {
         const status = /Bot not found/.test(error.message)
             ? 404
-            : /Stop the bot|Invalid environment/.test(error.message)
+            : /Invalid environment|Environment variable not found/.test(error.message)
                 ? 400 : 500;
 
         return res.status(status).json({
