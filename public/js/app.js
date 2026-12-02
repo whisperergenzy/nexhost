@@ -1082,7 +1082,7 @@ async function createServer(event) {
         });
         $("#create-server-form").reset();
         $("#server-modal").classList.add("hidden");
-        notify(result.message || "Server created. Connect an application source whenever you are ready.");
+        notify(result.message || "Server installation has started. A confirmation email will be sent when it is complete.");
         await loadServers();
         switchView("bots");
     } catch (error) {
