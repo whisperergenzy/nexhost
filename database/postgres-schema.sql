@@ -50,6 +50,10 @@ CREATE TABLE IF NOT EXISTS bots (
     runtime TEXT NOT NULL DEFAULT 'node',
     entry_file TEXT NOT NULL DEFAULT 'index.js',
     startup_args TEXT NOT NULL DEFAULT '[]',
+    node_version TEXT NOT NULL DEFAULT '22',
+    python_version TEXT NOT NULL DEFAULT '3.12',
+    config_revision INTEGER NOT NULL DEFAULT 0,
+    applied_config_revision INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'stopped'
         CHECK (status IN ('stopped', 'running', 'crashed')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -130,6 +134,17 @@ CREATE TABLE IF NOT EXISTS bot_environment_variables (
     PRIMARY KEY (bot_id, name)
 );
 CREATE INDEX IF NOT EXISTS idx_bot_environment_variables_bot ON bot_environment_variables(bot_id);
+
+CREATE TABLE IF NOT EXISTS bot_configuration_history (
+    id BIGSERIAL PRIMARY KEY,
+    bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    change_type TEXT NOT NULL,
+    summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_config_history_bot
+    ON bot_configuration_history(bot_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS deployment_git_sources (
     deployment_id TEXT PRIMARY KEY REFERENCES deployments(id) ON DELETE CASCADE,
