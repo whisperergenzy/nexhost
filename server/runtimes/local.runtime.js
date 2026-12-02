@@ -511,6 +511,14 @@ async function getBotStatus(botId, ownerId) {
     };
 }
 
+async function clearBotLogs(botId, ownerId) {
+    await getOwnedBot(botId, ownerId);
+    const logPath = path.join(LOGS_DIR, `${botId}.log`);
+    await fs.promises.mkdir(LOGS_DIR, { recursive: true });
+    await fs.promises.writeFile(logPath, "", { mode: 0o600 });
+    return { cleared: true, mode: "local" };
+}
+
 async function getBotLogs(botId, ownerId, lines = 50) {
     const bot = await getOwnedBot(botId, ownerId);
 
@@ -736,6 +744,7 @@ module.exports = {
     stopBot,
     getBotStatus,
     getBotLogs,
+    clearBotLogs,
     getBotResourceUsage,
     recoverStaleBots,
     stopAll
