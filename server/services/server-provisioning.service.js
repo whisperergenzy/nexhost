@@ -7,19 +7,19 @@ const SERVER_FIELDS = `
     status_message, failure_message, created_at, updated_at, ready_at
 `;
 
-async function createServer({ ownerId, name, applicationType, runtime, entryFile, sourceType, sourceUrl, sourceBranch }) {
-    const id = crypto.randomUUID();
+async function createServer({ id, ownerId, name, applicationType, runtime, entryFile, sourceType, sourceUrl, sourceBranch }) {
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid server ID.");
     const jobId = crypto.randomUUID();
     const initialStatus = sourceType === "zip" ? "awaiting_source" : "queued";
 
     return withTransaction(async client => {
         await client.query(`
             INSERT INTO servers (
-                id, owner_id, name, application_type, runtime, entry_file,
+                id, bot_id, owner_id, name, application_type, runtime, entry_file,
                 source_type, source_url, source_branch, status, status_message
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
         `, [
-            id, ownerId, name, applicationType, runtime, entryFile,
+            id, id, ownerId, name, applicationType, runtime, entryFile,
             sourceType, sourceUrl || null, sourceBranch || null,
             initialStatus,
             sourceType === "zip" ? "Waiting for application ZIP upload" : "Waiting for provisioning worker"
