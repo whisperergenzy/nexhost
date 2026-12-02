@@ -280,6 +280,91 @@ async function updateTicketStatus(req, res) {
     }
 }
 
+
+async function banCustomer(req, res) {
+    try {
+        if (req.user.role !== "admin") {
+            return res.status(403).json({ success: false, message: "Administrator access required." });
+        }
+        const targetId = req.params.id;
+        if (!targetId || targetId === req.user.id) {
+            return res.status(400).json({ success: false, message: "You cannot ban your own administrator account." });
+        }
+        const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 500) : "";
+        const result = await withTransaction(async client => {
+            const target = await client.query("SELECT id, role FROM users WHERE id = $1 FOR UPDATE", [targetId]);
+            if (!target.rows[0]) return { kind: "missing" };
+            if (target.rows[0].role === "admin") return { kind: "admin" };
+            await client.query(
+                "UPDATE users SET banned_at = CURRENT_TIMESTAMP, banned_reason = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
+                [targetId, reason || null]
+            );
+            await client.query(
+                "UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND revoked_at IS NULL",
+                [targetId]
+            );
+            return { kind: "success" };
+        });
+        if (result.kind === "missing") return res.status(404).json({ success: false, message: "User not found." });
+        if (result.kind === "admin") return res.status(409).json({ success: false, message: "Administrator accounts cannot be banned here." });
+        return res.json({ success: true, message: "User banned and all active sessions revoked." });
+    } catch (error) {
+        console.error("[OWNER BAN USER]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to ban this user." });
+    }
+}
+
+async function unbanCustomer(req, res) {
+    try {
+        if (req.user.role !== "admin") {
+            return res.status(403).json({ success: false, message: "Administrator access required." });
+        }
+        const result = await query(
+            "UPDATE users SET banned_at = NULL, banned_reason = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND banned_at IS NOT NULL",
+            [req.params.id]
+        );
+        if (!result.rowCount) return res.status(404).json({ success: false, message: "Banned user not found." });
+        return res.json({ success: true, message: "User unbanned. They can sign in again." });
+    } catch (error) {
+        console.error("[OWNER UNBAN USER]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to unban this user." });
+    }
+}
+
+async function deleteCustomer(req, res) {
+    try {
+        if (req.user.role !== "admin") {
+            return res.status(403).json({ success: false, message: "Administrator access required." });
+        }
+        if (!req.params.id || req.params.id === req.user.id) {
+            return res.status(400).json({ success: false, message: "You cannot delete your own administrator account here." });
+        }
+        const result = await require("../services/account-deletion.service").deleteAccount({
+            userId: req.params.id,
+            confirmation: "DELETE",
+            skipPasswordVerification: true
+        });
+        return res.json({
+            success: true,
+            message: result.cleanupPending
+                ? "User account deleted. Some temporary storage cleanup remains pending."
+                : "User account and hosted resources deleted.",
+            cleanupPending: result.cleanupPending,
+            deletedServers: result.deletedBots
+        });
+    } catch (error) {
+        const status = error.code === "ACCOUNT_DELETE_NOT_FOUND" ? 404
+            : error.code === "ACCOUNT_DELETE_LAST_ADMIN" || error.code === "ACCOUNT_DELETE_PENDING" ? 409
+            : error.code === "ACCOUNT_DELETE_BOT_BUSY" || error.code === "ACCOUNT_DELETE_CLEANUP_FAILED" ? 409
+            : 500;
+        console.error("[OWNER DELETE USER]", error.message);
+        return res.status(status).json({
+            success: false,
+            message: error.message || "Unable to safely delete this user account."
+        });
+    }
+}
+
 async function getOwnerDashboard(req, res) {
     try {
         if (req.user.role !== "admin") {
@@ -307,6 +392,8 @@ async function getOwnerDashboard(req, res) {
                         u.username,
                         u.email,
                         u.role,
+                        u.banned_at,
+                        u.banned_reason,
                         u.created_at,
                         COUNT(t.id)::int AS ticket_count
                     FROM users u
@@ -351,5 +438,8 @@ module.exports = {
     getTicket,
     replyTicket,
     updateTicketStatus,
-    getOwnerDashboard
+    getOwnerDashboard,
+    banCustomer,
+    unbanCustomer,
+    deleteCustomer
 };
