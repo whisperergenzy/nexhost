@@ -1,14 +1,15 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { db } = require("../../database/db");
+const { query, withTransaction } = require("../../database/postgres");
 const manager = require("./process-manager");
 
-const STORAGE = path.resolve(__dirname, "../../storage");
-const BOTS = path.join(STORAGE, "bots");
-const SNAPSHOTS = path.join(STORAGE, "snapshots");
-const LOGS = path.join(STORAGE, "logs");
-const QUARANTINE = path.join(STORAGE, ".delete-quarantine");
+const storage = require("../../storage/paths");
+const STORAGE = storage.root;
+const BOTS = storage.bots;
+const SNAPSHOTS = storage.snapshots;
+const LOGS = storage.logs;
+const QUARANTINE = storage.quarantine;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -83,9 +84,11 @@ async function deleteBot(botId, ownerId) {
         throw conflict("Invalid bot ID.");
     }
 
-    const bot = db.prepare(
-        "SELECT id FROM bots WHERE id = ? AND owner_id = ?"
-    ).get(botId, ownerId);
+    const botResult = await query(
+        "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+        [botId, ownerId]
+    );
+    const bot = botResult.rows[0] || null;
 
     if (!bot) throw new Error("Bot not found.");
 
@@ -139,27 +142,17 @@ async function deleteBot(botId, ownerId) {
             moves.push({ original: item.path, saved });
         }
 
-        db.exec("BEGIN IMMEDIATE");
+        await withTransaction(async client => {
+            const result = await client.query(
+                "DELETE FROM bots WHERE id = $1 AND owner_id = $2",
+                [botId, ownerId]
+            );
 
-        try {
-            const result = db.prepare(
-                "DELETE FROM bots WHERE id = ? AND owner_id = ?"
-            ).run(botId, ownerId);
-
-            if (result.changes !== 1) {
+            if (result.rowCount !== 1) {
                 throw new Error("Bot record changed during deletion.");
             }
-
-            db.exec("COMMIT");
-            committed = true;
-        } catch (error) {
-            try {
-                db.exec("ROLLBACK");
-            } catch (rollbackError) {
-                console.error("[DELETE ROLLBACK]", rollbackError.message);
-            }
-            throw error;
-        }
+        });
+        committed = true;
     } catch (error) {
         if (!committed) {
             const failures = restore(moves);

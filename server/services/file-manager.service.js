@@ -2,7 +2,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
-const BOTS_DIR = path.resolve(__dirname, "../../storage/bots");
+const storage = require("../../storage/paths");
+const BOTS_DIR = storage.bots;
 const MAX_READ_SIZE = 1024 * 1024;
 const MAX_DOWNLOAD_SIZE = 20 * 1024 * 1024;
 

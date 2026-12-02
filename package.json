@@ -7,7 +7,13 @@
     "test": "node --test tests/*.test.js",
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "db:check": "node database/check.js"
+    "db:check": "node database/check.js",
+    "db:migrate:sqlite": "node database/migrate-sqlite-to-postgres.js",
+    "db:postgres:readiness": "node database/postgres-cutover-readiness.js",
+    "db:storage-transfer": "node database/transfer-persistent-storage.js",
+    "db:postgres:backup": "node database/backup-postgres.js",
+    "db:postgres:restore-rehearsal": "node database/restore-postgres-rehearsal.js",
+    "smoke:deployment": "node scripts/deployment-smoke.js"
   },
   "repository": {
     "type": "git",
@@ -30,6 +36,7 @@
     "mailparser": "^3.14.5",
     "multer": "^2.5.0",
     "nodemailer": "^10.5.0",
+    "pg": "^8.23.1",
     "yauzl": "^3.4.0"
   }
 }

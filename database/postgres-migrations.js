@@ -1,0 +1,379 @@
+const MIGRATIONS = [
+    {
+        version: 1,
+        name: "base users, bots, and deployments",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS users (
+                    id TEXT PRIMARY KEY,
+                    email TEXT NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT 'user'
+                        CHECK (role IN ('user', 'admin')),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_ci
+                    ON users (LOWER(email));
+
+                CREATE TABLE IF NOT EXISTS bots (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    runtime TEXT NOT NULL DEFAULT 'node',
+                    entry_file TEXT NOT NULL DEFAULT 'index.js',
+                    status TEXT NOT NULL DEFAULT 'stopped'
+                        CHECK (status IN ('stopped', 'running', 'crashed')),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (owner_id, name)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_bots_owner ON bots(owner_id);
+
+                CREATE TABLE IF NOT EXISTS deployments (
+                    id TEXT PRIMARY KEY,
+                    bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+                    version INTEGER NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'queued'
+                        CHECK (status IN ('queued', 'installing', 'starting', 'running', 'failed', 'stopped')),
+                    source_type TEXT NOT NULL DEFAULT 'upload'
+                        CHECK (source_type IN ('upload', 'git')),
+                    source_ref TEXT,
+                    started_at TIMESTAMPTZ,
+                    finished_at TIMESTAMPTZ,
+                    error_message TEXT,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (bot_id, version)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_deployments_bot ON deployments(bot_id);
+                CREATE INDEX IF NOT EXISTS idx_deployments_status ON deployments(status);
+            `);
+        }
+    },
+    {
+        version: 2,
+        name: "user sessions",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS sessions (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    expires_at TIMESTAMPTZ NOT NULL,
+                    revoked_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+                CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
+            `);
+        }
+    },
+    {
+        version: 3,
+        name: "deployment rollback metadata",
+        async up(client) {
+            await client.query(
+                "ALTER TABLE deployments ADD COLUMN IF NOT EXISTS rollback_of TEXT"
+            );
+        }
+    },
+    {
+        version: 4,
+        name: "password reset tokens",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    expires_at TIMESTAMPTZ NOT NULL,
+                    used_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user
+                    ON password_reset_tokens(user_id);
+            `);
+        }
+    },
+    {
+        version: 5,
+        name: "support tickets and messages",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS support_tickets (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    subject TEXT NOT NULL,
+                    category TEXT NOT NULL
+                        CHECK (category IN ('technical', 'account', 'billing', 'deployment', 'other')),
+                    priority TEXT NOT NULL DEFAULT 'normal'
+                        CHECK (priority IN ('low', 'normal', 'high', 'urgent')),
+                    status TEXT NOT NULL DEFAULT 'open'
+                        CHECK (status IN ('open', 'in_progress', 'resolved', 'closed')),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE TABLE IF NOT EXISTS support_messages (
+                    id TEXT PRIMARY KEY,
+                    ticket_id TEXT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+                    sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    message TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_support_tickets_user ON support_tickets(user_id);
+                CREATE INDEX IF NOT EXISTS idx_support_tickets_status ON support_tickets(status);
+                CREATE INDEX IF NOT EXISTS idx_support_messages_ticket ON support_messages(ticket_id);
+            `);
+        }
+    },
+    {
+        version: 6,
+        name: "email verification",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE users
+                    ADD COLUMN IF NOT EXISTS email_verified SMALLINT NOT NULL DEFAULT 1
+                    CHECK (email_verified IN (0, 1));
+
+                CREATE TABLE IF NOT EXISTS email_verification_codes (
+                    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                    code_hash TEXT NOT NULL,
+                    salt TEXT NOT NULL,
+                    expires_at TIMESTAMPTZ NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_sent_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_email_verification_expiry
+                    ON email_verification_codes(expires_at);
+            `);
+        }
+    },
+    {
+        version: 7,
+        name: "bot startup and encrypted environment configuration",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE bots
+                    ADD COLUMN IF NOT EXISTS startup_args TEXT NOT NULL DEFAULT '[]';
+
+                CREATE TABLE IF NOT EXISTS bot_environment_variables (
+                    bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    iv TEXT NOT NULL,
+                    auth_tag TEXT NOT NULL,
+                    ciphertext TEXT NOT NULL,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (bot_id, name)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_bot_environment_variables_bot
+                    ON bot_environment_variables(bot_id);
+            `);
+        }
+    },
+    {
+        version: 8,
+        name: "Git deployment metadata",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS deployment_git_sources (
+                    deployment_id TEXT PRIMARY KEY
+                        REFERENCES deployments(id) ON DELETE CASCADE,
+                    repo_url TEXT NOT NULL,
+                    branch TEXT NOT NULL,
+                    commit_sha TEXT NOT NULL
+                );
+            `);
+        }
+    },
+    {
+        version: 9,
+        name: "support email ingestion idempotency",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS support_email_events (
+                    id TEXT PRIMARY KEY,
+                    message_id TEXT NOT NULL UNIQUE,
+                    mailbox TEXT NOT NULL,
+                    uid_validity TEXT NOT NULL,
+                    uid BIGINT NOT NULL,
+                    ticket_id TEXT NOT NULL
+                        REFERENCES support_tickets(id) ON DELETE CASCADE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (mailbox, uid_validity, uid)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_support_email_events_ticket
+                    ON support_email_events(ticket_id);
+            `);
+        }
+    },
+    {
+        version: 10,
+        name: "bot runtime reservations",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS bot_runtime_reservations (
+                    bot_id TEXT PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    state TEXT NOT NULL CHECK (state IN ('starting', 'running')),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_bot_runtime_reservations_owner
+                    ON bot_runtime_reservations(owner_id);
+            `);
+        }
+    },
+    {
+        version: 11,
+        name: "case-insensitive unique usernames and legacy username backfill",
+        async up(client) {
+            await client.query(
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT"
+            );
+
+            const missing = await client.query(`
+                SELECT id, email
+                FROM users
+                WHERE username IS NULL OR BTRIM(username) = ''
+                ORDER BY created_at, id
+                FOR UPDATE
+            `);
+
+            for (const user of missing.rows) {
+                let base = String(user.email || "")
+                    .split("@")[0]
+                    .toLowerCase()
+                    .replace(/[^a-z0-9_]/g, "_")
+                    .replace(/^_+|_+$/g, "")
+                    .slice(0, 18);
+
+                if (base.length < 3) base = "user";
+
+                let username = base;
+                let suffix = 1;
+
+                while (true) {
+                    const exists = await client.query(
+                        "SELECT 1 FROM users WHERE LOWER(username) = LOWER($1) AND id <> $2 LIMIT 1",
+                        [username, user.id]
+                    );
+
+                    if (!exists.rowCount) break;
+
+                    const tail = String(suffix++);
+                    username = base.slice(0, 24 - tail.length - 1) + "_" + tail;
+                }
+
+                await client.query(
+                    "UPDATE users SET username = $1 WHERE id = $2",
+                    [username, user.id]
+                );
+            }
+
+            await client.query(`
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_ci
+                    ON users (LOWER(username))
+                    WHERE username IS NOT NULL
+            `);
+        }
+    },
+    {
+        version: 12,
+        name: "OAuth account links",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS oauth_accounts (
+                    provider TEXT NOT NULL CHECK (provider IN ('google', 'github')),
+                    provider_user_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (provider, provider_user_id),
+                    UNIQUE (provider, user_id)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_oauth_accounts_user
+                    ON oauth_accounts(user_id);
+            `);
+        }
+    },
+    {
+        version: 13,
+        name: "account deletion state",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE users
+                    ADD COLUMN IF NOT EXISTS deletion_pending SMALLINT NOT NULL DEFAULT 0
+                    CHECK (deletion_pending IN (0, 1))
+            `);
+        }
+    }
+];
+
+async function runPostgresMigrations(database) {
+    if (
+        !database ||
+        typeof database.query !== "function" ||
+        typeof database.withTransaction !== "function"
+    ) {
+        throw new TypeError("PostgreSQL query and transaction functions are required.");
+    }
+
+    await database.query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    const newlyApplied = [];
+
+    await database.withTransaction(async client => {
+        // A single transaction and advisory lock prevent two app instances
+        // from applying the same migration concurrently.
+        await client.query("SELECT pg_advisory_xact_lock(721, 13)");
+
+        const appliedResult = await client.query(
+            "SELECT version FROM schema_migrations ORDER BY version"
+        );
+        const applied = new Set(appliedResult.rows.map(row => Number(row.version)));
+        const supported = new Set(MIGRATIONS.map(migration => migration.version));
+
+        for (const version of applied) {
+            if (!supported.has(version)) {
+                throw new Error(
+                    `PostgreSQL database contains unsupported migration version ${version}.`
+                );
+            }
+        }
+
+        for (const migration of MIGRATIONS) {
+            if (applied.has(migration.version)) continue;
+
+            await migration.up(client);
+
+            await client.query(
+                "INSERT INTO schema_migrations (version) VALUES ($1)",
+                [migration.version]
+            );
+
+            newlyApplied.push(migration);
+        }
+    });
+
+    for (const migration of newlyApplied) {
+        console.log(
+            `[POSTGRES] Migration ${migration.version} applied: ${migration.name}.`
+        );
+    }
+}
+
+module.exports = { MIGRATIONS, runPostgresMigrations };

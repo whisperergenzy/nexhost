@@ -1,4 +1,5 @@
 const botLifecycleLock = require("../middleware/bot-lifecycle-lock");
+const { query, withTransaction } = require("../../database/postgres");
 
 function accountError(code, message) {
     const error = new Error(message);
@@ -6,16 +7,28 @@ function accountError(code, message) {
     return error;
 }
 
-function createAccountDeletionService({ db, verifyPassword, deleteBot, acquireBotLock = botLifecycleLock.acquire }) {
-    if (!db || typeof db.prepare !== "function" || typeof db.exec !== "function") {
-        throw new TypeError("A synchronous SQLite database connection is required.");
-    }
+function createAccountDeletionService({
+    verifyPassword,
+    deleteBot,
+    acquireBotLock = botLifecycleLock.acquire,
+    database = { query, withTransaction }
+}) {
     if (
         typeof verifyPassword !== "function" ||
         typeof deleteBot !== "function" ||
-        typeof acquireBotLock !== "function"
+        typeof acquireBotLock !== "function" ||
+        !database ||
+        typeof database.query !== "function" ||
+        typeof database.withTransaction !== "function"
     ) {
-        throw new TypeError("Password verification, bot deletion, and lifecycle locking functions are required.");
+        throw new TypeError("Password verification, bot deletion, lifecycle locking, and PostgreSQL functions are required.");
+    }
+
+    async function clearDeletionPending(userId) {
+        await database.query(
+            "UPDATE users SET deletion_pending = 0 WHERE id = $1",
+            [userId]
+        );
     }
 
     async function deleteAccount({ userId, currentPassword, confirmation }) {
@@ -33,9 +46,12 @@ function createAccountDeletionService({ db, verifyPassword, deleteBot, acquireBo
             throw accountError("ACCOUNT_DELETE_PASSWORD", "Enter your current password to continue.");
         }
 
-        const initialUser = db.prepare(
-            "SELECT id, password_hash FROM users WHERE id = ?"
-        ).get(userId);
+        const initialResult = await database.query(
+            "SELECT id, password_hash FROM users WHERE id = $1",
+            [userId]
+        );
+        const initialUser = initialResult.rows[0];
+
         if (!initialUser) {
             throw accountError("ACCOUNT_DELETE_NOT_FOUND", "Account not found.");
         }
@@ -48,22 +64,29 @@ function createAccountDeletionService({ db, verifyPassword, deleteBot, acquireBo
             throw accountError("ACCOUNT_DELETE_PASSWORD", "Your current password is incorrect.");
         }
 
-        db.exec("BEGIN IMMEDIATE");
-        try {
-            const user = db.prepare(
-                "SELECT id, role, deletion_pending FROM users WHERE id = ?"
-            ).get(userId);
+        await database.withTransaction(async client => {
+            // Serialize administrator deletions so two admins cannot both
+            // observe themselves as the last remaining administrator.
+            await client.query("SELECT pg_advisory_xact_lock(721, 2)");
+
+            const result = await client.query(
+                "SELECT id, role, deletion_pending FROM users WHERE id = $1 FOR UPDATE",
+                [userId]
+            );
+            const user = result.rows[0];
+
             if (!user) {
                 throw accountError("ACCOUNT_DELETE_NOT_FOUND", "Account not found.");
             }
             if (user.deletion_pending) {
                 throw accountError("ACCOUNT_DELETE_PENDING", "Account deletion is already in progress.");
             }
+
             if (user.role === "admin") {
-                const admins = db.prepare(
-                    "SELECT COUNT(*) AS total FROM users WHERE role = 'admin'"
-                ).get().total;
-                if (admins <= 1) {
+                const admins = await client.query(
+                    "SELECT COUNT(*)::integer AS total FROM users WHERE role = 'admin'"
+                );
+                if (admins.rows[0].total <= 1) {
                     throw accountError(
                         "ACCOUNT_DELETE_LAST_ADMIN",
                         "The last administrator account cannot be deleted. Transfer administrator access first."
@@ -71,17 +94,18 @@ function createAccountDeletionService({ db, verifyPassword, deleteBot, acquireBo
                 }
             }
 
-            const marked = db.prepare(
-                "UPDATE users SET deletion_pending = 1 WHERE id = ? AND deletion_pending = 0"
-            ).run(userId);
-            if (marked.changes !== 1) {
+            const marked = await client.query(
+                `UPDATE users
+                 SET deletion_pending = 1
+                 WHERE id = $1 AND deletion_pending = 0
+                 RETURNING id`,
+                [userId]
+            );
+
+            if (!marked.rows[0]) {
                 throw accountError("ACCOUNT_DELETE_PENDING", "Account deletion is already in progress.");
             }
-            db.exec("COMMIT");
-        } catch (error) {
-            try { db.exec("ROLLBACK"); } catch {}
-            throw error;
-        }
+        });
 
         let cleanupPending = false;
         let deletedBots = 0;
@@ -93,13 +117,14 @@ function createAccountDeletionService({ db, verifyPassword, deleteBot, acquireBo
         };
 
         try {
-            const bots = db.prepare(
-                "SELECT id FROM bots WHERE owner_id = ? ORDER BY created_at, id"
-            ).all(userId);
+            const botResult = await database.query(
+                "SELECT id FROM bots WHERE owner_id = $1 ORDER BY created_at, id",
+                [userId]
+            );
+            const bots = botResult.rows;
             deletedBots = bots.length;
 
-            // Reserve every bot lifecycle lock before stopping or deleting any
-            // bot. An in-flight start/upload/stop must finish before deletion.
+            // Reserve every lifecycle lock before stopping or deleting any bot.
             for (const bot of bots) {
                 const release = acquireBotLock(bot.id);
                 if (!release) {
@@ -118,12 +143,11 @@ function createAccountDeletionService({ db, verifyPassword, deleteBot, acquireBo
         } catch (error) {
             releaseAllBotLocks();
             try {
-                db.prepare(
-                    "UPDATE users SET deletion_pending = 0 WHERE id = ?"
-                ).run(userId);
+                await clearDeletionPending(userId);
             } catch (unlockError) {
                 console.error("[ACCOUNT DELETE UNLOCK]", unlockError.message);
             }
+
             if (error.code === "ACCOUNT_DELETE_BOT_BUSY") throw error;
             throw accountError(
                 "ACCOUNT_DELETE_CLEANUP_FAILED",
@@ -131,39 +155,44 @@ function createAccountDeletionService({ db, verifyPassword, deleteBot, acquireBo
             );
         }
 
-        db.exec("BEGIN IMMEDIATE");
         try {
-            const user = db.prepare(
-                "SELECT id, role, deletion_pending FROM users WHERE id = ?"
-            ).get(userId);
-            if (!user || !user.deletion_pending) {
-                throw accountError("ACCOUNT_DELETE_STATE", "Account deletion could not be completed safely.");
-            }
-            if (user.role === "admin") {
-                const admins = db.prepare(
-                    "SELECT COUNT(*) AS total FROM users WHERE role = 'admin'"
-                ).get().total;
-                if (admins <= 1) {
-                    throw accountError(
-                        "ACCOUNT_DELETE_LAST_ADMIN",
-                        "The last administrator account cannot be deleted. Transfer administrator access first."
-                    );
-                }
-            }
+            await database.withTransaction(async client => {
+                await client.query("SELECT pg_advisory_xact_lock(721, 2)");
 
-            const deleted = db.prepare(
-                "DELETE FROM users WHERE id = ? AND deletion_pending = 1"
-            ).run(userId);
-            if (deleted.changes !== 1) {
-                throw accountError("ACCOUNT_DELETE_STATE", "Account deletion could not be completed safely.");
-            }
-            db.exec("COMMIT");
+                const result = await client.query(
+                    "SELECT id, role, deletion_pending FROM users WHERE id = $1 FOR UPDATE",
+                    [userId]
+                );
+                const user = result.rows[0];
+
+                if (!user || !user.deletion_pending) {
+                    throw accountError("ACCOUNT_DELETE_STATE", "Account deletion could not be completed safely.");
+                }
+
+                if (user.role === "admin") {
+                    const admins = await client.query(
+                        "SELECT COUNT(*)::integer AS total FROM users WHERE role = 'admin'"
+                    );
+                    if (admins.rows[0].total <= 1) {
+                        throw accountError(
+                            "ACCOUNT_DELETE_LAST_ADMIN",
+                            "The last administrator account cannot be deleted. Transfer administrator access first."
+                        );
+                    }
+                }
+
+                const deleted = await client.query(
+                    "DELETE FROM users WHERE id = $1 AND deletion_pending = 1 RETURNING id",
+                    [userId]
+                );
+
+                if (!deleted.rows[0]) {
+                    throw accountError("ACCOUNT_DELETE_STATE", "Account deletion could not be completed safely.");
+                }
+            });
         } catch (error) {
-            try { db.exec("ROLLBACK"); } catch {}
             try {
-                db.prepare(
-                    "UPDATE users SET deletion_pending = 0 WHERE id = ?"
-                ).run(userId);
+                await clearDeletionPending(userId);
             } catch (unlockError) {
                 console.error("[ACCOUNT DELETE UNLOCK]", unlockError.message);
             }
@@ -179,11 +208,9 @@ function createAccountDeletionService({ db, verifyPassword, deleteBot, acquireBo
 }
 
 async function deleteAccount(options) {
-    const { db } = require("../../database/db");
     const { verifyPassword } = require("./auth.service");
     const botDeletionService = require("./bot-deletion.service");
     const service = createAccountDeletionService({
-        db,
         verifyPassword,
         deleteBot: botDeletionService.deleteBot,
         acquireBotLock: botLifecycleLock.acquire

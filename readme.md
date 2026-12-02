@@ -1,5 +1,10 @@
 # NEXHOST
 
+ feature/postgresql-migration
+**Universal Node.js Bot Hosting Platform** — a local-first hosting engine for deploying and operating Node.js bots.
+
+## Application database
+
 **Universal Node.js Bot Hosting Platform** — an active, local-first platform for deploying, managing, monitoring, and operating Node.js bots.
 
 ## Current status
@@ -140,59 +145,84 @@ cp .env.example .env
 ```
 
 Example configuration:
+ main
 
-```env
-PORT=3000
-NODE_ENV=development
+PostgreSQL is the sole operational database. Configure `DATABASE_URL` and, for hosted PostgreSQL requiring TLS, `DATABASE_SSL=true` (certificate verification remains enabled). Startup applies unapplied schema migrations and checks database connectivity. It does not silently fall back to SQLite or reset a database. Existing installations must complete the read-only-source SQLite import and retain its verified import marker before startup. For a deliberately new empty installation, explicitly set `NEXHOST_ALLOW_EMPTY_DATABASE=true`.
 
-SMTP_HOST=smtp.example.com
-SMTP_PORT=587
-SMTP_USER=your-email@example.com
-SMTP_PASS=your-email-app-password
-SMTP_FROM=NEXHOST <your-email@example.com>
+SQLite is retained only for source inspection, migration, and legacy recovery. Bot source, deployment snapshots, logs, quarantine data, and encryption keys remain files on durable storage rather than being moved into PostgreSQL.
 
-NEXHOST_PUBLIC_URL=https://your-domain.com
+## Features
+
+ feature/postgresql-migration
+- Authentication, sessions, password reset and email verification
+- Google and GitHub OAuth account linking
+- Bot creation, ownership, file management, uploads and GitHub imports
+- Deployment history, snapshots and rollback metadata
+- Encrypted bot environment configuration and startup arguments
+- Docker runtime, quotas, lifecycle locking and stale-bot recovery
+- Support tickets, messages and SMTP/IMAP email integration
+- Administration and account deletion
+
+## Setup
 
 NEXHOST_MAX_BOTS_PER_ACCOUNT=5
 NEXHOST_MAX_RUNNING_BOTS_PER_ACCOUNT=3
 NEXHOST_MAX_RUNNING_BOTS_PLATFORM=100
 BOT_RUNTIME_DRIVER=docker
 ```
+ main
 
-Use `BOT_RUNTIME_DRIVER=local` only for development. Local bot runtimes are rejected when `NODE_ENV=production`.
+1. Install Node.js 22+ and PostgreSQL, then install dependencies:
 
-Docker is the default runtime driver. Docker must be installed and accessible before starting bots in Docker mode.
+ feature/postgresql-migration
+   ```sh
+   npm ci
+   ```
 
-### 3. Start the server
+Docker is the default runtime driver. Docker must be installed and accessible before starting bots in Docker mode.main
+
+2. Create a PostgreSQL database and configure the environment:
+
+feature/postgresql-migration
+   ```sh
+   cp .env.example .env
+   # Set DATABASE_URL and DATABASE_SSL in .env
+   ```
 
 Development mode:
+main
 
-```bash
-npm run dev
-```
+   For a new empty installation, also explicitly set `NEXHOST_ALLOW_EMPTY_DATABASE=true`. For an existing installation, follow [the data and storage cutover instructions](docs/postgresql-cutover-and-storage.md) and do not set the empty-database opt-in to bypass a missing import.
 
-Production-style start:
+3. Start NEXHOST:
 
-```bash
-npm start
-```
+   ```sh
+   npm start
+   ```
 
-Open `http://127.0.0.1:3000`.
+   Development mode: `npm run dev`. The server binds to `0.0.0.0` on port 3000 by default. Configure a persistent `NEXHOST_STORAGE_DIR` outside the repository for production; Docker bot runtimes require a host directory that the Docker daemon can bind-mount.
 
-### Database check
+## Database and migration commands
 
-```bash
-npm run db:check
-```
+- `npm run db:check` — connect and list PostgreSQL tables.
+- `npm run db:postgres:readiness` — inspect database schema, storage, and backup prerequisites.
+- `npm run db:migrate:sqlite` — dry-run source inspection and fingerprint; add `-- --apply --confirm-fingerprint=<fingerprint>` only after reviewing the documented prerequisites.
+- `npm run db:storage-transfer` — dry-run file-storage transfer.
+- `npm run db:postgres:backup` — dry-run PostgreSQL backup; add `-- --apply` to create one.
+- `npm run db:postgres:restore-rehearsal -- --file=/path/to/backup.dump` — dry-run restore verification; see the migration guide before applying to a separate empty test database.
 
-SQLite data is stored under `storage/nexhost.sqlite` and is created automatically with the required schema.
+Never run the import, restore, or destructive tests against production without the documented safety checks. The SQLite import is read-only against its source and will not delete the original.
 
 ## Tests
 
-```bash
+```sh
 npm test
 ```
 
+ feature/postgresql-migration
+PostgreSQL integration tests require a separate disposable database and are enabled with `POSTGRES_INTEGRATION=true` and `DATABASE_URL`. The CI workflow provisions PostgreSQL 16 for those tests. Do not point integration tests at production.
+
+## Runtime and operations
 The test suite covers bot lifecycle locking and isolated SQLite quota behavior, including per-account bot creation limits, per-account and platform-wide running limits, reservation release, and quota consistency.
 
 ## Runtime behavior
@@ -207,7 +237,15 @@ The test suite covers bot lifecycle locking and isolated SQLite quota behavior, 
 ## Development status
 
 NEXHOST is suitable for local development and single-instance self-hosting. It should not yet be treated as a hardened, multi-tenant cloud platform. Authentication, secrets, runtime isolation, database resilience, backups, monitoring, and deployment hardening should be reviewed before production use.
+main
 
-## License
+- `BOT_RUNTIME_DRIVER=docker` is the default. `local` is development-only; local bot runtimes are rejected in production.
+- Set OAuth, SMTP and IMAP credentials only in the deployment environment.
+- `NEXHOST_BACKUP_DIR` must name an existing directory outside the repository. Backups are custom-format PostgreSQL dumps with checksums and no-overwrite behavior.
+- See [PostgreSQL cutover and durable storage](docs/postgresql-cutover-and-storage.md) and [production infrastructure](docs/PRODUCTION_INFRASTRUCTURE.md) for deployment, migration, backup, restore and rollback instructions.
 
+ feature/postgresql-migration
+NEXHOST is in active development. Review the deployment and security requirements before using it as a multi-tenant production service.
+=======
 Package metadata declares ISC.
+main

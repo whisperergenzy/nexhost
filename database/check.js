@@ -1,34 +1,34 @@
-const { db, closeDatabase } = require("./db");
+const { query, closeDatabase } = require("./postgres");
 
-try {
-    const version = db.prepare(
-        "SELECT sqlite_version() AS version"
-    ).get();
+async function checkDatabase() {
+    try {
+        const version = await query("SELECT version() AS version");
+        const tables = await query(`
+            SELECT table_name AS name
+            FROM information_schema.tables
+            WHERE table_schema = current_schema()
+              AND table_type = 'BASE TABLE'
+            ORDER BY table_name
+        `);
 
-    const tables = db.prepare(`
-        SELECT name
-        FROM sqlite_master
-        WHERE type = 'table'
-        AND name NOT LIKE 'sqlite_%'
-        ORDER BY name
-    `).all();
+        console.log("\n━━━ NEXHOST POSTGRESQL DATABASE ━━━");
+        console.log("PostgreSQL version:", version.rows[0].version);
+        console.log("\nRegistered tables:");
 
-    console.log("\n━━━ NEXHOST DATABASE ━━━");
+        for (const table of tables.rows) {
+            console.log("  ✓", table.name);
+        }
 
-    console.log("SQLite version:", version.version);
-
-    console.log("\nRegistered tables:");
-
-    for (const table of tables) {
-        console.log("  ✓", table.name);
+        console.log("\nDatabase connectivity verification successful.");
+    } catch (error) {
+        console.error("[DATABASE ERROR]", error.message);
+        process.exitCode = 1;
+    } finally {
+        await closeDatabase();
     }
-
-    console.log("\nDatabase verification successful.");
-
-} catch (error) {
-    console.error("[DATABASE ERROR]", error.message);
-    process.exitCode = 1;
-
-} finally {
-    closeDatabase();
 }
+
+checkDatabase().catch(error => {
+    console.error("[DATABASE CHECK]", error.message);
+    process.exitCode = 1;
+});

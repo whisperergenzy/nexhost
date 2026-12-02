@@ -1,6 +1,6 @@
 const { findSession } = require("../services/auth.service");
 
-function authenticate(req, res, next) {
+async function authenticate(req, res, next) {
     const authorization = req.headers.authorization;
 
     if (
@@ -23,7 +23,7 @@ function authenticate(req, res, next) {
     }
 
     try {
-        const session = findSession(token);
+        const session = await findSession(token);
 
         if (!session) {
             return res.status(401).json({
@@ -47,8 +47,7 @@ function authenticate(req, res, next) {
             role: session.role
         };
 
-        next();
-
+        return next();
     } catch (error) {
         console.error("[AUTH MIDDLEWARE]", error.message);
 

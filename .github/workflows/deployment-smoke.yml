@@ -1,0 +1,30 @@
+name: Deployment smoke checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Deployed NEXHOST base URL (for example https://host.example)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run HTTPS production smoke checks against deployment
+        env:
+          SMOKE_BASE_URL: ${{ inputs.base_url }}
+          NODE_ENV: production
+        run: node scripts/deployment-smoke.js

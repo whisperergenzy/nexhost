@@ -1,7 +1,7 @@
 const { ImapFlow } = require("imapflow");
 const { simpleParser } = require("mailparser");
 const crypto = require("node:crypto");
-const { db } = require("../../database/db");
+const { query, withTransaction } = require("../../database/postgres");
 const {
     sendSupportReplyNotification
 } = require("./email.service");
@@ -65,7 +65,7 @@ async function processMailbox(client, mailboxPath) {
 
             if (!ticketId) continue;
 
-            const ticket = db.prepare(`
+            const ticketResult = await query(`
                 SELECT
                     t.id,
                     t.subject,
@@ -74,8 +74,9 @@ async function processMailbox(client, mailboxPath) {
                     u.email AS user_email
                 FROM support_tickets t
                 JOIN users u ON u.id = t.user_id
-                WHERE t.id = ?
-            `).get(ticketId);
+                WHERE t.id = $1
+            `, [ticketId]);
+            const ticket = ticketResult.rows[0] || null;
 
             if (!ticket) continue;
 
@@ -113,12 +114,13 @@ async function processMailbox(client, mailboxPath) {
                     continue;
                 }
 
-                const admin = db.prepare(`
+                const adminResult = await query(`
                     SELECT id FROM users
                     WHERE role = 'admin'
                     ORDER BY created_at ASC
                     LIMIT 1
-                `).get();
+                `);
+                const admin = adminResult.rows[0] || null;
 
                 if (!admin) {
                     console.error("[SUPPORT IMAP] No admin account found.");
@@ -138,42 +140,40 @@ async function processMailbox(client, mailboxPath) {
             const eventId = crypto.randomUUID();
 
             try {
-                db.exec("BEGIN IMMEDIATE");
+                await withTransaction(async client => {
+                    await client.query(`
+                        INSERT INTO support_email_events
+                        (id, message_id, mailbox, uid_validity, uid, ticket_id)
+                        VALUES ($1, $2, $3, $4, $5, $6)
+                    `, [
+                        eventId,
+                        `${messageId}:${mailboxPath}`,
+                        mailboxPath,
+                        uidValidity,
+                        item.uid,
+                        ticketId
+                    ]);
 
-                db.prepare(`
-                    INSERT INTO support_email_events
-                    (id, message_id, mailbox, uid_validity, uid, ticket_id)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                `).run(
-                    eventId,
-                    `${messageId}:${mailboxPath}`,
-                    mailboxPath,
-                    uidValidity,
-                    item.uid,
-                    ticketId
-                );
+                    await client.query(`
+                        INSERT INTO support_messages
+                        (id, ticket_id, sender_id, message)
+                        VALUES ($1, $2, $3, $4)
+                    `, [
+                        crypto.randomUUID(),
+                        ticketId,
+                        senderId,
+                        message
+                    ]);
 
-                db.prepare(`
-                    INSERT INTO support_messages
-                    (id, ticket_id, sender_id, message)
-                    VALUES (?, ?, ?, ?)
-                `).run(
-                    crypto.randomUUID(),
-                    ticketId,
-                    senderId,
-                    message
-                );
-
-                db.prepare(`
-                    UPDATE support_tickets
-                    SET status = ?, updated_at = CURRENT_TIMESTAMP
-                    WHERE id = ?
-                `).run(
-                    isCustomerReply ? "open" : "in_progress",
-                    ticketId
-                );
-
-                db.exec("COMMIT");
+                    await client.query(`
+                        UPDATE support_tickets
+                        SET status = $1, updated_at = CURRENT_TIMESTAMP
+                        WHERE id = $2
+                    `, [
+                        isCustomerReply ? "open" : "in_progress",
+                        ticketId
+                    ]);
+                });
 
                 console.log(
                     `[SUPPORT IMAP] Imported ${isCustomerReply ? "customer" : "admin"} reply for ${ticketId}`
@@ -194,13 +194,7 @@ async function processMailbox(client, mailboxPath) {
                     }
                 }
             } catch (error) {
-                try {
-                    db.exec("ROLLBACK");
-                } catch {}
-
-                if (
-                    !String(error.message).includes("UNIQUE constraint failed")
-                ) {
+                if (error.code !== "23505") {
                     console.error("[SUPPORT IMAP] Import failed:", error.message);
                 }
             }

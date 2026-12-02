@@ -2,11 +2,12 @@ const { spawn } = require("node:child_process");
 const resourceQuotaService = require("../services/resource-quota.service");
 const fs = require("node:fs");
 const path = require("node:path");
-const { db } = require("../../database/db");
+const { query } = require("../../database/postgres");
 const botConfigService = require("../services/bot-config.service");
 
-const BOTS_DIR = path.resolve(__dirname, "../../storage/bots");
-const LOGS_DIR = path.resolve(__dirname, "../../storage/logs");
+const storage = require("../../storage/paths");
+const BOTS_DIR = storage.bots;
+const LOGS_DIR = storage.logs;
 
 const BOT_MAX_OLD_SPACE_MB = Number(
     process.env.BOT_MAX_OLD_SPACE_MB || 256
@@ -38,57 +39,51 @@ const processes = new Map();
 
 fs.mkdirSync(LOGS_DIR, { recursive: true });
 
-function updateStatus(botId, status) {
-    db.prepare(`
-        UPDATE bots
-        SET status = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-    `).run(status, botId);
-}
-
-function updateLatestDeployment(botId, status, options = {}) {
-    const deployment = db.prepare(`
-        SELECT id FROM deployments
-        WHERE bot_id = ?
-        ORDER BY version DESC
-        LIMIT 1
-    `).get(botId);
-
-    if (!deployment) return;
-
-    const started = options.started ? 1 : 0;
-    const finished = options.finished ? 1 : 0;
-
-    db.prepare(`
-        UPDATE deployments
-        SET status = ?,
-            started_at = CASE
-                WHEN ? = 1 THEN CURRENT_TIMESTAMP
-                ELSE started_at
-            END,
-            finished_at = CASE
-                WHEN ? = 1 THEN CURRENT_TIMESTAMP
-                WHEN ? = 1 THEN NULL
-                ELSE finished_at
-            END,
-            error_message = ?
-        WHERE id = ?
-    `).run(
-        status,
-        started,
-        finished,
-        started,
-        options.error || null,
-        deployment.id
+async function updateStatus(botId, status) {
+    await query(
+        `UPDATE bots
+         SET status = $1, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $2`,
+        [status, botId]
     );
 }
 
-function getOwnedBot(botId, ownerId) {
-    return db.prepare(`
-        SELECT id, owner_id, name, runtime, entry_file, status
-        FROM bots
-        WHERE id = ? AND owner_id = ?
-    `).get(botId, ownerId);
+async function updateLatestDeployment(botId, status, options = {}) {
+    await query(
+        `UPDATE deployments
+         SET status = $1,
+             started_at = CASE WHEN $2 THEN CURRENT_TIMESTAMP ELSE started_at END,
+             finished_at = CASE
+                 WHEN $3 THEN CURRENT_TIMESTAMP
+                 WHEN $4 THEN NULL
+                 ELSE finished_at
+             END,
+             error_message = $5
+         WHERE id = (
+             SELECT id FROM deployments
+             WHERE bot_id = $6
+             ORDER BY version DESC
+             LIMIT 1
+         )`,
+        [
+            status,
+            Boolean(options.started),
+            Boolean(options.finished),
+            Boolean(options.started),
+            options.error || null,
+            botId
+        ]
+    );
+}
+
+async function getOwnedBot(botId, ownerId) {
+    const result = await query(
+        `SELECT id, owner_id, name, runtime, entry_file, status
+         FROM bots
+         WHERE id = $1 AND owner_id = $2`,
+        [botId, ownerId]
+    );
+    return result.rows[0] || null;
 }
 
 function prepareLogFile(logPath) {
@@ -139,7 +134,7 @@ function writeBoundedLog(record, data) {
 }
 
 async function startBotInternal(botId, ownerId) {
-    const bot = getOwnedBot(botId, ownerId);
+    const bot = await getOwnedBot(botId, ownerId);
 
     if (!bot) throw new Error("Bot not found.");
     if (processes.has(botId)) {
@@ -197,11 +192,11 @@ async function startBotInternal(botId, ownerId) {
         startedAt: new Date().toISOString()
     };
 
-    updateLatestDeployment(botId, "starting", { started: true });
+    await updateLatestDeployment(botId, "starting", { started: true });
 
     let child;
 
-    const runtimeConfig = botConfigService.getRuntimeConfig(botId);
+    const runtimeConfig = await botConfigService.getRuntimeConfig(botId);
 
     try {
         child = spawn(
@@ -226,8 +221,8 @@ async function startBotInternal(botId, ownerId) {
             }
         );
     } catch (error) {
-        updateStatus(botId, "crashed");
-        updateLatestDeployment(botId, "failed", {
+        await updateStatus(botId, "crashed");
+        await updateLatestDeployment(botId, "failed", {
             finished: true,
             error: error.message
         });
@@ -241,10 +236,10 @@ async function startBotInternal(botId, ownerId) {
     child.stdout.on("data", data => writeBoundedLog(record, data));
     child.stderr.on("data", data => writeBoundedLog(record, data));
 
-    function finalize(status, deploymentStatus, errorMessage = null) {
+    async function finalize(status, deploymentStatus, errorMessage = null) {
         if (record.finalized) return;
         record.finalized = true;
-        resourceQuotaService.releaseBotReservation(botId);
+        await resourceQuotaService.releaseBotReservation(botId);
 
         if (record.resourceMonitor) {
             clearInterval(record.resourceMonitor);
@@ -261,8 +256,8 @@ async function startBotInternal(botId, ownerId) {
             cpuSamples.delete(botId);
         }
 
-        updateStatus(botId, status);
-        updateLatestDeployment(botId, deploymentStatus, {
+        await updateStatus(botId, status);
+        await updateLatestDeployment(botId, deploymentStatus, {
             finished: true,
             error: errorMessage
         });
@@ -275,7 +270,9 @@ async function startBotInternal(botId, ownerId) {
     }
 
     child.on("error", error => {
-        finalize("crashed", "failed", error.message);
+        void finalize("crashed", "failed", error.message).catch(finalizeError => {
+            console.error("[LOCAL RUNTIME FINALIZE]", finalizeError);
+        });
     });
 
     child.on("exit", (code, signal) => {
@@ -297,14 +294,22 @@ async function startBotInternal(botId, ownerId) {
             `\n[PROCESS EXIT] code=${code} signal=${signal} status=${status}\n`
         );
 
-        finalize(status, deploymentStatus, error);
+        void finalize(status, deploymentStatus, error).catch(finalizeError => {
+            console.error("[LOCAL RUNTIME FINALIZE]", finalizeError);
+        });
     });
 
     return new Promise((resolve, reject) => {
-        child.once("spawn", () => {
-            resourceQuotaService.markBotRunning(botId);
-            updateStatus(botId, "running");
-            updateLatestDeployment(botId, "running");
+        child.once("spawn", async () => {
+            try {
+                await resourceQuotaService.markBotRunning(botId);
+            } catch (error) {
+                reject(error);
+                child.kill("SIGTERM");
+                return;
+            }
+            await updateStatus(botId, "running");
+            await updateLatestDeployment(botId, "running");
 
             record.resourceMonitor = setInterval(() => {
                 if (
@@ -386,26 +391,26 @@ async function startBotInternal(botId, ownerId) {
 }
 
 async function startBot(botId, ownerId) {
-    resourceQuotaService.reserveBotStart(botId, ownerId);
+    await resourceQuotaService.reserveBotStart(botId, ownerId);
 
     try {
         return await startBotInternal(botId, ownerId);
     } catch (error) {
-        resourceQuotaService.releaseBotReservation(botId);
+        await resourceQuotaService.releaseBotReservation(botId);
         throw error;
     }
 }
 
 async function stopBot(botId, ownerId) {
-    const bot = getOwnedBot(botId, ownerId);
+    const bot = await getOwnedBot(botId, ownerId);
     if (!bot) throw new Error("Bot not found.");
 
     const record = processes.get(botId);
 
     if (!record) {
-        resourceQuotaService.releaseBotReservation(botId);
-        updateStatus(botId, "stopped");
-        updateLatestDeployment(botId, "stopped", { finished: true });
+        await resourceQuotaService.releaseBotReservation(botId);
+        await updateStatus(botId, "stopped");
+        await updateLatestDeployment(botId, "stopped", { finished: true });
         return { botId, status: "stopped" };
     }
 
@@ -490,8 +495,8 @@ async function stopBot(botId, ownerId) {
     return { botId, status: "stopped" };
 }
 
-function getBotStatus(botId, ownerId) {
-    const bot = getOwnedBot(botId, ownerId);
+async function getBotStatus(botId, ownerId) {
+    const bot = await getOwnedBot(botId, ownerId);
 
     if (!bot) throw new Error("Bot not found.");
 
@@ -506,8 +511,8 @@ function getBotStatus(botId, ownerId) {
     };
 }
 
-function getBotLogs(botId, ownerId, lines = 50) {
-    const bot = getOwnedBot(botId, ownerId);
+async function getBotLogs(botId, ownerId, lines = 50) {
+    const bot = await getOwnedBot(botId, ownerId);
 
     if (!bot) throw new Error("Bot not found.");
 
@@ -560,7 +565,7 @@ async function measureBotStorage(botId) {
 }
 
 async function getBotResourceUsage(botId, ownerId) {
-    const bot = getOwnedBot(botId, ownerId);
+    const bot = await getOwnedBot(botId, ownerId);
 
     if (!bot) throw new Error("Bot not found.");
 
@@ -674,22 +679,22 @@ async function getBotResourceUsage(botId, ownerId) {
     }
 }
 
-function recoverStaleBots() {
-    db.prepare(`
-        UPDATE bots
-        SET status = 'crashed', updated_at = CURRENT_TIMESTAMP
-        WHERE status = 'running'
-    `).run();
+async function recoverStaleBots() {
+    await query(
+        `UPDATE bots
+         SET status = 'crashed', updated_at = CURRENT_TIMESTAMP
+         WHERE status = 'running'`
+    );
 
-    db.prepare(`
-        UPDATE deployments
-        SET status = 'failed',
-            finished_at = CURRENT_TIMESTAMP,
-            error_message = 'NEXHOST restarted while this deployment was running.'
-        WHERE status IN ('starting', 'running')
-    `).run();
+    await query(
+        `UPDATE deployments
+         SET status = 'failed',
+             finished_at = CURRENT_TIMESTAMP,
+             error_message = 'NEXHOST restarted while this deployment was running.'
+         WHERE status IN ('starting', 'running')`
+    );
 
-    resourceQuotaService.reconcileBotReservations();
+    await resourceQuotaService.reconcileBotReservations();
 }
 
 async function stopAll() {
@@ -697,9 +702,11 @@ async function stopAll() {
 
     const results = await Promise.allSettled(
         botIds.map(async botId => {
-            const bot = db.prepare(
-                "SELECT owner_id FROM bots WHERE id = ?"
-            ).get(botId);
+            const botResult = await query(
+                "SELECT owner_id FROM bots WHERE id = $1",
+                [botId]
+            );
+            const bot = botResult.rows[0];
 
             if (!bot) {
                 throw new Error(`Bot ${botId} was not found during shutdown.`);

@@ -3,7 +3,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
-const BOTS_DIR = path.resolve(__dirname, "../../storage/bots");
+const storage = require("../../storage/paths");
+const BOTS_DIR = storage.bots;
 
 const BUILD_TIMEOUT = 5 * 60 * 1000;
 const DOCKER_TIMEOUT = 15000;

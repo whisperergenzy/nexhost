@@ -1,6 +1,6 @@
 const crypto = require("node:crypto");
 const { promisify } = require("node:util");
-const { db } = require("../../database/db");
+const { query, withTransaction } = require("../../database/postgres");
 
 const scrypt = promisify(crypto.scrypt);
 
@@ -12,7 +12,11 @@ const SCRYPT_OPTIONS = {
 };
 
 async function hashPassword(password) {
-    if (typeof password !== "string" || password.length < 10 || password.length > 128) {
+    if (
+        typeof password !== "string" ||
+        password.length < 10 ||
+        password.length > 128
+    ) {
         throw new Error("Invalid password length.");
     }
 
@@ -62,7 +66,6 @@ async function verifyPassword(password, storedHash) {
         const originalBuffer = Buffer.from(originalHash, "hex");
 
         return crypto.timingSafeEqual(hash, originalBuffer);
-
     } catch (error) {
         console.error("[PASSWORD VERIFY]", error.message);
         return false;
@@ -76,37 +79,35 @@ function hashToken(token) {
         .digest("hex");
 }
 
-function createSession(userId) {
+async function createSession(userId, client = null) {
     const token = crypto.randomBytes(32).toString("hex");
     const tokenHash = hashToken(token);
-
     const id = crypto.randomUUID();
 
     const expiresAt = new Date(
         Date.now() + 7 * 24 * 60 * 60 * 1000
     ).toISOString();
 
-    db.prepare(`
-        INSERT INTO sessions (
+    const executor = client || { query };
+    await executor.query(
+        `INSERT INTO sessions (
             id,
             user_id,
             token_hash,
             expires_at
         )
-        VALUES (?, ?, ?, ?)
-    `).run(id, userId, tokenHash, expiresAt);
+        VALUES ($1, $2, $3, $4)`,
+        [id, userId, tokenHash, expiresAt]
+    );
 
-    return {
-        token,
-        expiresAt
-    };
+    return { token, expiresAt };
 }
 
-function findSession(token) {
+async function findSession(token) {
     const tokenHash = hashToken(token);
 
-    return db.prepare(`
-        SELECT
+    const result = await query(
+        `SELECT
             sessions.id AS session_id,
             sessions.user_id,
             users.email,
@@ -114,33 +115,36 @@ function findSession(token) {
             users.deletion_pending
         FROM sessions
         JOIN users ON users.id = sessions.user_id
-        WHERE sessions.token_hash = ?
-        AND sessions.revoked_at IS NULL
-        AND datetime(sessions.expires_at) > datetime('now')
-    `).get(tokenHash);
+        WHERE sessions.token_hash = $1
+          AND sessions.revoked_at IS NULL
+          AND sessions.expires_at > CURRENT_TIMESTAMP`,
+        [tokenHash]
+    );
+
+    return result.rows[0] || null;
 }
 
-function revokeSession(token) {
+async function revokeSession(token) {
     const tokenHash = hashToken(token);
 
-    return db.prepare(`
-        UPDATE sessions
-        SET revoked_at = CURRENT_TIMESTAMP
-        WHERE token_hash = ?
-        AND revoked_at IS NULL
-    `).run(tokenHash);
+    return query(
+        `UPDATE sessions
+         SET revoked_at = CURRENT_TIMESTAMP
+         WHERE token_hash = $1
+           AND revoked_at IS NULL`,
+        [tokenHash]
+    );
 }
 
-function cleanupExpiredSessions() {
-    return db.prepare(`
-        DELETE FROM sessions
-        WHERE revoked_at IS NOT NULL
-        OR datetime(expires_at) <= datetime('now')
-    `).run();
+async function cleanupExpiredSessions() {
+    return query(
+        `DELETE FROM sessions
+         WHERE revoked_at IS NOT NULL
+            OR expires_at <= CURRENT_TIMESTAMP`
+    );
 }
 
-
-function createPasswordResetToken(userId) {
+async function createPasswordResetToken(userId) {
     const token = crypto.randomBytes(32).toString("hex");
     const tokenHash = hashToken(token);
     const id = crypto.randomUUID();
@@ -149,88 +153,119 @@ function createPasswordResetToken(userId) {
         Date.now() + 30 * 60 * 1000
     ).toISOString();
 
-    db.prepare(`
-        DELETE FROM password_reset_tokens
-        WHERE user_id = ?
-        AND used_at IS NULL
-    `).run(userId);
+    await withTransaction(async client => {
+        const account = await client.query(
+            "SELECT id FROM users WHERE id = $1 FOR UPDATE",
+            [userId]
+        );
+        if (account.rowCount !== 1) {
+            throw new Error("User account was not found.");
+        }
 
-    db.prepare(`
-        INSERT INTO password_reset_tokens
-        (id, user_id, token_hash, expires_at)
-        VALUES (?, ?, ?, ?)
-    `).run(id, userId, tokenHash, expiresAt);
+        await client.query(
+            `DELETE FROM password_reset_tokens
+             WHERE user_id = $1
+               AND used_at IS NULL`,
+            [userId]
+        );
 
-    return { token, expiresAt };
+        await client.query(
+            `INSERT INTO password_reset_tokens (
+                id,
+                user_id,
+                token_hash,
+                expires_at
+            )
+            VALUES ($1, $2, $3, $4)`,
+            [id, userId, tokenHash, expiresAt]
+        );
+    });
+
+    return {
+        token,
+        expiresAt
+    };
 }
 
-function findPasswordResetToken(token) {
-    return db.prepare(`
-        SELECT
+async function findPasswordResetToken(token) {
+    const result = await query(
+        `SELECT
             id,
             user_id,
             token_hash,
             expires_at
-        FROM password_reset_tokens
-        WHERE token_hash = ?
-        AND used_at IS NULL
-        AND datetime(expires_at) > datetime('now')
-    `).get(hashToken(token));
+         FROM password_reset_tokens
+         WHERE token_hash = $1
+           AND used_at IS NULL
+           AND expires_at > CURRENT_TIMESTAMP`,
+        [hashToken(token)]
+    );
+
+    return result.rows[0] || null;
 }
 
-function completePasswordReset(resetTokenId, userId, passwordHash) {
-    db.exec("BEGIN IMMEDIATE");
+async function completePasswordReset(
+    resetTokenId,
+    userId,
+    passwordHash
+) {
+    return withTransaction(async client => {
+        const tokenResult = await client.query(
+            `UPDATE password_reset_tokens
+             SET used_at = CURRENT_TIMESTAMP
+             WHERE id = $1
+               AND user_id = $2
+               AND used_at IS NULL
+               AND expires_at > CURRENT_TIMESTAMP
+             RETURNING id`,
+            [resetTokenId, userId]
+        );
 
-    try {
-        const result = db.prepare(`
-            UPDATE password_reset_tokens
-            SET used_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-            AND user_id = ?
-            AND used_at IS NULL
-            AND datetime(expires_at) > datetime('now')
-        `).run(resetTokenId, userId);
-
-        if (result.changes !== 1) {
+        if (tokenResult.rowCount !== 1) {
             throw new Error("Reset token is invalid or expired.");
         }
 
-        db.prepare(`
-            UPDATE users
-            SET password_hash = ?,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-        `).run(passwordHash, userId);
+        const userResult = await client.query(
+            `UPDATE users
+             SET password_hash = $1,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = $2
+             RETURNING id`,
+            [passwordHash, userId]
+        );
 
-        db.prepare(`
-            UPDATE sessions
-            SET revoked_at = CURRENT_TIMESTAMP
-            WHERE user_id = ?
-            AND revoked_at IS NULL
-        `).run(userId);
+        if (userResult.rowCount !== 1) {
+            throw new Error("User account was not found.");
+        }
 
-        db.prepare(`
-            UPDATE password_reset_tokens
-            SET used_at = CURRENT_TIMESTAMP
-            WHERE user_id = ?
-            AND used_at IS NULL
-        `).run(userId);
+        await client.query(
+            `UPDATE sessions
+             SET revoked_at = CURRENT_TIMESTAMP
+             WHERE user_id = $1
+               AND revoked_at IS NULL`,
+            [userId]
+        );
 
-        db.exec("COMMIT");
+        await client.query(
+            `UPDATE password_reset_tokens
+             SET used_at = CURRENT_TIMESTAMP
+             WHERE user_id = $1
+               AND used_at IS NULL`,
+            [userId]
+        );
+
         return true;
-    } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-    }
+    });
 }
 
-function revokeAllUserSessions(userId) {
-    return db.prepare(`
-        UPDATE sessions
-        SET revoked_at = CURRENT_TIMESTAMP
-        WHERE user_id = ?
-        AND revoked_at IS NULL
-    `).run(userId);
+async function revokeAllUserSessions(userId) {
+    return query(
+        `UPDATE sessions
+         SET revoked_at = CURRENT_TIMESTAMP
+         WHERE user_id = $1
+           AND revoked_at IS NULL`,
+        [userId]
+    );
 }
 
 module.exports = {
