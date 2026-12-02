@@ -71,7 +71,7 @@ async function sendAccountStatusEmail(email, { action, reason }) {
     if (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         throw new Error("A valid account email address is required.");
     }
-    if (!["banned", "deleted", "restored"].includes(action)) {
+    if (!["banned", "deleted", "restored", "granted"].includes(action)) {
         throw new Error("Invalid account notification action.");
     }
 
@@ -100,11 +100,19 @@ async function sendAccountStatusEmail(email, { action, reason }) {
                 next: "No action is required. The email address used by this account is restricted from creating another NEXHOST account unless an administrator explicitly grants access again.",
                 apology: "We are sorry for the inconvenience."
             }
-            : {
+            : action === "restored"
+            ? {
                 subject: "Your NEXHOST account restriction has been lifted",
                 heading: "Your account access has been restored",
                 summary: "An administrator has lifted the restriction on your NEXHOST account. You can sign in and use the platform again.",
                 next: "No further action is required. You can sign in using your existing credentials.",
+                apology: "Thank you for your patience."
+            }
+            : {
+                subject: "Your NEXHOST email address is approved again",
+                heading: "You have been granted access to NEXHOST",
+                summary: "An administrator has approved this email address for NEXHOST registration again.",
+                next: "You can now create a new NEXHOST account using this email address.",
                 apology: "Thank you for your patience."
             };
 
