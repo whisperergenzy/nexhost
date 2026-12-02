@@ -166,7 +166,7 @@ async function uploadSource(req, res) {
 
         const server = await provisioning.getServer(req.params.id, req.user.id);
         if (!server) return res.status(404).json({ success: false, message: "Server not found." });
-        if (server.source_type !== "zip" || server.status !== "awaiting_source") {
+        if (!["none", "zip"].includes(server.source_type) || server.status !== "awaiting_source") {
             return res.status(409).json({ success: false, message: "This server is not waiting for a ZIP source." });
         }
 
