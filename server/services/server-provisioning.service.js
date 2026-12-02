@@ -92,8 +92,17 @@ async function enqueueZipSource(serverId, ownerId, archivePath) {
         `, [serverId, ownerId]);
         const server = locked.rows[0];
         if (!server) return null;
-        if (server.status !== "awaiting_source") {
-            const error = new Error("This server is not waiting for a ZIP source.");
+        let canReplaceFailedSource = false;
+        if (server.status === "failed") {
+            const previous = await client.query(`
+                SELECT job_type, status FROM server_provisioning_jobs
+                WHERE server_id = $1 ORDER BY created_at DESC LIMIT 1 FOR UPDATE
+            `, [serverId]);
+            canReplaceFailedSource = previous.rows[0]?.job_type === "source_import" &&
+                previous.rows[0]?.status === "failed";
+        }
+        if (server.status !== "awaiting_source" && !canReplaceFailedSource) {
+            const error = new Error("This server is not ready to accept a source. Retry server installation first if setup failed.");
             error.code = "SERVER_SOURCE_ALREADY_SET";
             throw error;
         }
@@ -101,8 +110,11 @@ async function enqueueZipSource(serverId, ownerId, archivePath) {
         const jobId = crypto.randomUUID();
         await client.query(`
             UPDATE servers
-            SET source_type = 'zip', source_archive_path = $1, status = 'queued', progress = 0,
-                failure_message = NULL, status_message = 'ZIP upload received; file import queued',
+            SET source_type = 'zip', source_url = NULL, source_branch = NULL,
+                source_archive_path = $1, source_token_iv = NULL,
+                source_token_auth_tag = NULL, source_token_ciphertext = NULL,
+                status = 'queued', progress = 0, failure_message = NULL,
+                status_message = 'ZIP upload received; file import queued',
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = $2 AND owner_id = $3
         `, [archivePath, serverId, ownerId]);
@@ -128,8 +140,17 @@ async function enqueueGitHubSource(serverId, ownerId, sourceUrl, sourceBranch = 
         `, [serverId, ownerId]);
         const server = locked.rows[0];
         if (!server) return null;
-        if (server.status !== "awaiting_source") {
-            const error = new Error("A source is already connected or deployment has started.");
+        let canReplaceFailedSource = false;
+        if (server.status === "failed") {
+            const previous = await client.query(`
+                SELECT job_type, status FROM server_provisioning_jobs
+                WHERE server_id = $1 ORDER BY created_at DESC LIMIT 1 FOR UPDATE
+            `, [serverId]);
+            canReplaceFailedSource = previous.rows[0]?.job_type === "source_import" &&
+                previous.rows[0]?.status === "failed";
+        }
+        if (server.status !== "awaiting_source" && !canReplaceFailedSource) {
+            const error = new Error("A source can only be connected after server installation or changed after a failed source import.");
             error.code = "SERVER_SOURCE_ALREADY_SET";
             throw error;
         }
@@ -137,8 +158,8 @@ async function enqueueGitHubSource(serverId, ownerId, sourceUrl, sourceBranch = 
         await client.query(`
             UPDATE servers
             SET source_type = 'github', source_url = $1, source_branch = $2,
-                source_token_iv = $3, source_token_auth_tag = $4,
-                source_token_ciphertext = $5,
+                source_archive_path = NULL, source_token_iv = $3,
+                source_token_auth_tag = $4, source_token_ciphertext = $5,
                 status = 'queued', progress = 0, failure_message = NULL,
                 status_message = 'GitHub repository connected; clone queued',
                 updated_at = CURRENT_TIMESTAMP
