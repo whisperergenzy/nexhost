@@ -270,6 +270,47 @@ async function sendSupportReplyNotification(ticket, senderEmail, message) {
     });
 }
 
+
+async function sendServerReadyEmail(userEmail, server) {
+    if (typeof userEmail !== "string" || !userEmail.includes("@")) {
+        throw new Error("A valid server owner email is required.");
+    }
+    if (!server || typeof server.name !== "string" || typeof server.id !== "string") {
+        throw new Error("A valid server record is required.");
+    }
+
+    const config = getEmailConfig();
+    const transporter = createTransporter(config);
+    const safeName = escapeHtml(server.name);
+    const dashboardUrl = `${config.publicUrl}/`;
+
+    await transporter.sendMail({
+        from: config.from,
+        to: userEmail,
+        subject: `Your server ${server.name} is ready for use`,
+        text: [
+            "Hello,",
+            "",
+            `Your server "${server.name}" has been successfully created and installed.`,
+            "Your application environment is ready to use.",
+            "",
+            `Open your NEXHOST dashboard: ${dashboardUrl}`,
+            "",
+            "NEXHOST Team"
+        ].join("\\n"),
+        html: `
+            <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;color:#182033">
+                <h2>Your server is ready for use</h2>
+                <p>Hello,</p>
+                <p>Your server <strong>${safeName}</strong> has been successfully created and installed.</p>
+                <p>Your application environment is ready to use.</p>
+                <p><a href="${dashboardUrl}" style="display:inline-block;padding:12px 18px;background:#6658e8;color:#fff;text-decoration:none;border-radius:8px">Open Server Dashboard</a></p>
+                <p style="color:#777;font-size:12px">NEXHOST Team</p>
+            </div>
+        `
+    });
+}
+
 module.exports = {
     sendVerificationEmail,
     sendPasswordResetEmail,
