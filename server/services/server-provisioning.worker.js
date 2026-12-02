@@ -207,7 +207,9 @@ async function processSourceImport(job) {
         })
         : await deploymentService.createUploadDeployment(bot.id, archive);
     const uploaded = await uploadBotArchive(bot, archive, deployment, {
-        stripRoot: Boolean(gitMetadata)
+        stripRoot: Boolean(gitMetadata),
+        requireEntryFile: false,
+        installDependencies: false
     });
     await query(`
         UPDATE deployments
