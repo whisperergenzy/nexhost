@@ -3020,7 +3020,7 @@ async function deleteOwnerCustomer(userId, email) {
     if (confirmation !== "DELETE") return;
     if (!confirm("This permanently deletes the account and hosted resources. This cannot be undone. Continue?")) return;
     try {
-        const result = await api(`/support/owner/users/${encodeURIComponent(userId)}`, { method: "DELETE" });
+        const result = await api(`/support/owner/users/${encodeURIComponent(userId)}`, { method: "DELETE", body: JSON.stringify({ confirmation: "DELETE" }) });
         notify(result.message || "User account deleted.");
         await loadOwnerDashboard();
     } catch (error) {
