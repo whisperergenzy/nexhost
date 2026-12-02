@@ -60,6 +60,18 @@ async function status(req, res) {
     }
 }
 
+async function clearLogs(req, res) {
+    try {
+        if (typeof manager.clearBotLogs !== "function") {
+            return res.status(501).json({ success: false, message: "Log clearing is not supported by this runtime." });
+        }
+        await manager.clearBotLogs(req.params.id, req.user.id);
+        return res.json({ success: true, message: "Console logs cleared." });
+    } catch (error) {
+        return handleError(res, error);
+    }
+}
+
 async function logs(req, res) {
     try {
         const result = await manager.getBotLogs(
@@ -77,7 +89,7 @@ async function logs(req, res) {
     }
 }
 
-module.exports = { start, stop, status, logs };
+module.exports = { start, stop, status, logs, clearLogs };
 
 module.exports.restart = async function(req, res) {
     try {
