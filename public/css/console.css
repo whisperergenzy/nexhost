@@ -74,14 +74,3 @@ h1 { margin: 0; font-size: 18px; font-weight: 720; overflow-wrap: anywhere; }
 @media (min-width: 900px) { .console-app { height: 100vh; height: 100dvh; padding-bottom: 12px; }.terminal-panel { min-height: 220px; }.resource-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }.metric-card:nth-child(n) { border-top: 0; }.metric-card:not(:last-child) { border-right: 1px solid #302b3d !important; }.metric-wide { grid-column: auto; }.metric-card { padding: 12px 14px; }.network-spark { height: 34px; } }
 @media (max-width: 560px) { .console-app { padding: 0 9px max(9px, env(safe-area-inset-bottom)); min-height: 100svh; }.topbar { min-height: 43px; gap: 9px; }.brand { gap: 6px; font-size: 10px; }.brand-mark { width: 21px; height: 21px; font-size: 11px; }.workspace-label { font-size: 8px; }.back-link { font-size: 10px; }.server-summary { align-items: flex-start; gap: 7px; padding: 9px 0 10px; }.server-title-line { gap: 7px; }.server-title-line h1 { font-size: 13px; }.status-pill { font-size: 9px; }.server-meta { gap: 8px; margin-top: 4px; font-size: 8px; }.server-actions button { min-height: 29px; padding: 0 7px; font-size: 8px; }.server-actions button span { display: none; }.terminal-panel { min-height: 250px; margin-top: 9px; }.terminal-toolbar { min-height: 31px; padding: 0 7px; }.terminal-heading { gap: 6px; }.terminal-heading strong { font-size: 9px; }.terminal-heading > span:last-child { font-size: 8px; }.terminal-tools { gap: 2px; }.terminal-tools button { padding: 4px 5px; font-size: 9px; }.log-output { min-height: 150px; padding: 9px; font-size: 9px; line-height: 1.5; }.command-form { min-height: 31px; gap: 6px; padding: 3px 7px; }.command-form input { font-size: 9px; }.command-form button { padding: 5px 7px; font-size: 9px; }.terminal-note { display: none; }.resource-panel { margin-top: 8px; }.metric-card { padding: 8px 7px 7px; }.metric-title { font-size: 8px; }.metric-value { gap: 4px; margin-top: 4px; }.metric-value strong { font-size: 11px; }.metric-value span { font-size: 7px; }.sparkline { height: 23px; margin-top: 5px; }.network-spark { height: 26px; }.metric-wide { grid-column: 1 / -1; }.disk-heading strong { font-size: 10px; }.disk-card small { font-size: 8px; }.updated-label { font-size: 8px; }.page-message { font-size: 9px; } }
 @media (max-height: 650px) and (max-width: 560px) { .terminal-panel { min-height: 180px; }.log-output { min-height: 90px; }.sparkline { height: 18px; }.network-spark { height: 20px; } }
-
-/* Prevent Android/mobile browser pull-to-refresh from navigating away
-   while users are working inside a dashboard, file editor, or console. */
-html, body {
-    overscroll-behavior-y: none;
-}
-
-/* Contain overscroll in every scrollable region, not only the document root. */
-html, body, * {
-    overscroll-behavior-y: contain;
-}
