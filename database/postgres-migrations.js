@@ -422,6 +422,10 @@ const MIGRATIONS = [
                 ALTER TABLE servers
                     ADD CONSTRAINT servers_source_type_check
                     CHECK (source_type IN ('none', 'github', 'zip'));
+                ALTER TABLE servers
+                    ADD COLUMN IF NOT EXISTS source_token_iv TEXT,
+                    ADD COLUMN IF NOT EXISTS source_token_auth_tag TEXT,
+                    ADD COLUMN IF NOT EXISTS source_token_ciphertext TEXT;
                 ALTER TABLE server_notification_attempts
                     DROP CONSTRAINT IF EXISTS server_notification_attempts_notification_type_check;
                 ALTER TABLE server_notification_attempts
