@@ -191,6 +191,25 @@ async function processJob(job) {
     await setPhase(server.id, job.job_id, "starting", 85, "Starting application and checking runtime");
     await runtimeManager.startBot(bot.id, server.owner_id);
 
+    // A detached Docker start only proves that the container was created.
+    // Give the application a short stabilization window and verify that its
+    // main process is still alive before declaring provisioning successful.
+    const startupGraceMs = Math.max(
+        1000,
+        Math.min(15000, Number(process.env.SERVER_STARTUP_GRACE_MS) || 5000)
+    );
+    await new Promise(resolve => setTimeout(resolve, startupGraceMs));
+    const runtimeStatus = await runtimeManager.getBotStatus(bot.id, server.owner_id);
+    if (!runtimeStatus || runtimeStatus.status !== "running" || runtimeStatus.running === false) {
+        const error = new Error(
+            runtimeStatus?.status === "crashed"
+                ? "Application process exited during startup. Check the server console logs and entry file."
+                : `Application did not remain running during startup (status: ${runtimeStatus?.status || "unknown"}).`
+        );
+        error.code = "SERVER_STARTUP_UNSTABLE";
+        throw error;
+    }
+
     await withTransaction(async client => {
         await client.query(`
             UPDATE servers SET status = 'ready', progress = 100,
