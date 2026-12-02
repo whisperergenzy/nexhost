@@ -129,12 +129,34 @@ async function showDashboard() {
                 ? savedView
                 : "overview";
 
-        // Reveal the workspace as soon as authentication is confirmed. Bot,
-        // server, resource and saved-file requests must never hold the whole
-        // application behind the session overlay.
-        switchView(initialView);
+        // Restore the exact workspace synchronously before revealing it. The
+        // brief loading cover prevents the default Overview from flashing.
+        const savedWorkspace = pendingRefreshWorkspace;
+        pendingRefreshWorkspace = null;
+        if (savedWorkspace) {
+            if (typeof savedWorkspace.botId === "string") activeBotId = savedWorkspace.botId;
+            if (["logs", "terminal", "files", "deployments", "environment"].includes(savedWorkspace.detailMode)) {
+                detailMode = savedWorkspace.detailMode;
+            }
+            fileManagerPath = typeof savedWorkspace.fileManagerPath === "string" ? savedWorkspace.fileManagerPath : "";
+            editingFilePath = typeof savedWorkspace.editingFilePath === "string" ? savedWorkspace.editingFilePath : "";
+        }
+
+        switchView(savedWorkspace?.view || initialView);
         $("#dashboard").classList.remove("hidden");
         $("#session-loading")?.classList.add("hidden");
+
+        if (savedWorkspace?.botId) {
+            // Open the previous server workspace immediately; its data refreshes
+            // in place and must not delay access to the rest of the dashboard.
+            openDetails(savedWorkspace.botId, detailMode).then(() => {
+                if (detailMode === "files" && editingFilePath) {
+                    return openFileEditor(editingFilePath);
+                }
+            }).catch(error => {
+                console.error("[WORKSPACE] Restore failed:", error);
+            });
+        }
 
         Promise.all([loadBots(), loadServers()]).catch(error => {
             console.error("[DASHBOARD] Background data refresh failed:", error);
@@ -808,22 +830,9 @@ async function loadBots() {
         const result = await api("/bots");
         bots = result.bots || [];
         renderBots();
-        await loadResources();
-        if (pendingRefreshWorkspace) {
-            const saved = pendingRefreshWorkspace;
-            pendingRefreshWorkspace = null;
-            if (saved.botId && bots.some(bot => bot.id === saved.botId)) {
-                activeBotId = saved.botId;
-                detailMode = ["logs", "terminal", "files", "deployments", "environment"].includes(saved.detailMode)
-                    ? saved.detailMode : "logs";
-                fileManagerPath = typeof saved.fileManagerPath === "string" ? saved.fileManagerPath : "";
-                editingFilePath = typeof saved.editingFilePath === "string" ? saved.editingFilePath : "";
-                await openDetails(activeBotId, detailMode);
-                if (detailMode === "files" && editingFilePath) {
-                    await openFileEditor(editingFilePath);
-                }
-            }
-        }
+        // Resource polling is independent of bot-list rendering and workspace
+        // restoration; never make navigation wait for it.
+        loadResources().catch(error => console.error("[RESOURCES]", error));
     } catch (error) {
         notify(error.message);
     }
