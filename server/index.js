@@ -9,6 +9,7 @@ const { cleanupExpiredSessions } = require("./services/auth.service");
 
 const app = require("./app");
 const manager = require("./services/process-manager");
+const serverProvisioningWorker = require("./services/server-provisioning.worker");
 
 const {
     startSupportEmailListener,
@@ -28,6 +29,8 @@ async function startServer() {
     console.log("[NEXHOST] Expired sessions cleaned.");
 
     await manager.recoverStaleBots();
+    await serverProvisioningWorker.start();
+    console.log("[NEXHOST] Server provisioning worker started.");
 
     startSupportEmailListener();
 
@@ -58,6 +61,8 @@ async function shutdown(signal) {
             server.closeAllConnections();
         }
     }
+
+    serverProvisioningWorker.stop();
 
     try {
         await stopSupportEmailListener();
