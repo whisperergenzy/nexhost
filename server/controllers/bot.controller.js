@@ -31,20 +31,22 @@ async function createBot(req, res) {
             });
         }
 
-        if (runtime !== "node") {
+        if (!["node", "python"].includes(runtime)) {
             return res.status(400).json({
                 success: false,
-                message: "Only Node.js runtime is currently supported."
+                message: "Choose Node.js or Python runtime."
             });
         }
 
-        if (
-            typeof entryFile !== "string" ||
-            !/^[a-zA-Z0-9_-]+\.([cm]?js)$/.test(entryFile)
-        ) {
+        const validEntry = runtime === "python"
+            ? /^[a-zA-Z0-9_-]+\.py$/i.test(entryFile)
+            : /^[a-zA-Z0-9_-]+\.(?:js|cjs|mjs)$/i.test(entryFile);
+        if (typeof entryFile !== "string" || !validEntry) {
             return res.status(400).json({
                 success: false,
-                message: "Invalid entry file. Use a JavaScript filename such as index.js."
+                message: runtime === "python"
+                    ? "Python entry file must be a .py filename."
+                    : "Node.js entry file must be a .js, .cjs or .mjs filename."
             });
         }
 
@@ -310,6 +312,33 @@ async function getBotConfig(req, res) {
     }
 }
 
+async function updateBotRuntimeConfig(req, res) {
+    try {
+        const owned = await query(
+            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2",
+            [req.params.id, req.user.id]
+        );
+        if (!owned.rowCount) {
+            return res.status(404).json({ success: false, message: "Bot not found." });
+        }
+        const config = await botConfigService.updateRuntimeSettings(
+            req.params.id,
+            req.user.id,
+            req.body
+        );
+        return res.json({
+            success: true,
+            message: "Runtime settings saved. Restart the application to apply them.",
+            config
+        });
+    } catch (error) {
+        return res.status(/Bot not found/.test(error.message) ? 404 : 400).json({
+            success: false,
+            message: error.message || "Unable to save runtime settings."
+        });
+    }
+}
+
 async function updateBotStartupConfig(req, res) {
     try {
         const botResult = await query(
@@ -327,7 +356,8 @@ async function updateBotStartupConfig(req, res) {
 
         const config = await botConfigService.updateStartupArgs(
             bot.id,
-            req.body?.startupArgs
+            req.body?.startupArgs,
+            req.user.id
         );
 
         return res.json({
@@ -363,7 +393,8 @@ async function updateBotEnvironment(req, res) {
 
         const config = await botConfigService.setEnvironmentVariables(
             bot.id,
-            req.body?.variables
+            req.body?.variables,
+            req.user.id
         );
 
         return res.json({
@@ -401,7 +432,8 @@ async function deleteBotEnvironment(req, res) {
 
         const config = await botConfigService.deleteEnvironmentVariable(
             bot.id,
-            req.params.name
+            req.params.name,
+            req.user.id
         );
 
         return res.json({
@@ -433,6 +465,7 @@ module.exports = {
     listDeployments,
     rollbackDeployment,
     getBotConfig,
+    updateBotRuntimeConfig,
     updateBotStartupConfig,
     updateBotEnvironment,
     deleteBotEnvironment
