@@ -169,7 +169,7 @@ async function login(req, res) {
             return res.status(401).json({ success: false, message: "Invalid username/email or password." });
         }
         const userResult = await query(`
-            SELECT id, username, email, password_hash, role, email_verified
+            SELECT id, username, email, password_hash, role, email_verified, banned_at
             FROM users
             WHERE LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($2)
         `, [normalizedIdentifier, normalizedIdentifier]);
@@ -186,6 +186,14 @@ async function login(req, res) {
             return res.status(401).json({
                 success: false,
                 message: "Invalid username/email or password."
+            });
+        }
+
+        if (user.banned_at) {
+            return res.status(403).json({
+                success: false,
+                code: "ACCOUNT_BANNED",
+                message: "This account has been suspended by an administrator. Contact NEXHOST support."
             });
         }
 
