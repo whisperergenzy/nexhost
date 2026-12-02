@@ -2989,3 +2989,29 @@ html {
 @keyframes nexhost-session-spin {
     to { transform: rotate(360deg); }
 }
+
+
+/* Mobile sidebar state: keep JS and CSS visibility in sync */
+@media (max-width: 800px) {
+    .dashboard.mobile-nav-open #main-sidebar {
+        transform: translateX(0) !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+        z-index: 1002 !important;
+    }
+
+    #mobile-nav-overlay:not(.hidden) {
+        display: block !important;
+        position: fixed !important;
+        inset: 0 !important;
+        z-index: 1001 !important;
+        background: rgba(4, 8, 18, .58) !important;
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+
+    #main-sidebar {
+        background: var(--panel) !important;
+        color: var(--text) !important;
+    }
+}
