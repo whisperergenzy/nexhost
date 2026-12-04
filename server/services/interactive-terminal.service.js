@@ -125,6 +125,8 @@ function attachInteractiveTerminal(server) {
                     close(1008, "Session expired");
                     return;
                 }
+                clearTimeout(authTimer);
+                if (closed || socket.destroyed) return;
                 if (activeBots.has(botId)) {
                     send({ type: "error", message: "A terminal session is already open for this bot." });
                     close(1013, "Terminal already in use");
@@ -141,8 +143,13 @@ function attachInteractiveTerminal(server) {
                     return;
                 }
 
+                if (closed || socket.destroyed) {
+                    activeBots.delete(botId);
+                    child.kill("SIGHUP");
+                    child = null;
+                    return;
+                }
                 authenticated = true;
-                clearTimeout(authTimer);
                 send({ type: "ready", botId, cwd: "/app" });
 
                 child.stdout.on("data", chunk => send({ type: "output", data: chunk.toString("utf8") }));
