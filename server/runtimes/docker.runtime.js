@@ -892,10 +892,11 @@ async function getTerminalAvailability() {
 
     return new Promise(resolve => {
         let settled = false;
+        let timer = null;
         const finish = available => {
             if (settled) return;
             settled = true;
-            clearTimeout(timer);
+            if (timer) clearTimeout(timer);
             resolve(available
                 ? { available: true, message: null }
                 : {
@@ -917,7 +918,7 @@ async function getTerminalAvailability() {
 
         child.once("error", () => finish(false));
         child.once("close", code => finish(code === 0));
-        const timer = setTimeout(() => {
+        timer = setTimeout(() => {
             child.kill("SIGKILL");
             finish(false);
         }, 3000);
