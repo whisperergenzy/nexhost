@@ -1909,9 +1909,9 @@ async function loadBotTerminalStatus(botId) {
         if (!result.terminalAvailable) {
             input.disabled = true;
             button.disabled = true;
-            input.placeholder = "Docker runtime required";
+            input.placeholder = "Isolated terminal unavailable";
             note.textContent = result.message || "Interactive terminal requires Docker on the NEXHOST host.";
-            output.textContent = "Terminal unavailable.\nThis instance does not expose an isolated Docker PTY. Your bot files are unchanged.\n";
+            output.textContent = "Terminal unavailable.\nThis host has not confirmed the required per-bot isolation. No host shell fallback is permitted. Your bot files are unchanged.\n";
             return;
         }
         output.textContent = "NEXHOST interactive shell\nConnecting to the bot's isolated container as an unprivileged user…\n\n";
@@ -2631,7 +2631,7 @@ Each command starts in /app. Use: cd folder && command
                                 aria-label="Command to run inside this bot container" disabled>
                             <button id="bot-terminal-submit" type="submit" disabled>Run</button>
                         </form>
-                        <p id="bot-terminal-status-note" class="bot-terminal-note">Checking Docker runtime availability...</p>
+                        <p id="bot-terminal-status-note" class="bot-terminal-note">Checking isolated terminal availability...</p>
                     </section>
                     <p class="console-terminal-safety">Commands execute only inside this bot's managed Docker container. Each command starts in /app.</p>
                 </div>
