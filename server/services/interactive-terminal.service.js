@@ -26,7 +26,7 @@ function frame(opcode, payload = Buffer.alloc(0)) {
 
 function reject(socket, status, message) {
     if (!socket.destroyed) {
-        socket.write(\`HTTP/1.1 \${status} \${message}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n\`);
+        socket.write(`HTTP/1.1 ${status} ${message}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
         socket.destroy();
     }
 }
