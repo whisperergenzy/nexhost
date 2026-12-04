@@ -1659,6 +1659,9 @@ async function openDetails(id, mode = "logs") {
     ) {
         terminalAbortController.abort();
     }
+    if (terminalSocket && (activeBotId !== id || (detailMode === "terminal" && mode !== "terminal"))) {
+        closeBotTerminal();
+    }
     if (activeBotId !== id) {
         terminalCommandHistory = [];
         terminalHistoryIndex = 0;
@@ -1774,15 +1777,99 @@ let terminalCommandRunning = false;
 let terminalCommandHistory = [];
 let terminalHistoryIndex = 0;
 let terminalAbortController = null;
+let terminalSocket = null;
+let terminalSocketBotId = null;
 
 function appendTerminalOutput(value) {
     const output = $("#bot-terminal-output");
     if (!output) return;
-    output.textContent += value;
-    if (output.textContent.length > 100000) {
-        output.textContent = output.textContent.slice(-100000);
-    }
+    const readable = String(value).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "");
+    output.textContent += readable;
+    if (output.textContent.length > 100000) output.textContent = output.textContent.slice(-100000);
     output.scrollTop = output.scrollHeight;
+}
+
+function closeBotTerminal() {
+    if (terminalSocket) {
+        try {
+            if (terminalSocket.readyState === WebSocket.OPEN) terminalSocket.send(JSON.stringify({ type: "close" }));
+            terminalSocket.close();
+        } catch {}
+    }
+    terminalSocket = null;
+    terminalSocketBotId = null;
+    terminalCommandRunning = false;
+}
+
+function connectBotTerminal(botId) {
+    if (terminalSocket && terminalSocketBotId === botId &&
+        [WebSocket.CONNECTING, WebSocket.OPEN].includes(terminalSocket.readyState)) return;
+    closeBotTerminal();
+    const input = $("#bot-terminal-command");
+    const button = $("#bot-terminal-submit");
+    const note = $("#bot-terminal-status-note");
+    const output = $("#bot-terminal-output");
+    if (!input || !button || !note || !output) return;
+
+    const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(scheme + "//" + window.location.host +
+        "/api/bots/" + encodeURIComponent(botId) + "/terminal/ws");
+    terminalSocket = socket;
+    terminalSocketBotId = botId;
+    input.disabled = true;
+    button.disabled = true;
+    note.textContent = "Connecting to isolated shell…";
+
+    socket.addEventListener("open", () => {
+        if (terminalSocket === socket) socket.send(JSON.stringify({ type: "auth", token }));
+    });
+    socket.addEventListener("message", event => {
+        if (terminalSocket !== socket || activeBotId !== botId) return;
+        let message;
+        try { message = JSON.parse(event.data); } catch { return; }
+        if (message.type === "ready") {
+            note.textContent = "Connected · isolated Docker shell · /app · commands share one session";
+            input.disabled = false;
+            button.disabled = false;
+            input.placeholder = "Type a command or answer a prompt…";
+            input.focus();
+        } else if (message.type === "output") {
+            appendTerminalOutput(message.data || "");
+        } else if (message.type === "error") {
+            appendTerminalOutput("\n[terminal error] " + (message.message || "Unknown error") + "\n");
+            note.textContent = message.message || "Terminal error.";
+        } else if (message.type === "exit") {
+            appendTerminalOutput("\n[Shell exited]\n");
+        }
+    });
+    socket.addEventListener("close", () => {
+        if (terminalSocket !== socket) return;
+        terminalSocket = null;
+        terminalSocketBotId = null;
+        input.disabled = true;
+        button.disabled = true;
+        input.placeholder = "Terminal disconnected";
+        if (activeBotId === botId && detailMode === "terminal") {
+            note.textContent = "Terminal disconnected. Reopen the Terminal tab to start a new shell session.";
+        }
+    });
+    socket.addEventListener("error", () => {
+        if (terminalSocket === socket) note.textContent = "Terminal connection failed. Check server and proxy WebSocket support.";
+    });
+
+    if (!input.dataset.terminalKeysBound) {
+        input.dataset.terminalKeysBound = "true";
+        input.addEventListener("keydown", event => {
+            if (!terminalSocket || terminalSocket.readyState !== WebSocket.OPEN) return;
+            if (event.ctrlKey && event.key.toLowerCase() === "c") {
+                event.preventDefault();
+                terminalSocket.send(JSON.stringify({ type: "input", data: String.fromCharCode(3) }));
+            } else if (event.key === "Tab") {
+                event.preventDefault();
+                terminalSocket.send(JSON.stringify({ type: "input", data: String.fromCharCode(9) }));
+            }
+        });
+    }
 }
 
 async function loadBotTerminalStatus(botId) {
@@ -1790,128 +1877,47 @@ async function loadBotTerminalStatus(botId) {
     const button = $("#bot-terminal-submit");
     const note = $("#bot-terminal-status-note");
     const output = $("#bot-terminal-output");
-
     if (!input || !button || !note || !output) return;
     input.disabled = true;
     button.disabled = true;
-    input.placeholder = "Checking runtime...";
-    note.textContent = "Checking whether Docker terminal access is available...";
-
+    input.placeholder = "Checking runtime…";
+    note.textContent = "Checking isolated terminal availability...";
     try {
-        const result = await api(
-            "/bots/" + encodeURIComponent(botId) + "/terminal/status"
-        );
+        const result = await api("/bots/" + encodeURIComponent(botId) + "/terminal/status");
         if (activeBotId !== botId || detailMode !== "terminal") return;
-
         if (!result.terminalAvailable) {
             input.disabled = true;
             button.disabled = true;
             input.placeholder = "Docker runtime required";
-            note.textContent = result.message || "Interactive terminal requires NEXHOST to run with Docker."; 
-            output.textContent =
-                "Terminal unavailable. This NEXHOST instance is running without the Docker runtime.\n" +
-                "Your bot files are unchanged. Deploy NEXHOST on a Linux host with Docker to enable isolated terminal commands.\n";
+            note.textContent = result.message || "Interactive terminal requires Docker on the NEXHOST host.";
+            output.textContent = "Terminal unavailable.\nThis instance does not expose an isolated Docker PTY. Your bot files are unchanged.\n";
             return;
         }
-
-        input.disabled = false;
-        button.disabled = false;
-        input.placeholder = "Enter a command...";
-        note.textContent = "Docker container only · 15-second command timeout · 256 KiB output limit";
-        output.textContent =
-            "NEXHOST isolated container terminal.\n" +
-            "Commands run as a non-root container user.\n" +
-            "Each command starts in /app. Use: cd folder && command\n\n";
+        output.textContent = "NEXHOST interactive shell\nConnecting to the bot's isolated container as an unprivileged user…\n\n";
+        connectBotTerminal(botId);
     } catch (error) {
         if (activeBotId !== botId || detailMode !== "terminal") return;
         input.disabled = true;
         button.disabled = true;
         input.placeholder = "Terminal status unavailable";
-        note.textContent = error.message || "Unable to check terminal availability."; 
+        note.textContent = error.message || "Unable to check terminal availability.";
     }
 }
 
 async function submitBotTerminalCommand(event) {
     event.preventDefault();
-
     const input = $("#bot-terminal-command");
-    const button = $("#bot-terminal-submit");
-    const command = input?.value.trim();
-
-    if (!command || terminalCommandRunning || !activeBotId) return;
-
-    const botId = activeBotId;
+    const command = input?.value;
+    if (!command || !activeBotId) return;
+    if (!terminalSocket || terminalSocket.readyState !== WebSocket.OPEN) {
+        appendTerminalOutput("[error] Terminal is not connected.\n");
+        return;
+    }
     terminalCommandHistory.push(command);
     terminalHistoryIndex = terminalCommandHistory.length;
-    appendTerminalOutput("/app $ " + command + "\n");
+    terminalSocket.send(JSON.stringify({ type: "input", data: command + "\r" }));
     input.value = "";
-    terminalCommandRunning = true;
-    button.disabled = true;
-    input.disabled = true;
-    terminalAbortController = new AbortController();
-
-    try {
-        const response = await fetch(
-            API + "/bots/" + encodeURIComponent(botId) + "/terminal",
-            {
-                method: "POST",
-                headers: {
-                    "Authorization": token ? "Bearer " + token : "",
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({ command }),
-                signal: terminalAbortController.signal
-            }
-        );
-
-        if (!response.ok) {
-            let message = "Terminal command failed.";
-            const body = await response.text();
-
-            try {
-                const result = JSON.parse(body);
-                message = result.message || message;
-            } catch {
-                if (body) message = body;
-            }
-
-            throw new Error(message);
-        }
-
-        if (!response.body) {
-            throw new Error("This browser does not support streamed terminal output.");
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-
-        while (true) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            if (activeBotId !== botId) break;
-            appendTerminalOutput(decoder.decode(value, { stream: true }));
-        }
-
-        const remaining = decoder.decode();
-        if (remaining && activeBotId === botId) appendTerminalOutput(remaining);
-    } catch (error) {
-        if (error.name !== "AbortError" && activeBotId === botId) {
-            appendTerminalOutput("[error] " + error.message + "\n");
-        }
-    } finally {
-        terminalCommandRunning = false;
-        terminalAbortController = null;
-
-        if (activeBotId === botId) {
-            const currentInput = $("#bot-terminal-command");
-            const currentButton = $("#bot-terminal-submit");
-            if (currentInput) {
-                currentInput.disabled = false;
-                currentInput.focus();
-            }
-            if (currentButton) currentButton.disabled = false;
-        }
-    }
+    input.focus();
 }
 
 let consoleResourceRequestRunning = false;
