@@ -880,6 +880,50 @@ async function stopAll() {
 }
 
 
+async function getTerminalAvailability() {
+    try {
+        await docker(["info", "--format", "{{.ServerVersion}}"], { timeout: 5000 });
+    } catch {
+        return {
+            available: false,
+            message: "The Docker daemon is unavailable. Start the Docker service on the NEXHOST host before opening an isolated terminal."
+        };
+    }
+
+    return new Promise(resolve => {
+        let settled = false;
+        const finish = available => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(available
+                ? { available: true, message: null }
+                : {
+                    available: false,
+                    message: "The Linux util-linux script command is missing. Install util-linux on the NEXHOST host to provide the PTY required by Docker terminal sessions."
+                });
+        };
+
+        let child;
+        try {
+            child = spawn("script", ["--version"], {
+                windowsHide: true,
+                stdio: "ignore"
+            });
+        } catch {
+            finish(false);
+            return;
+        }
+
+        child.once("error", () => finish(false));
+        child.once("close", code => finish(code === 0));
+        const timer = setTimeout(() => {
+            child.kill("SIGKILL");
+            finish(false);
+        }, 3000);
+    });
+}
+
 async function openBotTerminalSession(botId, ownerId) {
     await getOwnedBot(botId, ownerId);
     const container = await inspectContainer(botId);
@@ -910,6 +954,7 @@ module.exports = {
     getBotLogs,
     clearBotLogs,
     runBotTerminalCommand,
+    getTerminalAvailability,
     openBotTerminalSession,
     getBotResourceUsage,
     recoverStaleBots,
