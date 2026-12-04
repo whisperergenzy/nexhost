@@ -1859,14 +1859,35 @@ function connectBotTerminal(botId) {
 
     if (!input.dataset.terminalKeysBound) {
         input.dataset.terminalKeysBound = "true";
+        const sendKey = value => {
+            if (terminalSocket?.readyState === WebSocket.OPEN) {
+                terminalSocket.send(JSON.stringify({ type: "input", data: value }));
+            }
+        };
         input.addEventListener("keydown", event => {
             if (!terminalSocket || terminalSocket.readyState !== WebSocket.OPEN) return;
-            if (event.ctrlKey && event.key.toLowerCase() === "c") {
+            const keyMap = {
+                Enter: String.fromCharCode(13), Tab: String.fromCharCode(9),
+                Backspace: String.fromCharCode(127),
+                ArrowUp: "\x1b[A", ArrowDown: "\x1b[B",
+                ArrowRight: "\x1b[C", ArrowLeft: "\x1b[D",
+                Home: "\x1b[H", End: "\x1b[F", Delete: "\x1b[3~"
+            };
+            if (event.ctrlKey && event.key.length === 1) {
+                const key = event.key.toLowerCase();
+                if (["c", "d", "l", "z"].includes(key)) {
+                    event.preventDefault();
+                    sendKey(String.fromCharCode(key.charCodeAt(0) - 96));
+                }
+            } else if (keyMap[event.key]) {
                 event.preventDefault();
-                terminalSocket.send(JSON.stringify({ type: "input", data: String.fromCharCode(3) }));
-            } else if (event.key === "Tab") {
-                event.preventDefault();
-                terminalSocket.send(JSON.stringify({ type: "input", data: String.fromCharCode(9) }));
+                sendKey(keyMap[event.key]);
+            }
+        });
+        input.addEventListener("input", () => {
+            if (input.value) {
+                sendKey(input.value);
+                input.value = "";
             }
         });
     }
@@ -1907,17 +1928,16 @@ async function loadBotTerminalStatus(botId) {
 async function submitBotTerminalCommand(event) {
     event.preventDefault();
     const input = $("#bot-terminal-command");
-    const command = input?.value;
-    if (!command || !activeBotId) return;
+    if (!activeBotId) return;
     if (!terminalSocket || terminalSocket.readyState !== WebSocket.OPEN) {
-        appendTerminalOutput("[error] Terminal is not connected.\n");
+        appendTerminalOutput("[error] Terminal is not connected.\\n");
         return;
     }
-    terminalCommandHistory.push(command);
-    terminalHistoryIndex = terminalCommandHistory.length;
-    terminalSocket.send(JSON.stringify({ type: "input", data: command + "\r" }));
-    input.value = "";
-    input.focus();
+    terminalSocket.send(JSON.stringify({ type: "input", data: String.fromCharCode(13) }));
+    if (input) {
+        input.value = "";
+        input.focus();
+    }
 }
 
 let consoleResourceRequestRunning = false;
