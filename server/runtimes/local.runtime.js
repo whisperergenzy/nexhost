@@ -746,12 +746,20 @@ async function stopAll() {
     return { stopped, failed };
 }
 
+async function getTerminalAvailability() {
+    return {
+        available: false,
+        message: "Interactive terminal is disabled for the local process runtime. This host does not isolate each bot from the NEXHOST/Termux environment, so opening a shell could expose host files and credentials. Use the bot Files and Console views, or run NEXHOST with the Docker runtime on an isolated Linux host."
+    };
+}
+
 module.exports = {
     startBot,
     stopBot,
     getBotStatus,
     getBotLogs,
     clearBotLogs,
+    getTerminalAvailability,
     getBotResourceUsage,
     recoverStaleBots,
     stopAll
