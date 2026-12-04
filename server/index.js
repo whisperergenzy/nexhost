@@ -45,8 +45,8 @@ async function startServer() {
 ║  Server: http://127.0.0.1:${PORT}  ║
 ╚══════════════════════════════════╝
         `);
-    })
-    attachInteractiveTerminal(server);;
+    });
+    attachInteractiveTerminal(server);
 }
 
 async function shutdown(signal) {
