@@ -8,6 +8,7 @@ const {
 const { cleanupExpiredSessions } = require("./services/auth.service");
 
 const app = require("./app");
+const attachInteractiveTerminal = require("./services/interactive-terminal.service");
 const manager = require("./services/process-manager");
 const serverProvisioningWorker = require("./services/server-provisioning.worker");
 
@@ -44,7 +45,8 @@ async function startServer() {
 ║  Server: http://127.0.0.1:${PORT}  ║
 ╚══════════════════════════════════╝
         `);
-    });
+    })
+    attachInteractiveTerminal(server);;
 }
 
 async function shutdown(signal) {
