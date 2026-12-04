@@ -156,15 +156,18 @@ module.exports.restart = async function(req, res) {
 module.exports.terminalStatus = async function(req, res) {
     try {
         const processStatus = await manager.getBotStatus(req.params.id, req.user.id);
-        const terminalAvailable = typeof manager.openBotTerminalSession === "function";
+        const availability = typeof manager.getTerminalAvailability === "function"
+            ? await manager.getTerminalAvailability()
+            : {
+                available: false,
+                message: "This runtime does not provide an isolated interactive terminal."
+            };
 
         return res.json({
             success: true,
-            terminalAvailable,
+            terminalAvailable: Boolean(availability.available),
             botStatus: processStatus.status,
-            message: terminalAvailable
-                ? null
-                : "The interactive terminal requires the Docker runtime and the Linux util-linux script command on the NEXHOST host."
+            message: availability.message || null
         });
     } catch (error) {
         return handleError(res, error);
