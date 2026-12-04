@@ -879,6 +879,30 @@ async function stopAll() {
     return { stopped, failed };
 }
 
+
+async function openBotTerminalSession(botId, ownerId) {
+    await getOwnedBot(botId, ownerId);
+    const container = await inspectContainer(botId);
+    if (!container || !container.State?.Running) {
+        const error = new Error("Start this bot before opening its terminal.");
+        error.code = "BOT_NOT_RUNNING";
+        throw error;
+    }
+    const labels = container.Config?.Labels || {};
+    if (labels["com.nexhost.managed"] !== "true" || labels["com.nexhost.bot-id"] !== botId) {
+        throw new Error("Terminal access denied: container ownership could not be verified.");
+    }
+
+    // util-linux script allocates a real host PTY so docker exec -it sees a TTY.
+    // The only interpolated value is a UUID validated by getOwnedBot/containerName.
+    const command = `docker exec -it --user 10001:10001 --workdir /app --env TERM=xterm-256color ${containerName(botId)} /bin/sh`;
+    const child = spawn("script", ["-q", "-f", "-c", command, "/dev/null"], {
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "pipe"]
+    });
+    return child;
+}
+
 module.exports = {
     startBot,
     stopBot,
@@ -886,6 +910,7 @@ module.exports = {
     getBotLogs,
     clearBotLogs,
     runBotTerminalCommand,
+    openBotTerminalSession,
     getBotResourceUsage,
     recoverStaleBots,
     stopAll
