@@ -4483,3 +4483,10 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .console-startup-progress.is-failed #console-startup-percent,.console-startup-steps li.is-error{color:#dc6262}
 .console-startup-progress.is-failed .console-startup-track>span{background:#dc6262}
 @media(max-width:600px){.console-startup-progress{padding:12px}.console-startup-steps{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:10px}.console-startup-steps li{font-size:10px}}
+
+/* Console log search and controls */
+.console-log-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,190px);gap:8px;padding:10px 12px;border-bottom:1px solid #28263b;background:#10111c}
+.console-log-tools input,.console-log-tools select{width:100%;min-width:0;min-height:36px;padding:8px 10px;border:1px solid #302d47;border-radius:8px;background:#171827;color:#e4e3ef;font:inherit;font-size:12px}
+.console-log-tools input::placeholder{color:#858197}
+.console-live-output .log-controls button[aria-pressed="true"]{border-color:var(--accent);color:#fff;background:color-mix(in srgb,var(--accent) 22%,#242238)}
+@media(max-width:600px){.console-log-tools{grid-template-columns:1fr}.console-live-output .console-terminal-heading .log-controls{width:100%;margin-left:0}.console-live-output .console-terminal-heading .log-controls button{flex:1}}
