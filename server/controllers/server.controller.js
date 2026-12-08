@@ -8,6 +8,7 @@ const { query, withTransaction } = require("../../database/postgres");
 const runtimeManager = require("../runtimes");
 const botDeletionService = require("../services/bot-deletion.service");
 const botConfigService = require("../services/bot-config.service");
+const { getGitHubBranchCommit } = require("../services/github-import.service");
 const dependencyInstaller = require("../services/dependency-installer.service");
 
 const APPLICATION_TYPES = new Set(["bot", "web", "api", "other"]);
@@ -291,6 +292,31 @@ async function restartServer(req, res) {
 
 
 
+async function previewLatestGitHubCommit(req, res) {
+    try {
+        const source = await provisioning.getGitHubRedeploySource(req.params.id, req.user.id);
+        if (!source) return res.status(404).json({ success: false, message: "Server not found." });
+        if (source.source_type !== "github" || !source.source_url) {
+            return res.status(409).json({ success: false, message: "This server does not have a GitHub source connected." });
+        }
+        const token = source.source_token_ciphertext
+            ? botConfigService.decryptSecret({
+                iv: source.source_token_iv,
+                auth_tag: source.source_token_auth_tag,
+                ciphertext: source.source_token_ciphertext
+            })
+            : "";
+        const commit = await getGitHubBranchCommit(source.source_url, source.source_branch || "main", token);
+        return res.json({ success: true, commit });
+    } catch (error) {
+        console.error("[GITHUB REDEPLOY PREVIEW]", error.message);
+        return res.status(502).json({
+            success: false,
+            message: error.message || "Unable to check the latest GitHub commit."
+        });
+    }
+}
+
 async function redeployLatestGitHubSource(req, res) {
     try {
         const result = await provisioning.enqueueLatestGitHubRedeploy(req.params.id, req.user.id);
@@ -432,4 +458,4 @@ async function deleteServer(req, res) {
     }
 }
 
-module.exports = { createServer, listServers, listActivity, getServer, getInstallation, connectGitHubSource, redeployLatestGitHubSource, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer, renameServer };
+module.exports = { createServer, listServers, listActivity, getServer, getInstallation, connectGitHubSource, previewLatestGitHubCommit, redeployLatestGitHubSource, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer, renameServer };
