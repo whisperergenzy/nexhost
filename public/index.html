@@ -530,37 +530,52 @@
 
                     <details class="help-faq-item">
                         <summary>What is NEXHOST?</summary>
-                        <p>NEXHOST is a Node.js bot hosting platform that lets users create, upload, start, stop and manage their bot applications.</p>
+                        <p>NEXHOST is an application and bot hosting control panel. You can create server workspaces, connect application source code, choose a runtime, manage files and configuration, and control your applications from the dashboard.</p>
                     </details>
 
                     <details class="help-faq-item">
-                        <summary>How do I create a bot?</summary>
-                        <p>Open My Bots, select Create Bot, enter a bot name and entry file, then create your application.</p>
+                        <summary>How do I create a server?</summary>
+                        <p>Open My Servers and select Create Server. Enter a server name, choose an application type and select Node.js or Python. NEXHOST creates an empty server workspace and shows its installation progress. You must connect or upload your application source before you can start it.</p>
                     </details>
 
                     <details class="help-faq-item">
-                        <summary>How do I upload my bot files?</summary>
-                        <p>Open your bot and use Upload Files to select one or more source files of any file type.</p>
+                        <summary>How do I add my application files?</summary>
+                        <p>After creating a server, connect a GitHub repository or upload a ZIP archive from the server dashboard. GitHub imports use a repository URL and branch; private repositories require a suitable read-only GitHub access token. ZIP source uploads are limited to 25 MB. You can also manage individual files later from the Files workspace.</p>
                     </details>
 
                     <details class="help-faq-item">
-                        <summary>Which runtime does NEXHOST support?</summary>
-                        <p>The current hosting engine supports Node.js applications.</p>
+                        <summary>Does importing source start my application?</summary>
+                        <p>No. Creating a server and importing its source are separate steps. When installation and source import are complete, open the Console and select Start. You can also stop or restart the application there.</p>
                     </details>
 
                     <details class="help-faq-item">
-                        <summary>How can I change my password?</summary>
-                        <p>Open Account, find Change Password, enter your current password and choose a new password.</p>
+                        <summary>Which runtimes and application types are supported?</summary>
+                        <p>You can select Node.js or Python when creating a server. The available application types are bot, web, API and other. The runtime you select determines the default entry file for the new workspace.</p>
                     </details>
 
                     <details class="help-faq-item">
-                        <summary>What if I forget my password?</summary>
-                        <p>Use Forgot Password on the login screen and follow the instructions sent to your registered email address.</p>
+                        <summary>What can I do in the Files workspace?</summary>
+                        <p>You can browse server files, upload and download files, edit text files, create files and folders, rename items, and delete individual items or accessible contents in bulk. Some protected paths and file types cannot be edited.</p>
                     </details>
 
                     <details class="help-faq-item">
-                        <summary>Can I monitor my bots?</summary>
-                        <p>The dashboard provides bot status, deployment history and resource-monitoring features where available.</p>
+                        <summary>How do I change runtime settings or environment variables?</summary>
+                        <p>Open the server's Configuration tab to manage runtime and startup settings and environment variables. Configuration changes are saved as staged changes; a running application continues using its current settings until you restart it. Environment-variable values are protected and are not shown again after saving.</p>
+                    </details>
+
+                    <details class="help-faq-item">
+                        <summary>How can I view application logs and status?</summary>
+                        <p>Open the Console to view live application logs, check the reported process status, and use the available start, stop and restart controls. Where the runtime reports them, CPU and memory usage are shown with session history. You can copy or clear console logs.</p>
+                    </details>
+
+                    <details class="help-faq-item">
+                        <summary>How can I change or reset my password?</summary>
+                        <p>To change a password, open Account and use Change Password. If you cannot sign in, select Forgot Password on the login screen and follow the instructions sent to your registered email address.</p>
+                    </details>
+
+                    <details class="help-faq-item">
+                        <summary>How do I contact NEXHOST Support?</summary>
+                        <p>Open Help &amp; Support, choose Contact Support and submit a ticket with a subject, category, priority and description. Your submitted tickets appear under My Tickets, where you can check their status and continue the conversation. Email notifications depend on the support mail service being configured.</p>
                     </details>
                 </div>
 
