@@ -101,6 +101,18 @@ async function failJob(job, error) {
                 (server_id, job_id, phase, message, level, progress)
             VALUES ($1, $2, 'failed', $3, 'error', 0)
         `, [job.server_id, job.job_id, message]);
+        const serverResult = await client.query(
+            "SELECT owner_id, name FROM servers WHERE id = $1",
+            [job.server_id]
+        );
+        const server = serverResult.rows[0];
+        if (server) {
+            await client.query(`
+                INSERT INTO server_activity_events
+                    (owner_id, server_id, server_name, event_type, title, description, severity)
+                VALUES ($1, $2, $3, 'provisioning_failed', $4, $5, 'error')
+            `, [server.owner_id, job.server_id, server.name, failedStatus, message.slice(0, 500)]);
+        }
     });
     console.error("[SERVER WORKER]", job.job_type, job.server_id, "failed:", message);
 }
@@ -150,6 +162,26 @@ async function completeJob(job, serverId, status, message) {
                 (server_id, job_id, phase, message, level, progress)
             VALUES ($1, $2, 'completed', $3, 'success', 100)
         `, [serverId, job.job_id, message]);
+        const serverResult = await client.query(
+            "SELECT owner_id, name FROM servers WHERE id = $1",
+            [serverId]
+        );
+        const server = serverResult.rows[0];
+        if (server) {
+            const isServerReady = status === "awaiting_source";
+            await client.query(`
+                INSERT INTO server_activity_events
+                    (owner_id, server_id, server_name, event_type, title, description, severity)
+                VALUES ($1, $2, $3, $4, $5, $6, 'success')
+            `, [
+                server.owner_id,
+                serverId,
+                server.name,
+                isServerReady ? "server_ready" : "source_imported",
+                isServerReady ? "Server installation completed" : "Application source imported",
+                String(message).slice(0, 500)
+            ]);
+        }
     });
 }
 
