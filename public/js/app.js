@@ -1931,17 +1931,6 @@ function rememberConsoleMetrics(botId, cpu, memory) {
     }
 }
 
-function formatStorageBytes(value) {
-    if (value == null || !Number.isFinite(Number(value))) return "Not reported";
-    const bytes = Number(value);
-    if (bytes < 1024) return bytes + " B";
-    const units = ["KiB", "MiB", "GiB", "TiB"];
-    let size = bytes / 1024;
-    let unit = 0;
-    while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit++; }
-    return size.toFixed(2) + " " + units[unit];
-}
-
 function consoleHistorySvg(points, stroke, suffix) {
     if (!points.length) return '<div class="console-chart-empty">Waiting for live samples…</div>';
     const values = points.map(point => point.value);
