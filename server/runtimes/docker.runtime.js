@@ -181,6 +181,33 @@ async function updateStatus(botId, status) {
          WHERE id = $2`,
         [status, botId]
     );
+
+    if (status === "crashed") {
+        try {
+            const serverResult = await query(
+                "SELECT id, owner_id, name FROM servers WHERE bot_id = $1 LIMIT 1",
+                [botId]
+            );
+            const server = serverResult.rows[0];
+            if (server) {
+                await query(
+                    `INSERT INTO server_activity_events
+                        (owner_id, server_id, server_name, event_type, title, description, severity)
+                     SELECT $1, $2, $3, 'server_crashed', 'Application crashed', 
+                            'The application process stopped unexpectedly. Check the Console logs for details.', 'error'
+                     WHERE NOT EXISTS (
+                        SELECT 1 FROM server_activity_events
+                        WHERE server_id = $2
+                          AND event_type = 'server_crashed'
+                          AND created_at > CURRENT_TIMESTAMP - INTERVAL '10 minutes'
+                     )`,
+                    [server.owner_id, server.id, server.name]
+                );
+            }
+        } catch (error) {
+            console.error("[SERVER ACTIVITY]", error.message);
+        }
+    }
 }
 
 async function updateLatestDeployment(botId, status, options = {}) {
