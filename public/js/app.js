@@ -1879,8 +1879,8 @@ function updateConsoleStartupProgress(logText) {
     const fill = $("#console-startup-fill");
     if (title) title.textContent = failed ? "Startup failed" : running ? "Startup complete" : "Server startup";
     if (detail) detail.textContent = failed ? latest.message.replace(/^Server (start|restart) failed:\s*/i, "") : labels[activeStep];
-    if (percent) percent.textContent = failed ? "Error" : (running ? "100%" : [12, 48, 82, 100][activeStep] + "%");
-    if (fill) fill.style.width = failed ? "100%" : (running ? "100%" : [12, 48, 82, 100][activeStep] + "%");
+    if (percent) percent.textContent = failed ? "Failed" : ((running ? 4 : activeStep + 1) + "/4");
+    if (fill) fill.style.width = failed ? "100%" : (running ? "100%" : [25, 50, 75, 100][activeStep] + "%");
     panel.classList.toggle("is-failed", failed);
     panel.classList.toggle("is-complete", running);
     panel.hidden = false;
