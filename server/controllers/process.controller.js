@@ -105,6 +105,11 @@ async function queueLifecycleOperation(req, res, action) {
                 await recordConsoleEvent(botId, "stopped", "Server marked as stopped.", "warning");
             }
         } catch (error) {
+            const remainingOutput = dependencyOutput.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "").trim();
+            if (remainingOutput && dependencyOutputCount < 120) {
+                dependencyOutputQueue = dependencyOutputQueue.then(() => recordConsoleEvent(botId, "dependencies", remainingOutput.slice(0, 1000)));
+            }
+            await dependencyOutputQueue.catch(() => {});
             await recordConsoleEvent(botId, "failed", "Server " + action + " failed: " + (error.message || error), "error");
             await query(
                 "UPDATE bots SET status = 'crashed', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND owner_id = $2",
