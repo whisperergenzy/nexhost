@@ -511,7 +511,6 @@ const MIGRATIONS = [
             `);
         }
     },
-,
 
     {
         version: 20,
