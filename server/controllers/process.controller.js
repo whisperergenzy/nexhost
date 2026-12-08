@@ -27,6 +27,17 @@ function handleError(res, error) {
 
 const lifecycleOperations = new Map();
 
+async function recordConsoleEvent(botId, phase, message, level = "info") {
+    try {
+        await query(
+            "INSERT INTO server_installation_events (server_id, job_id, phase, message, level) VALUES ($1, NULL, $2, $3, $4)",
+            [botId, phase, String(message || "").slice(0, 2000), level]
+        );
+    } catch (error) {
+        console.error("[CONSOLE EVENT]", error.message);
+    }
+}
+
 async function queueLifecycleOperation(req, res, action) {
     const botId = req.params.id;
     const ownerId = req.user.id;
@@ -53,17 +64,48 @@ async function queueLifecycleOperation(req, res, action) {
     }
 
     const transitionalStatus = action === "restart" ? "restarting" : action === "stop" ? "stopping" : "starting";
+    await recordConsoleEvent(botId, transitionalStatus, action === "start" ? "Start requested by user." : action === "stop" ? "Stop requested by user." : "Restart requested by user.");
 
     const operation = (async () => {
+        let dependencyOutput = "";
+        let dependencyOutputCount = 0;
+        let dependencyOutputQueue = Promise.resolve();
+        const captureDependencyOutput = chunk => {
+            dependencyOutput += String(chunk || "");
+            const lines = dependencyOutput.split(/\r?\n/);
+            dependencyOutput = lines.pop() || "";
+            for (const rawLine of lines) {
+                const line = rawLine.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "").trim();
+                if (!line || dependencyOutputCount >= 120) continue;
+                dependencyOutputCount++;
+                dependencyOutputQueue = dependencyOutputQueue.then(() => recordConsoleEvent(botId, "dependencies", line));
+            }
+        };
         try {
             if (action === "start" || action === "restart") {
-                if (action === "restart") await manager.stopBot(botId, ownerId);
-                await dependencyInstaller.installDependencies(path.join(storage.bots, botId));
+                if (action === "restart") {
+                    await recordConsoleEvent(botId, "restarting", "Stopping the current application process...");
+                    await manager.stopBot(botId, ownerId);
+                }
+                await recordConsoleEvent(botId, "starting", "Checking runtime configuration and application files...");
+                await recordConsoleEvent(botId, "dependencies", "Installing dependencies...");
+                const dependencyResult = await dependencyInstaller.installDependencies(path.join(storage.bots, botId), captureDependencyOutput);
+                const remaining = dependencyOutput.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "").trim();
+                if (remaining && dependencyOutputCount < 120) {
+                    dependencyOutputQueue = dependencyOutputQueue.then(() => recordConsoleEvent(botId, "dependencies", remaining.slice(0, 1000)));
+                }
+                await dependencyOutputQueue;
+                await recordConsoleEvent(botId, "dependencies", dependencyResult.installed ? "Dependencies installed successfully." : "Dependency checks completed; no installation was required.", "success");
+                await recordConsoleEvent(botId, "starting", "Launching application process...");
                 await manager.startBot(botId, ownerId);
+                await recordConsoleEvent(botId, "running", "Server marked as running. Application process started successfully.", "success");
             } else {
+                await recordConsoleEvent(botId, "stopping", "Stopping application process...");
                 await manager.stopBot(botId, ownerId);
+                await recordConsoleEvent(botId, "stopped", "Server marked as stopped.", "warning");
             }
         } catch (error) {
+            await recordConsoleEvent(botId, "failed", "Server " + action + " failed: " + (error.message || error), "error");
             await query(
                 "UPDATE bots SET status = 'crashed', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND owner_id = $2",
                 [botId, ownerId]
@@ -130,11 +172,31 @@ async function logs(req, res) {
             req.params.id,
             req.user.id
         );
+        const events = await query(
+            `SELECT e.phase, e.message, e.level, e.created_at
+             FROM server_installation_events e
+             JOIN servers s ON s.id = e.server_id
+             WHERE e.server_id = $1 AND s.owner_id = $2
+             ORDER BY e.id DESC
+             LIMIT 100`,
+            [req.params.id, req.user.id]
+        );
+        const platformLines = events.rows.reverse().map(event => {
+            const timestamp = new Date(event.created_at).toLocaleTimeString();
+            const label = String(event.phase || "system").toUpperCase();
+            return "[" + timestamp + "] [NEXHOST " + label + "] " + event.message;
+        });
+        const applicationOutput = typeof result === "string" ? result : String(result?.logs || "");
+        const combinedLogs = [
+            ...platformLines,
+            applicationOutput ? "[APPLICATION OUTPUT]" : "",
+            applicationOutput
+        ].filter(Boolean).join("\n");
 
         return res.json({
             success: true,
             botId: req.params.id,
-            logs: result
+            logs: combinedLogs || "Waiting for server activity..."
         });
     } catch (error) {
         return handleError(res, error);
