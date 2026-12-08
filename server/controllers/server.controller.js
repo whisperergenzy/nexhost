@@ -291,6 +291,33 @@ async function restartServer(req, res) {
 
 
 
+async function redeployLatestGitHubSource(req, res) {
+    try {
+        const result = await provisioning.enqueueLatestGitHubRedeploy(req.params.id, req.user.id);
+        if (!result) return res.status(404).json({ success: false, message: "Server not found." });
+        const server = await provisioning.getServer(req.params.id, req.user.id);
+        await recordServerActivity(
+            req.user.id, req.params.id, server?.name,
+            "server_redeploy", "Latest GitHub redeploy queued",
+            `Repository: ${result.sourceUrl} · branch: ${result.branch}`, "info"
+        );
+        return res.status(202).json({
+            success: true,
+            message: `Redeployment queued from the latest commit on ${result.branch}. The commit SHA will appear in deployment history when import completes.`,
+            jobId: result.jobId,
+            branch: result.branch
+        });
+    } catch (error) {
+        const status = error.code === "SERVER_GITHUB_SOURCE_REQUIRED" ? 409 :
+            error.code === "SERVER_REDEPLOY_REQUIRES_STOPPED" ||
+            error.code === "SERVER_OPERATION_IN_PROGRESS" ? 409 : 500;
+        return res.status(status).json({
+            success: false,
+            message: error.message || "Unable to queue GitHub redeployment."
+        });
+    }
+}
+
 async function retryServer(req, res) {
     try {
         const result = await provisioning.retryServer(req.params.id, req.user.id);
@@ -405,4 +432,4 @@ async function deleteServer(req, res) {
     }
 }
 
-module.exports = { createServer, listServers, listActivity, getServer, getInstallation, connectGitHubSource, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer, renameServer };
+module.exports = { createServer, listServers, listActivity, getServer, getInstallation, connectGitHubSource, redeployLatestGitHubSource, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer, renameServer };
