@@ -1041,7 +1041,7 @@ function activityTimestamp(value) {
 }
 
 function activitySymbol(eventType, severity) {
-    const symbols = { server_created: "+", server_ready: "✓", source_github: "⑂", source_zip: "⇧", source_imported: "✓", provisioning_failed: "!", server_started: "▶", server_start_failed: "!", server_stopped: "■", server_restarted: "↻", server_retry: "↻", server_renamed: "✎", server_deleted: "×" };
+    const symbols = { server_created: "+", server_ready: "✓", source_github: "⑂", source_zip: "⇧", source_imported: "✓", provisioning_failed: "!", server_started: "▶", server_start_failed: "!", server_crashed: "!", server_stopped: "■", server_restarted: "↻", server_retry: "↻", server_renamed: "✎", server_deleted: "×" };
     return symbols[eventType] || (severity === "error" ? "!" : "•");
 }
 
