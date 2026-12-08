@@ -1852,6 +1852,48 @@ async function copyConsoleOutput(output) {
     }
 }
 
+function updateConsoleStartupProgress(logText) {
+    const panel = $("#console-startup-progress");
+    if (!panel) return;
+
+    const lines = String(logText || "").split(/\r?\n/);
+    let latest = null;
+    for (let index = lines.length - 1; index >= 0; index--) {
+        const match = lines[index].match(/\[NEXHOST ([A-Z]+)\]\s*(.*)$/);
+        if (match) { latest = { phase: match[1].toLowerCase(), message: match[2] || "" }; break; }
+    }
+
+    if (!latest || ["stopped", "stopping"].includes(latest.phase)) {
+        panel.hidden = true;
+        return;
+    }
+
+    const failed = ["failed", "crashed"].includes(latest.phase);
+    const running = latest.phase === "running";
+    const launching = latest.phase === "starting" && /launch/i.test(latest.message);
+    let activeStep = latest.phase === "dependencies" ? 1 : launching ? 2 : running ? 3 : 0;
+    const labels = ["Preparing runtime and checking files", "Installing application dependencies", "Launching the application process", "Server is online"];
+    const title = $("#console-startup-title");
+    const detail = $("#console-startup-detail");
+    const percent = $("#console-startup-percent");
+    const fill = $("#console-startup-fill");
+    if (title) title.textContent = failed ? "Startup failed" : running ? "Startup complete" : "Server startup";
+    if (detail) detail.textContent = failed ? latest.message.replace(/^Server (start|restart) failed:\s*/i, "") : labels[activeStep];
+    if (percent) percent.textContent = failed ? "Error" : (running ? "100%" : [12, 48, 82, 100][activeStep] + "%");
+    if (fill) fill.style.width = failed ? "100%" : (running ? "100%" : [12, 48, 82, 100][activeStep] + "%");
+    panel.classList.toggle("is-failed", failed);
+    panel.classList.toggle("is-complete", running);
+    panel.hidden = false;
+
+    panel.querySelectorAll("[data-progress-step]").forEach(item => {
+        const step = Number(item.dataset.progressStep);
+        item.classList.toggle("is-complete", !failed && (running || step < activeStep));
+        item.classList.toggle("is-current", !failed && !running && step === activeStep);
+        item.classList.toggle("is-pending", !failed && !running && step > activeStep);
+        item.classList.toggle("is-error", failed && step === activeStep);
+    });
+}
+
 async function loadBotLogs() {
     if (logRequestRunning || !activeBotId) return;
 
@@ -1876,6 +1918,7 @@ async function loadBotLogs() {
         currentOutput.innerHTML = renderLogLines(
             result.logs || "No logs available."
         );
+        updateConsoleStartupProgress(result.logs || "");
         currentOutput.scrollTop = currentOutput.scrollHeight;
 
         const status = $("#log-refresh-status");
@@ -2601,6 +2644,19 @@ async function loadDetails() {
                         <button type="button" class="console-restart-btn" data-action="restart" data-id="${botId}">↻ Restart</button>
                         <button type="button" class="console-stop-btn" data-action="stop" data-id="${botId}">■ Stop</button>
                     </div>
+                </section>
+                <section id="console-startup-progress" class="console-startup-progress" aria-live="polite" hidden>
+                    <div class="console-startup-progress-heading">
+                        <div><strong id="console-startup-title">Startup progress</strong><span id="console-startup-detail">Waiting for server activity</span></div>
+                        <span id="console-startup-percent">0%</span>
+                    </div>
+                    <div class="console-startup-track"><span id="console-startup-fill"></span></div>
+                    <ol class="console-startup-steps">
+                        <li data-progress-step="0"><i></i><span>Prepare runtime</span></li>
+                        <li data-progress-step="1"><i></i><span>Install dependencies</span></li>
+                        <li data-progress-step="2"><i></i><span>Launch application</span></li>
+                        <li data-progress-step="3"><i></i><span>Server online</span></li>
+                    </ol>
                 </section>
                 <div class="console-live-grid">
                 <section class="console-terminal-card console-live-output">
