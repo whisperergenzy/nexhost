@@ -239,6 +239,19 @@ module.exports.resources = async function(req, res) {
             req.user.id
         );
 
+        // Resource polling can run while a lifecycle operation is in progress.
+        // Keep its response aligned with the authoritative operation state instead
+        // of exposing the runtime's previous running/stopped snapshot.
+        const operation = lifecycleOperations.get(req.params.id);
+        if (operation) {
+            result.status = operation.status;
+            result.running = false;
+            result.pid = null;
+            result.cpuPercent = null;
+            result.memoryMB = null;
+            result.uptimeSeconds = null;
+        }
+
         return res.json({
             success: true,
             resources: result
