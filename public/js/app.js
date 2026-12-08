@@ -703,7 +703,7 @@ function switchView(view) {
 
     const titles = {
         overview: "Overview",
-        bots: "My Bots",
+        bots: "My Servers",
         deployments: "Deployments",
         account: "Account",
         settings: "Settings",
