@@ -134,6 +134,7 @@ async function showDashboard() {
         // and cannot reopen a server that has since been deleted.
         const savedWorkspace = pendingRefreshWorkspace;
         pendingRefreshWorkspace = null;
+        const refreshRestoreStartedAt = savedWorkspace ? Date.now() : 0;
 
         switchView(savedWorkspace?.view || initialView);
 
@@ -175,6 +176,13 @@ async function showDashboard() {
         }
 
         $("#dashboard").classList.remove("hidden");
+
+        // Keep the dark refresh cover visible briefly so mobile browsers do not
+        // flash the default screen while the restored workspace settles.
+        if (refreshRestoreStartedAt) {
+            const remaining = 650 - (Date.now() - refreshRestoreStartedAt);
+            if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
+        }
         $("#session-loading")?.classList.add("hidden");
 
         if (Number.isFinite(savedWorkspace?.pageScrollY)) {
