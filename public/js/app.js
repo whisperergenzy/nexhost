@@ -698,7 +698,10 @@ function switchView(view) {
     localStorage.setItem("nexhost_current_view", view);
 
     document.querySelectorAll(".nav-item").forEach(button => {
-        button.classList.toggle("active", button.dataset.view === view);
+        const active = button.dataset.view === view;
+        button.classList.toggle("active", active);
+        if (active) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
     });
 
     const titles = {
@@ -811,7 +814,7 @@ function botCard(bot) {
     return `
         <article class="bot-card">
             <div class="bot-card-top">
-                <span class="bot-meta">NODE.JS APPLICATION</span>
+                <span class="bot-meta">APPLICATION SERVER</span>
                 ${statusBadge(status)}
             </div>
             <h3>${name}</h3>
@@ -835,7 +838,7 @@ function renderBots() {
 
     const cards = bots.length
         ? bots.map(botCard).join("")
-        : `<div class="empty-state">No bots yet. Create your first bot to get started.</div>`;
+        : `<div class="empty-state">No servers yet. Create your first server to get started.</div>`;
 
     $("#bot-list").innerHTML = cards;
     $("#recent-bots").innerHTML = bots.length
@@ -1730,7 +1733,7 @@ async function openDetails(id, mode = "logs") {
     saveRefreshWorkspace();
 
     const bot = bots.find(item => item.id === id);
-    $("#details-title").textContent = bot ? bot.name : "Bot details";
+    $("#details-title").textContent = bot ? bot.name : "Server details";
     $("#details-modal").classList.remove("hidden");
 
     document.querySelectorAll(".detail-tab").forEach(button => {
