@@ -511,7 +511,30 @@ const MIGRATIONS = [
             `);
         }
     },
+,
 
+    {
+        version: 20,
+        name: "persistent server activity center",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS server_activity_events (
+                    id BIGSERIAL PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    server_id TEXT,
+                    server_name TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    severity TEXT NOT NULL DEFAULT 'info'
+                        CHECK (severity IN ('info', 'success', 'warning', 'error')),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_server_activity_owner_created
+                    ON server_activity_events(owner_id, created_at DESC);
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {
