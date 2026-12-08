@@ -4432,3 +4432,30 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 :root[data-theme="light"] .bot-terminal-form input { background: #0a1018; color: #e2e8f0; }
 :root[data-theme="light"] .fm-editor-toolbar { background: #eef2f7; }
 :root[data-theme="light"] .fm-editor-toolbar strong { color: #263247 !important; }
+
+
+/* GitHub redeploy controls in deployment history cards */
+.bot-git-deployment {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 7px 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--panel2);
+    min-width: 0;
+}
+.bot-commit {
+    color: var(--text);
+    font: 600 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+    overflow-wrap: anywhere;
+}
+.bot-actions button[data-redeploy-latest] {
+    border-color: var(--accent);
+}
+.bot-actions button[data-redeploy-latest]:disabled {
+    opacity: .55;
+    cursor: not-allowed;
+}
