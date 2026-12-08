@@ -1493,6 +1493,7 @@ async function processAction(id, action) {
             finalStatus = String(statusResult.process?.status || "unknown").toLowerCase();
 
             if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
+                await loadBotLogs();
                 const current = $("#console-process-status");
                 if (current) {
                     current.textContent = "● " + finalStatus.toUpperCase();
@@ -2611,8 +2612,8 @@ async function loadDetails() {
                             <button class="small-btn" data-log-action="clear">Clear</button>
                         </div>
                     </div>
-                    <pre class="log-output" aria-live="polite"></pre>
-                    <div class="console-stream-status"><i></i> Console active · Streaming live logs</div>
+                    <pre class="log-output" aria-live="polite">Waiting for server activity...</pre>
+                    <div class="console-stream-status"><i></i> Platform events and application output · Auto-follow enabled</div>
                 </section>
                 <aside class="console-resource-rail">
                     <div id="console-resource-grid" class="console-metric-grid">
