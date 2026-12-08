@@ -182,6 +182,17 @@ async function enqueueGitHubSource(serverId, ownerId, sourceUrl, sourceBranch = 
 }
 
 
+async function getGitHubRedeploySource(serverId, ownerId) {
+    const result = await query(`
+        SELECT source_type, source_url, source_branch,
+               source_token_iv, source_token_auth_tag, source_token_ciphertext,
+               status
+        FROM servers
+        WHERE id = $1 AND owner_id = $2
+    `, [serverId, ownerId]);
+    return result.rows[0] || null;
+}
+
 async function enqueueLatestGitHubRedeploy(serverId, ownerId) {
     return withTransaction(async client => {
         const result = await client.query(`
@@ -299,5 +310,6 @@ module.exports = {
     enqueueZipSource,
     enqueueGitHubSource,
     enqueueLatestGitHubRedeploy,
+    getGitHubRedeploySource,
     retryServer
 };
