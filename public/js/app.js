@@ -1137,19 +1137,30 @@ async function redeployLatest(serverId, button) {
         return;
     }
     const branch = bot.source_branch || bot.last_git_branch || "main";
-    if (!confirm(`Redeploy the latest commit from ${branch}? The server must be stopped. The new source will replace the current application files.`)) return;
     if (button) {
         button.disabled = true;
-        button.textContent = "Queueing redeploy…";
+        button.textContent = "Checking GitHub…";
     }
     try {
+        const preview = await api("/servers/" + encodeURIComponent(serverId) + "/redeploy-preview");
+        const commit = preview.commit || {};
+        const shortSha = String(commit.commitSha || "").slice(0, 7);
+        const details = [
+            `Branch: ${commit.branch || branch}`,
+            `Commit: ${shortSha || "Unavailable"}`,
+            commit.commitMessage ? `Message: ${commit.commitMessage}` : "",
+            commit.author ? `Author: ${commit.author}` : ""
+        ].filter(Boolean).join("\\n");
+        if (!confirm(`Redeploy this GitHub commit?\\n\\n${details}\\n\\nThe server must be stopped. Its current application files will be replaced.`)) return;
+        if (button) button.textContent = "Queueing redeploy…";
         const result = await api("/servers/" + encodeURIComponent(serverId) + "/redeploy", {
             method: "POST"
         });
-        notify(result.message || "Latest GitHub redeployment queued.");
+        notify(result.message || `Redeployment queued for commit ${shortSha}.`);
         await Promise.all([loadBots(), loadServers()]);
     } catch (error) {
         notify(error.message || "Unable to redeploy the latest GitHub commit.");
+    } finally {
         if (button) {
             button.disabled = false;
             button.textContent = "↻ Redeploy latest";
