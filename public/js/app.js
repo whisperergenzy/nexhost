@@ -1150,8 +1150,8 @@ async function redeployLatest(serverId, button) {
             `Commit: ${shortSha || "Unavailable"}`,
             commit.commitMessage ? `Message: ${commit.commitMessage}` : "",
             commit.author ? `Author: ${commit.author}` : ""
-        ].filter(Boolean).join("\\n");
-        if (!confirm(`Redeploy this GitHub commit?\\n\\n${details}\\n\\nThe server must be stopped. Its current application files will be replaced.`)) return;
+        ].filter(Boolean).join("\n");
+        if (!confirm(`Redeploy this GitHub commit?\n\n${details}\n\nThe server must be stopped. Its current application files will be replaced.`)) return;
         if (button) button.textContent = "Queueing redeploy…";
         const result = await api("/servers/" + encodeURIComponent(serverId) + "/redeploy", {
             method: "POST"
