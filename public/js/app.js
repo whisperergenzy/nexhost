@@ -1412,7 +1412,8 @@ async function processAction(id, action) {
     }
 
     processAction.running = true;
-    const currentStatus = $("#console-process-status")?.textContent || "";
+    processAction.botId = id;
+    processAction.action = action;
     const transitional = action === "start" ? "STARTING" : action === "stop" ? "STOPPING" : "RESTARTING";
     const statusElement = $("#console-process-status");
     if (statusElement) {
@@ -1445,7 +1446,8 @@ async function processAction(id, action) {
                     current.classList.toggle("online", finalStatus === "running");
                     current.classList.toggle("offline", finalStatus !== "running");
                 }
-                updateConsoleProcessControls(finalStatus);
+                const stillTransitioning = ["starting", "restarting", "stopping"].includes(finalStatus);
+                updateConsoleProcessControls(finalStatus, stillTransitioning ? action : null);
             }
 
             if (!["starting", "restarting", "stopping"].includes(finalStatus)) break;
@@ -1471,7 +1473,11 @@ async function processAction(id, action) {
             await loadBotConsoleResources();
         }
     } finally {
-        processAction.running = false;
+        if (processAction.botId === id) {
+            processAction.running = false;
+            processAction.botId = null;
+            processAction.action = null;
+        }
         if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
             await loadBotConsoleResources();
         }
@@ -2055,12 +2061,17 @@ async function loadBotConsoleResources() {
             '</strong><small>Resident memory · container limit not reported</small></article>';
         const processStatus = $("#console-process-status");
         const displayedStatus = running ? "RUNNING" : String(resource.status || "OFFLINE").toUpperCase();
-        if (processStatus) {
-            processStatus.textContent = "● " + displayedStatus;
-            processStatus.classList.toggle("online", running);
-            processStatus.classList.toggle("offline", !running);
+        const lifecycleActionActive = processAction.running && processAction.botId === botId;
+        // A late resource response must never overwrite the lifecycle poll's
+        // newer STARTING / STOPPING / RESTARTING state.
+        if (!lifecycleActionActive) {
+            if (processStatus) {
+                processStatus.textContent = "● " + displayedStatus;
+                processStatus.classList.toggle("online", running);
+                processStatus.classList.toggle("offline", !running);
+            }
+            updateConsoleProcessControls(displayedStatus);
         }
-        updateConsoleProcessControls(displayedStatus);
         const serverName = $("#console-server-name");
         const serverEntry = $("#console-server-entry");
         const serverPid = $("#console-server-pid");
