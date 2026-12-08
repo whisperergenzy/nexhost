@@ -129,38 +129,57 @@ async function showDashboard() {
                 ? savedView
                 : "overview";
 
-        // Restore the exact workspace synchronously before revealing it. The
-        // brief loading cover prevents the default Overview from flashing.
+        // Restore the last screen while the loading cover is still visible.
+        // Load server records first so a restored workspace has its real title
+        // and cannot reopen a server that has since been deleted.
         const savedWorkspace = pendingRefreshWorkspace;
         pendingRefreshWorkspace = null;
+
+        switchView(savedWorkspace?.view || initialView);
+
         if (savedWorkspace) {
-            if (typeof savedWorkspace.botId === "string") activeBotId = savedWorkspace.botId;
+            fileManagerPath = typeof savedWorkspace.fileManagerPath === "string" ? savedWorkspace.fileManagerPath : "";
+            editingFilePath = typeof savedWorkspace.editingFilePath === "string" ? savedWorkspace.editingFilePath : "";
             if (["logs", "terminal", "files", "deployments", "environment"].includes(savedWorkspace.detailMode)) {
                 detailMode = savedWorkspace.detailMode;
             }
-            fileManagerPath = typeof savedWorkspace.fileManagerPath === "string" ? savedWorkspace.fileManagerPath : "";
-            editingFilePath = typeof savedWorkspace.editingFilePath === "string" ? savedWorkspace.editingFilePath : "";
         }
 
-        switchView(savedWorkspace?.view || initialView);
+        await Promise.all([loadBots(), loadServers()]);
+
+        const restoreBotId = savedWorkspace?.detailsOpen !== false &&
+            typeof savedWorkspace?.botId === "string" &&
+            bots.some(bot => bot.id === savedWorkspace.botId)
+                ? savedWorkspace.botId
+                : null;
+
+        if (restoreBotId) {
+            try {
+                await openDetails(restoreBotId, detailMode);
+                if (detailMode === "files" && editingFilePath) {
+                    await openFileEditor(editingFilePath);
+                }
+                const detailsContent = $("#details-content");
+                if (detailsContent && Number.isFinite(savedWorkspace.detailsScrollTop)) {
+                    detailsContent.scrollTop = Math.max(0, savedWorkspace.detailsScrollTop);
+                }
+            } catch (error) {
+                console.error("[WORKSPACE] Restore failed:", error);
+                $("#details-modal")?.classList.add("hidden");
+                activeBotId = null;
+                editingFilePath = "";
+            }
+        } else {
+            activeBotId = null;
+            editingFilePath = "";
+        }
+
         $("#dashboard").classList.remove("hidden");
         $("#session-loading")?.classList.add("hidden");
 
-        if (savedWorkspace?.botId) {
-            // Open the previous server workspace immediately; its data refreshes
-            // in place and must not delay access to the rest of the dashboard.
-            openDetails(savedWorkspace.botId, detailMode).then(() => {
-                if (detailMode === "files" && editingFilePath) {
-                    return openFileEditor(editingFilePath);
-                }
-            }).catch(error => {
-                console.error("[WORKSPACE] Restore failed:", error);
-            });
+        if (Number.isFinite(savedWorkspace?.pageScrollY)) {
+            requestAnimationFrame(() => window.scrollTo(0, Math.max(0, savedWorkspace.pageScrollY)));
         }
-
-        Promise.all([loadBots(), loadServers()]).catch(error => {
-            console.error("[DASHBOARD] Background data refresh failed:", error);
-        });
     } catch (error) {
         console.error("[ACCOUNT]", error);
         $("#session-loading")?.classList.add("hidden");
@@ -2267,12 +2286,16 @@ async function importEnvironmentFile(file) {
 const REFRESH_WORKSPACE_KEY = "nexhost_refresh_workspace";
 function saveRefreshWorkspace() {
     try {
+        const detailsOpen = !$("#details-modal")?.classList.contains("hidden");
         sessionStorage.setItem(REFRESH_WORKSPACE_KEY, JSON.stringify({
             view: localStorage.getItem("nexhost_current_view") || "overview",
-            botId: activeBotId,
+            botId: detailsOpen ? activeBotId : null,
+            detailsOpen,
             detailMode,
             fileManagerPath,
-            editingFilePath
+            editingFilePath,
+            pageScrollY: window.scrollY || document.documentElement.scrollTop || 0,
+            detailsScrollTop: detailsOpen ? ($("#details-content")?.scrollTop || 0) : 0
         }));
     } catch (_) {}
 }
@@ -2823,7 +2846,10 @@ document.addEventListener("click", async event => {
     if (nav) closeMobileNav();
 
     const close = event.target.closest("[data-close]");
-    if (close) $(`#${close.dataset.close}`).classList.add("hidden");
+    if (close) {
+        $(`#${close.dataset.close}`).classList.add("hidden");
+        if (close.dataset.close === "details-modal") saveRefreshWorkspace();
+    }
 
     const detailTab = event.target.closest("[data-detail]");
     if (detailTab) {
