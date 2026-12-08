@@ -1034,12 +1034,47 @@ function renderServers() {
     }).join("");
 }
 
+function activityTimestamp(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "Time unavailable";
+    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
+function activitySymbol(eventType, severity) {
+    const symbols = { server_created: "+", source_github: "⑂", source_zip: "⇧", server_started: "▶", server_start_failed: "!", server_stopped: "■", server_restarted: "↻", server_retry: "↻", server_renamed: "✎", server_deleted: "×" };
+    return symbols[eventType] || (severity === "error" ? "!" : "•");
+}
+
+async function loadActivity() {
+    const target = $("#server-activity-list");
+    if (!target) return;
+    try {
+        const result = await api("/servers/activity?limit=12");
+        const events = result.events || [];
+        if (!events.length) {
+            target.innerHTML = '<div class="activity-empty"><span aria-hidden="true">◷</span><strong>No activity yet</strong><p class="muted">Server creation and management events will appear here.</p></div>';
+            return;
+        }
+        target.innerHTML = events.map(item => {
+            const severity = ["success", "warning", "error"].includes(item.severity) ? item.severity : "info";
+            return '<article class="activity-item">' +
+                '<span class="activity-marker ' + severity + '" aria-hidden="true">' + escapeHTML(activitySymbol(item.event_type, severity)) + '</span>' +
+                '<div class="activity-copy"><div class="activity-title-row"><strong>' + escapeHTML(item.title) + '</strong><time datetime="' + escapeHTML(item.created_at) + '">' + escapeHTML(activityTimestamp(item.created_at)) + '</time></div>' +
+                '<span class="activity-server">' + escapeHTML(item.server_name) + '</span>' +
+                (item.description ? '<p>' + escapeHTML(item.description) + '</p>' : '') +
+                '</div></article>';
+        }).join("");
+    } catch (error) {
+        target.innerHTML = '<div class="activity-empty"><strong>Activity is temporarily unavailable</strong><p class="muted">' + escapeHTML(error.message) + '</p><button type="button" class="text-btn" id="retry-activity-btn">Try again</button></div>';
+    }
+}
 async function loadServers() {
     try {
         const result = await api("/servers");
         const previous = new Map(servers.map(server => [server.id, server.status]));
         servers = result.servers || [];
         renderServers();
+        loadActivity().catch(error => console.error("[ACTIVITY]", error));
         for (const server of servers) {
             const previousStatus = previous.get(server.id);
             if (server.status === "awaiting_source" &&
@@ -2748,6 +2783,11 @@ function toggleMobileNav() {
 }
 
 document.addEventListener("click", async event => {
+    if (event.target.closest("#refresh-activity-btn, #retry-activity-btn")) {
+        await loadActivity();
+        return;
+    }
+
     const supportButton = event.target.closest("[data-contact-support]");
     if (supportButton) {
         event.preventDefault();
