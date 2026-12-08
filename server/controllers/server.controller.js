@@ -258,11 +258,13 @@ async function retryServer(req, res) {
 
 async function renameServer(req, res) {
     const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
-    if (
-        name.length < 3 ||
-        name.length > 80 ||
-        /[\\/\\\\\\0-\\x1f]/.test(name)
-    ) {
+    const hasInvalidCharacter = name.includes("/") ||
+        name.includes("\\") ||
+        Array.from(name).some(character => {
+            const code = character.charCodeAt(0);
+            return code < 32 || code === 127;
+        });
+    if (name.length < 3 || name.length > 80 || hasInvalidCharacter) {
         return res.status(400).json({
             success: false,
             message: "Server name must be 3–80 characters and cannot contain path separators or control characters."
