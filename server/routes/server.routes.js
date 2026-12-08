@@ -21,6 +21,7 @@ router.post("/:id/start", botMutationLock, controller.startServer);
 router.post("/:id/stop", botMutationLock, controller.stopServer);
 router.post("/:id/restart", botMutationLock, controller.restartServer);
 router.post("/:id/retry", botMutationLock, controller.retryServer);
+router.post("/:id/redeploy", botMutationLock, controller.redeployLatestGitHubSource);
 router.delete("/:id", botMutationLock, controller.deleteServer);
 router.patch("/:id", botMutationLock, controller.renameServer);
 router.post("/:id/source/github", controller.connectGitHubSource);
