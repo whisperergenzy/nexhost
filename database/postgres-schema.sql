@@ -195,4 +195,19 @@ CREATE INDEX IF NOT EXISTS idx_restricted_emails_active
     ON restricted_emails(created_at DESC)
     WHERE released_at IS NULL;
 
+CREATE TABLE IF NOT EXISTS server_activity_events (
+    id BIGSERIAL PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    server_id TEXT,
+    server_name TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    severity TEXT NOT NULL DEFAULT 'info'
+        CHECK (severity IN ('info', 'success', 'warning', 'error')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_server_activity_owner_created
+    ON server_activity_events(owner_id, created_at DESC);
+
 -- Migration versions are recorded individually by postgres-migrations.js.
