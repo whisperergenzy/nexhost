@@ -119,7 +119,7 @@ async function getGitHubBranchCommit(repoUrl, branch = "main", token = "") {
     if (typeof branch !== "string" || !branch.trim() || branch.length > 255) {
         throw new Error("Invalid Git branch.");
     }
-    if (/[\\u0000-\\u0020\\u007f]/.test(branch)) {
+    if (/[\u0000-\u0020\u007f]/.test(branch)) {
         throw new Error("Git branch contains invalid characters.");
     }
     if (typeof token !== "string" || token.length > 500) {
@@ -144,7 +144,7 @@ async function getGitHubBranchCommit(repoUrl, branch = "main", token = "") {
         repoUrl: `https://github.com/${owner}/${repo}`,
         branch: cleanBranch,
         commitSha: commit.sha,
-        commitMessage: String(commit.commit?.message || "").split("\\n")[0].slice(0, 180),
+        commitMessage: String(commit.commit?.message || "").split(/\r?\n/)[0].slice(0, 180),
         committedAt: commit.commit?.committer?.date || commit.commit?.author?.date || null,
         author: String(commit.commit?.author?.name || commit.author?.login || "Unknown").slice(0, 80)
     };
