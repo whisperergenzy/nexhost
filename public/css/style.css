@@ -4459,3 +4459,27 @@ button:disabled { cursor: not-allowed; opacity: .55; }
     opacity: .55;
     cursor: not-allowed;
 }
+
+/* Event-driven server startup progress */
+.console-startup-progress{margin:14px 0;padding:15px 16px;border:1px solid var(--border);border-radius:12px;background:var(--panel);}
+.console-startup-progress[hidden]{display:none!important}
+.console-startup-progress-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.console-startup-progress-heading>div{display:grid;gap:4px;min-width:0}
+.console-startup-progress-heading strong{font-size:13px;color:var(--text)}
+.console-startup-progress-heading span{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+#console-startup-percent{font-size:12px;font-weight:800;color:var(--accent);white-space:nowrap}
+.console-startup-track{height:6px;overflow:hidden;border-radius:99px;background:var(--border)}
+.console-startup-track>span{display:block;width:0;height:100%;border-radius:inherit;background:var(--accent);transition:width .25s ease}
+.console-startup-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:13px 0 0;padding:0;list-style:none}
+.console-startup-steps li{display:flex;align-items:center;gap:6px;min-width:0;color:var(--muted);font-size:10px;line-height:1.35}
+.console-startup-steps li i{width:8px;height:8px;flex:0 0 8px;border:1px solid var(--muted);border-radius:50%;background:transparent}
+.console-startup-steps li.is-current{color:var(--text);font-weight:750}
+.console-startup-steps li.is-current i{border-color:var(--accent);background:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+.console-startup-steps li.is-complete{color:#22a06b}
+.console-startup-steps li.is-complete i{border-color:#22a06b;background:#22a06b}
+.console-startup-progress.is-complete #console-startup-percent{color:#22a06b}
+.console-startup-progress.is-complete .console-startup-track>span{background:#22a06b}
+.console-startup-progress.is-failed{border-color:#dc6262}
+.console-startup-progress.is-failed #console-startup-percent,.console-startup-steps li.is-error{color:#dc6262}
+.console-startup-progress.is-failed .console-startup-track>span{background:#dc6262}
+@media(max-width:600px){.console-startup-progress{padding:12px}.console-startup-steps{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:10px}.console-startup-steps li{font-size:10px}}
