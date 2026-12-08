@@ -1006,7 +1006,7 @@ function renderServers() {
                     </div>
                 </div>
                 <div class="server-card-meta">
-                    <span>${escapeHTML(server.application_type.toUpperCase())}</span>
+                    <span>SERVER</span>
                     <span>·</span>
                     <span>${server.runtime === "python" ? "Python" : "Node.js"}</span>
                     <span>·</span>
