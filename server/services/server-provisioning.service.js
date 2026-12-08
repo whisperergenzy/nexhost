@@ -298,5 +298,6 @@ module.exports = {
     getInstallation,
     enqueueZipSource,
     enqueueGitHubSource,
+    enqueueLatestGitHubRedeploy,
     retryServer
 };
