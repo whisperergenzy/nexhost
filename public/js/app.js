@@ -810,6 +810,18 @@ function botCard(bot) {
     const id = escapeHTML(bot.id);
     const name = escapeHTML(bot.name);
     const status = escapeHTML(bot.status);
+    const isGitHub = bot.source_type === "github";
+    const commit = typeof bot.last_git_commit_sha === "string" ? bot.last_git_commit_sha : "";
+    const shortCommit = commit ? commit.slice(0, 7) : "";
+    const branch = bot.last_git_branch || bot.source_branch || "main";
+    const redeployBusy = ["queued", "provisioning", "installing"].includes(String(bot.server_status || "").toLowerCase());
+    const canRedeploy = isGitHub && bot.status === "stopped" && !redeployBusy;
+    const gitDetails = isGitHub
+        ? `<div class="bot-git-deployment">
+            <span class="bot-meta">GITHUB · ${escapeHTML(branch)}</span>
+            <span class="bot-commit" title="${escapeHTML(commit || "No successful Git deployment recorded yet")}">${shortCommit ? "Commit " + escapeHTML(shortCommit) : "No deployed commit yet"}</span>
+        </div>`
+        : "";
 
     return `
         <article class="bot-card">
@@ -820,8 +832,10 @@ function botCard(bot) {
             <h3>${name}</h3>
             <div class="bot-meta">Entry: ${escapeHTML(bot.entry_file)}</div>
             <div class="bot-meta">Created: ${escapeHTML(bot.created_at)}</div>
+            ${gitDetails}
 
             <div class="bot-actions">
+                ${isGitHub ? `<button class="small-btn primary" data-redeploy-latest="${id}" ${canRedeploy ? "" : "disabled"} title="${canRedeploy ? "Fetch and deploy the latest commit from the connected GitHub branch" : redeployBusy ? "A server operation is in progress" : "Stop the server before redeploying"}>${redeployBusy ? "Redeploy queued…" : "↻ Redeploy latest"}</button>` : ""}
                 <button class="small-btn" data-action="deployments" data-id="${id}">History</button>
             </div>
         </article>
@@ -1112,6 +1126,34 @@ async function deleteServer(serverId) {
         await loadServers();
     } catch (error) {
         notify(error.message);
+    }
+}
+
+async function redeployLatest(serverId, button) {
+    if (!serverId) return;
+    const bot = bots.find(item => item.id === serverId);
+    if (!bot || bot.source_type !== "github") {
+        notify("No GitHub source is connected to this server.");
+        return;
+    }
+    const branch = bot.source_branch || bot.last_git_branch || "main";
+    if (!confirm(`Redeploy the latest commit from ${branch}? The server must be stopped. The new source will replace the current application files.`)) return;
+    if (button) {
+        button.disabled = true;
+        button.textContent = "Queueing redeploy…";
+    }
+    try {
+        const result = await api("/servers/" + encodeURIComponent(serverId) + "/redeploy", {
+            method: "POST"
+        });
+        notify(result.message || "Latest GitHub redeployment queued.");
+        await Promise.all([loadBots(), loadServers()]);
+    } catch (error) {
+        notify(error.message || "Unable to redeploy the latest GitHub commit.");
+        if (button) {
+            button.disabled = false;
+            button.textContent = "↻ Redeploy latest";
+        }
     }
 }
 
@@ -2854,6 +2896,11 @@ document.addEventListener("click", async event => {
     const retryButton = event.target.closest("[data-server-retry]");
     if (retryButton) {
         retryServerInstallation(retryButton.dataset.serverRetry);
+        return;
+    }
+    const redeployButton = event.target.closest("[data-redeploy-latest]");
+    if (redeployButton) {
+        redeployLatest(redeployButton.dataset.redeployLatest, redeployButton);
         return;
     }
     const deleteButton = event.target.closest("[data-server-delete]");
