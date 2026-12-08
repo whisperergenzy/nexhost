@@ -4,7 +4,7 @@ const path = require("node:path");
 const storage = require("../../storage/paths");
 const provisioning = require("../services/server-provisioning.service");
 const resourceQuotaService = require("../services/resource-quota.service");
-const { query } = require("../../database/postgres");
+const { query, withTransaction } = require("../../database/postgres");
 const runtimeManager = require("../runtimes");
 const botDeletionService = require("../services/bot-deletion.service");
 const botConfigService = require("../services/bot-config.service");
@@ -257,24 +257,75 @@ async function retryServer(req, res) {
 }
 
 async function renameServer(req, res) {
+    const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+    if (
+        name.length < 3 ||
+        name.length > 80 ||
+        /[\\/\\\\\\0-\\x1f]/.test(name)
+    ) {
+        return res.status(400).json({
+            success: false,
+            message: "Server name must be 3–80 characters and cannot contain path separators or control characters."
+        });
+    }
+
     try {
-        const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
-        if (name.length < 3 || name.length > 80 || /[\\/\\\\\\0-\\x1f]/.test(name)) {
-            return res.status(400).json({ success: false, message: "Server name must be 3–80 characters and cannot contain path separators or control characters." });
+        const server = await withTransaction(async client => {
+            const existing = await client.query(
+                "SELECT id, bot_id FROM servers WHERE id = $1 AND owner_id = $2 FOR UPDATE",
+                [req.params.id, req.user.id]
+            );
+            const current = existing.rows[0];
+            if (!current) return null;
+
+            const botResult = await client.query(
+                "UPDATE bots SET name = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND owner_id = $3 RETURNING id",
+                [name, current.bot_id, req.user.id]
+            );
+            if (!botResult.rowCount) {
+                const error = new Error("Server application record was not found.");
+                error.code = "SERVER_BOT_RECORD_MISSING";
+                throw error;
+            }
+
+            const result = await client.query(
+                "UPDATE servers SET name = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND owner_id = $3 RETURNING id, name",
+                [name, req.params.id, req.user.id]
+            );
+            return result.rows[0] || null;
+        });
+
+        if (!server) {
+            return res.status(404).json({
+                success: false,
+                message: "Server not found."
+            });
         }
-        const botResult = await query(
-            "UPDATE bots SET name = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND owner_id = $3 RETURNING id",
-            [name, req.params.id, req.user.id]
-        );
-        if (!botResult.rowCount) return res.status(404).json({ success: false, message: "Server not found." });
-        const result = await query(
-            "UPDATE servers SET name = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND owner_id = $3 RETURNING id, name",
-            [name, req.params.id, req.user.id]
-        );
-        return res.json({ success: true, message: "Server renamed.", server: result.rows[0] });
+
+        return res.json({
+            success: true,
+            message: "Server renamed.",
+            server
+        });
     } catch (error) {
+        if (error.code === "23505") {
+            return res.status(409).json({
+                success: false,
+                message: "You already have a server with that name. Choose a different name."
+            });
+        }
+        if (error.code === "SERVER_BOT_RECORD_MISSING") {
+            console.error("[SERVER RENAME]", error.message);
+            return res.status(409).json({
+                success: false,
+                message: "This server's application record is inconsistent. Contact support before retrying."
+            });
+        }
         console.error("[SERVER RENAME]", error.message);
-        return res.status(500).json({ success: false, message: "Unable to rename server." });
+        return res.status(500).json({
+            success: false,
+            message: "Unable to rename server."
+        });
     }
 }
 
