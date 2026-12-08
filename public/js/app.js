@@ -11,6 +11,10 @@ let activeBotId = null;
 let detailMode = "logs";
 let logAutoRefresh = true;
 let logRequestRunning = false;
+let consoleAutoFollow = true;
+let consoleLogQuery = "";
+let consoleLogLevel = "all";
+let consoleRawLogText = "";
 let toastTimer;
 
 const $ = selector => document.querySelector(selector);
@@ -1894,6 +1898,21 @@ function updateConsoleStartupProgress(logText) {
     });
 }
 
+function renderFilteredConsoleLogs() {
+    const output = $("#details-content").querySelector(".log-output");
+    if (!output) return;
+    const query = consoleLogQuery.trim().toLowerCase();
+    const filtered = String(consoleRawLogText || "").split(/\r?\n/).filter(line => {
+        if (query && !line.toLowerCase().includes(query)) return false;
+        if (consoleLogLevel === "errors" && !/\b(error|fatal|exception|uncaught|failed)\b/i.test(line)) return false;
+        if (consoleLogLevel === "warnings" && !/\b(warn|warning)\b/i.test(line)) return false;
+        if (consoleLogLevel === "platform" && !/\[NEXHOST [A-Z]+\]/.test(line)) return false;
+        if (consoleLogLevel === "application" && /\[NEXHOST [A-Z]+\]/.test(line)) return false;
+        return true;
+    });
+    output.innerHTML = renderLogLines(filtered.join("\n") || "No matching log lines.");
+    if (consoleAutoFollow) output.scrollTop = output.scrollHeight;
+}
 async function loadBotLogs() {
     if (logRequestRunning || !activeBotId) return;
 
@@ -1915,18 +1934,18 @@ async function loadBotLogs() {
         const currentOutput = $("#details-content").querySelector(".log-output");
         if (!currentOutput) return;
 
-        currentOutput.innerHTML = renderLogLines(
-            result.logs || "No logs available."
-        );
-        updateConsoleStartupProgress(result.logs || "");
-        currentOutput.scrollTop = currentOutput.scrollHeight;
+        consoleRawLogText = result.logs || "No logs available.";
+        renderFilteredConsoleLogs();
+        updateConsoleStartupProgress(consoleRawLogText);
 
         const status = $("#log-refresh-status");
         if (status) {
-            status.textContent = logAutoRefresh
-                ? "Auto-refresh: ON"
-                : "Auto-refresh: PAUSED";
+            status.textContent = logAutoRefresh ? "AUTO-REFRESH: ON" : "AUTO-REFRESH: PAUSED";
         }
+        const refreshButton = $("#console-refresh-toggle");
+        if (refreshButton) refreshButton.textContent = logAutoRefresh ? "Pause" : "Resume";
+        const followButton = $("#console-follow-toggle");
+        if (followButton) followButton.textContent = consoleAutoFollow ? "Follow: ON" : "Follow: OFF";
     } catch (error) {
         if (activeBotId === botId) {
             const status = $("#log-refresh-status");
@@ -2664,9 +2683,21 @@ async function loadDetails() {
                         <span><i class="console-terminal-dot"></i> LIVE CONSOLE</span>
                         <span id="log-refresh-status">● AUTO-REFRESH: ON</span>
                         <div class="log-controls">
-                            <button class="small-btn" data-log-action="copy" title="Copy console logs to clipboard">Copy logs</button>
+                            <button id="console-refresh-toggle" class="small-btn" data-log-action="refresh-toggle" aria-pressed="false">Pause</button>
+                            <button id="console-follow-toggle" class="small-btn" data-log-action="follow-toggle" aria-pressed="true">Follow: ON</button>
+                            <button class="small-btn" data-log-action="copy" title="Copy visible console logs to clipboard">Copy logs</button>
                             <button class="small-btn" data-log-action="clear">Clear</button>
                         </div>
+                    </div>
+                    <div class="console-log-tools">
+                        <input id="console-log-search" type="search" placeholder="Search console output…" aria-label="Search console output">
+                        <select id="console-log-level" aria-label="Filter console output">
+                            <option value="all">All output</option>
+                            <option value="errors">Errors</option>
+                            <option value="warnings">Warnings</option>
+                            <option value="platform">Platform events</option>
+                            <option value="application">Application output</option>
+                        </select>
                     </div>
                     <pre class="log-output" aria-live="polite">Waiting for server activity...</pre>
                     <div class="console-stream-status"><i></i> Platform events and application output · Auto-follow enabled</div>
@@ -2906,6 +2937,20 @@ function toggleMobileNav() {
     }
 }
 
+document.addEventListener("input", event => {
+    if (event.target.id === "console-log-search") {
+        consoleLogQuery = event.target.value || "";
+        renderFilteredConsoleLogs();
+    }
+});
+
+document.addEventListener("change", event => {
+    if (event.target.id === "console-log-level") {
+        consoleLogLevel = event.target.value || "all";
+        renderFilteredConsoleLogs();
+    }
+});
+
 document.addEventListener("click", async event => {
     if (event.target.closest("#refresh-activity-btn, #retry-activity-btn")) {
         await loadActivity();
@@ -3136,7 +3181,22 @@ document.addEventListener("click", async event => {
     if (logAction) {
         const action = logAction.dataset.logAction;
 
-        if (action === "copy") {
+        if (action === "refresh-toggle") {
+            logAutoRefresh = !logAutoRefresh;
+            logAction.textContent = logAutoRefresh ? "Pause" : "Resume";
+            logAction.setAttribute("aria-pressed", String(!logAutoRefresh));
+            const status = $("#log-refresh-status");
+            if (status) status.textContent = logAutoRefresh ? "AUTO-REFRESH: ON" : "AUTO-REFRESH: PAUSED";
+            if (logAutoRefresh) loadBotLogs();
+        } else if (action === "follow-toggle") {
+            consoleAutoFollow = !consoleAutoFollow;
+            logAction.textContent = consoleAutoFollow ? "Follow: ON" : "Follow: OFF";
+            logAction.setAttribute("aria-pressed", String(consoleAutoFollow));
+            if (consoleAutoFollow) {
+                const output = $("#details-content").querySelector(".log-output");
+                if (output) output.scrollTop = output.scrollHeight;
+            }
+        } else if (action === "copy") {
             await copyConsoleOutput($("#details-content").querySelector(".log-output"));
         } else if (action === "clear") {
             logRequestRunning = true;
@@ -3144,6 +3204,7 @@ document.addEventListener("click", async event => {
             try {
                 await api(`/bots/${encodeURIComponent(activeBotId)}/logs`, { method: "DELETE" });
                 const output = $("#details-content").querySelector(".log-output");
+                consoleRawLogText = "";
                 if (output) output.textContent = "";
                 const status = $("#log-refresh-status");
                 if (status) status.textContent = "LOGS CLEARED";
