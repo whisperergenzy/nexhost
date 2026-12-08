@@ -4121,3 +4121,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
     .detail-tab { padding: 8px 9px; font-size: 10px; }
     .deployment-row { gap: 8px; }
 }
+
+.help-icon svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+.welcome-symbol .welcome-mark { width: 66px; height: 66px; }
+@media (max-width: 800px) { .welcome-symbol .welcome-mark { width: 48px; height: 48px; } }
