@@ -2446,7 +2446,7 @@ function renderFileList(files) {
                     <button class="fm-file-open"
                         data-fm-action="${file.type === "directory" ? "open-folder" : "open-file"}"
                         data-name="${escapeHTML(file.name)}">
-                        <span>${file.type === "directory" ? "📁" : "📄"}</span>
+                        <span class="fm-file-icon" aria-hidden="true">${file.type === "directory" ? '<svg viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h5l2 2h8A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M6 3.75h8l4 4v12.5H6z"/><path d="M14 3.75v4h4M9 13h6M9 16h6"/></svg>'}</span>
                         <span>${escapeHTML(file.name)}</span>
                     </button>
                     <span class="fm-file-size">
@@ -2525,7 +2525,7 @@ async function loadDetails() {
                             <span id="console-process-status" class="console-live-state">CHECKING</span>
                         </div>
                         <div class="console-server-meta">
-                            <span>NODE.JS SERVER</span>
+                            <span>APPLICATION SERVER</span>
                             <span>Entry: <strong id="console-server-entry">--</strong></span>
                             <span>PID: <strong id="console-server-pid">--</strong></span>
                             <span>Uptime: <strong id="console-server-uptime">--</strong></span>
@@ -2581,8 +2581,8 @@ async function loadDetails() {
                     </header>
                     <section class="console-server-overview terminal-server-overview">
                         <div class="console-server-identity">
-                            <div class="console-server-title-row"><h2>${escapeHTML(bot ? bot.name : "Bot")}</h2><span class="console-live-state">CONTAINER TERMINAL</span></div>
-                            <div class="console-server-meta"><span>BOT CONTAINER</span><span>Working directory: <strong>/app</strong></span><span>Runs as unprivileged user</span></div>
+                            <div class="console-server-title-row"><h2>${escapeHTML(bot ? bot.name : "Server")}</h2><span class="console-live-state">CONTAINER TERMINAL</span></div>
+                            <div class="console-server-meta"><span>SERVER CONTAINER</span><span>Working directory: <strong>/app</strong></span><span>Runs as unprivileged user</span></div>
                         </div>
                     </section>
                     <section class="console-terminal-card console-command-terminal terminal-standalone">
@@ -2591,7 +2591,7 @@ async function loadDetails() {
                             <button type="button" class="terminal-clear-btn" data-terminal-action="clear">Clear</button>
                         </div>
                         <pre id="bot-terminal-output" class="bot-terminal-output" aria-live="polite">NEXHOST isolated container terminal.
-Commands run as the bot's unprivileged container user.
+Commands run as the server's unprivileged container user.
 Each command starts in /app. Use: cd folder && command
 
 </pre>
@@ -2599,7 +2599,7 @@ Each command starts in /app. Use: cd folder && command
                             <label for="bot-terminal-command">/app $</label>
                             <input id="bot-terminal-command" type="text" placeholder="Checking runtime..."
                                 autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1500"
-                                aria-label="Command to run inside this bot container" disabled>
+                                aria-label="Command to run inside this server container" disabled>
                             <button id="bot-terminal-submit" type="submit" disabled>Run</button>
                         </form>
                         <p id="bot-terminal-status-note" class="bot-terminal-note">Checking Docker runtime availability...</p>
