@@ -3147,6 +3147,8 @@ async function checkSession() {
         }
 
         currentUser = result.user;
+        loadResourceHistory();
+        renderResourceHistory();
         await showDashboard();
     } catch (error) {
         // A network/database restart must not leave the initial loading screen
