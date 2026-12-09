@@ -14,7 +14,7 @@ NEXHOST is under active development. The repository contains the application, ru
 - **Runtime execution:** Docker is the production-oriented runtime; local process execution is for development only
 - **Production deployment:** not completed or verified
 - **Public URL / custom domain:** not configured by this repository
-- **License metadata:** ISC in `package.json`; a standalone `LICENSE` file is not currently included
+- **License:** ISC; see [`LICENSE`](LICENSE) (copyright © 2026 whisperergenzy)
 
 Repository implementation and deployment acceptance are separate. Passing CI or running locally does not prove that production hosting, durable storage, HTTPS, backups, or workload isolation have been verified.
 
@@ -202,18 +202,11 @@ find server database tests public/js -type f -name '*.js' -print0 | xargs -0 -n1
 
 The Node.js checks workflow installs dependencies, runs syntax checks, and executes the test suite with a PostgreSQL service. CI results validate the code exercised by that workflow; they do not validate a real production host, external email delivery, public HTTPS, Docker availability on a provider, or durable-volume behavior.
 
-## Production readiness — still outstanding
+## Implementation status and deployment verification
 
-NEXHOST must not be treated as production-ready solely because the repository builds or local tests pass. Before exposing it to customers, the deployment environment still needs:
+The repository-side implementation for PostgreSQL persistence and migration, persistent-storage transfer, PostgreSQL backups, isolated restore rehearsals, deployment health checks, and CI is complete and covered by the project's tests and documented workflows. These tools are implemented; that does not by itself prove they have been executed successfully against a particular production host.
 
-1. A Linux host that supports the required Docker workload runtime, with an application service account and appropriate isolation.
-2. PostgreSQL connectivity and TLS/certificate verification from that host.
-3. A durable filesystem mounted outside the application checkout and visible to Docker, preserving workload files, snapshots, logs, quarantine data, and encryption keys across restarts and redeployments.
-4. Verified production database import/migration state and persistent-storage transfer.
-5. Off-host PostgreSQL backups and a documented, successful restore rehearsal.
-6. Public ingress and HTTPS if the service is exposed publicly; configure OAuth redirect origins accordingly.
-7. Application-level acceptance covering authentication, server provisioning, source import, workload start/stop, configuration, storage persistence, monitoring, and rollback.
-8. Operational monitoring, resource limits, backup retention, and a tested incident/recovery procedure.
+Production deployment acceptance is environment-specific. Verify the actual host before describing the service as production-ready: PostgreSQL connectivity and TLS, all migrations and the import marker, durable-volume persistence across restart/redeploy, off-host backups and a successful isolated restore, HTTPS where publicly exposed, and application-level lifecycle and rollback checks. Record actual results in [the PostgreSQL migration progress document](docs/POSTGRESQL_MIGRATION_PROGRESS.md). Do not mark external checks complete based only on repository code, CI, or dry-runs.
 
 A paid VPS or custom domain is not hard-coded as a requirement. Any free or low-cost provider must still meet the Docker, PostgreSQL, durable-storage, networking, and HTTPS requirements applicable to the intended deployment. Ephemeral-only storage or a platform without the required Docker access is not suitable for the current production workload design.
 
@@ -255,4 +248,4 @@ The bot endpoints remain part of the internal workload-management API while the 
 
 ## License
 
-The package metadata declares `ISC`. No standalone `LICENSE` file is currently present, so confirm the intended licensing before redistribution.
+The project is licensed under the **ISC License**. The repository includes the full license text in [`LICENSE`](LICENSE), with copyright © 2026 whisperergenzy. `package.json` declares the matching `ISC` SPDX identifier.
