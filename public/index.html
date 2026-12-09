@@ -180,6 +180,15 @@
                         </div>
                         <button type="button" class="text-btn" id="refresh-activity-btn">Refresh</button>
                     </div>
+                    <div class="activity-tools" aria-label="Activity filters">
+                        <input id="activity-search" type="search" placeholder="Search activity…" aria-label="Search activity">
+                        <select id="activity-server-filter" aria-label="Filter by server"><option value="all">All servers</option></select>
+                        <select id="activity-severity-filter" aria-label="Filter by severity">
+                            <option value="all">All events</option><option value="success">Successful</option><option value="info">Information</option><option value="warning">Warnings</option><option value="error">Errors</option>
+                        </select>
+                        <select id="activity-limit" aria-label="Number of events"><option value="12">12 events</option><option value="25">25 events</option><option value="50" selected>50 events</option></select>
+                    </div>
+                    <p id="activity-result-count" class="activity-result-count" aria-live="polite">Loading activity…</p>
                     <div id="server-activity-list" class="activity-list" aria-live="polite">
                         <p class="muted">Loading recent activity…</p>
                     </div>
