@@ -529,6 +529,8 @@ async function submitChangePassword(event) {
 
         const account = await api("/auth/me");
         currentUser = account.user;
+        loadResourceHistory();
+        renderResourceHistory();
         renderAccount();
 
         message.textContent = "Password changed successfully. Other sessions have been signed out.";
@@ -903,6 +905,124 @@ function formatUptime(seconds) {
 
 let resourceSnapshots = [];
 let resourceSnapshotAt = null;
+const RESOURCE_HISTORY_WINDOW_MS = 24 * 60 * 60 * 1000;
+const RESOURCE_HISTORY_INTERVAL_MS = 60 * 1000;
+let resourceHistory = [];
+let resourceHistoryLastSavedAt = 0;
+
+function resourceHistoryStorageKey() {
+    const accountKey = currentUser?.id || currentUser?.email;
+    return accountKey ? "nexhost_resource_history_" + String(accountKey).toLowerCase() : null;
+}
+
+function loadResourceHistory() {
+    const key = resourceHistoryStorageKey();
+    if (!key) return;
+    try {
+        const saved = JSON.parse(localStorage.getItem(key) || "[]");
+        const cutoff = Date.now() - RESOURCE_HISTORY_WINDOW_MS;
+        resourceHistory = Array.isArray(saved)
+            ? saved.filter(point =>
+                point && Number.isFinite(Number(point.at)) &&
+                Number(point.at) >= cutoff &&
+                (point.cpu == null || Number.isFinite(Number(point.cpu))) &&
+                (point.memoryMB == null || Number.isFinite(Number(point.memoryMB)))
+            ).slice(-1440)
+            : [];
+        resourceHistoryLastSavedAt = resourceHistory.length
+            ? Number(resourceHistory[resourceHistory.length - 1].at)
+            : 0;
+    } catch (error) {
+        console.warn("[RESOURCE HISTORY] Could not restore local history:", error);
+        resourceHistory = [];
+        resourceHistoryLastSavedAt = 0;
+    }
+}
+
+function recordResourceHistory() {
+    const now = Date.now();
+    if (!currentUser || now - resourceHistoryLastSavedAt < RESOURCE_HISTORY_INTERVAL_MS) return;
+
+    const running = resourceSnapshots.filter(item => item.resource?.running === true);
+    const cpu = running.map(item => Number(item.resource.cpuPercent))
+        .filter(value => Number.isFinite(value) && value >= 0);
+    const memory = running.map(item => Number(item.resource.memoryMB))
+        .filter(value => Number.isFinite(value) && value >= 0);
+    if (!cpu.length && !memory.length) return;
+
+    resourceHistory.push({
+        at: now,
+        cpu: cpu.length ? cpu.reduce((sum, value) => sum + value, 0) / cpu.length : null,
+        memoryMB: memory.length ? memory.reduce((sum, value) => sum + value, 0) : null
+    });
+    const cutoff = now - RESOURCE_HISTORY_WINDOW_MS;
+    resourceHistory = resourceHistory.filter(point => point.at >= cutoff).slice(-1440);
+    resourceHistoryLastSavedAt = now;
+
+    const key = resourceHistoryStorageKey();
+    if (key) {
+        try {
+            localStorage.setItem(key, JSON.stringify(resourceHistory));
+        } catch (error) {
+            console.warn("[RESOURCE HISTORY] Could not save local history:", error);
+        }
+    }
+}
+
+function renderResourceHistoryChart(targetId, field, suffix, emptyText) {
+    const target = $("#" + targetId);
+    if (!target) return;
+    const values = resourceHistory
+        .map(point => ({ at: Number(point.at), value: point[field] == null ? null : Number(point[field]) }))
+        .filter(point => Number.isFinite(point.at) && point.value != null && Number.isFinite(point.value));
+    if (values.length < 2) {
+        target.innerHTML = '<p class="muted">' + escapeHTML(values.length ? "A second sample is needed to draw a trend." : emptyText) + '</p>';
+        return;
+    }
+
+    const width = 640;
+    const height = 150;
+    const left = 38;
+    const right = 12;
+    const top = 12;
+    const bottom = 25;
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+    const minAt = values[0].at;
+    const maxAt = values[values.length - 1].at;
+    const maxValue = Math.max(1, ...values.map(point => point.value)) * 1.12;
+    const coords = values.map(point => {
+        const x = left + ((point.at - minAt) / Math.max(1, maxAt - minAt)) * plotWidth;
+        const y = top + plotHeight - (point.value / maxValue) * plotHeight;
+        return x.toFixed(1) + "," + y.toFixed(1);
+    }).join(" ");
+    const latest = values[values.length - 1].value;
+    const firstTime = new Date(minAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const lastTime = new Date(maxAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    target.innerHTML = `
+        <svg viewBox="0 0 ${width} ${height}" class="resource-history-svg" aria-hidden="true" focusable="false">
+            <line x1="${left}" y1="${top}" x2="${width-right}" y2="${top}" class="history-grid-line"/>
+            <line x1="${left}" y1="${top+plotHeight/2}" x2="${width-right}" y2="${top+plotHeight/2}" class="history-grid-line"/>
+            <line x1="${left}" y1="${top+plotHeight}" x2="${width-right}" y2="${top+plotHeight}" class="history-grid-line"/>
+            <polyline points="${coords}" class="history-line"/>
+            <text x="3" y="${top+4}" class="history-axis-label">${maxValue.toFixed(field === "cpu" ? 0 : 0)}${suffix}</text>
+            <text x="3" y="${top+plotHeight+3}" class="history-axis-label">0${suffix}</text>
+            <text x="${left}" y="${height-4}" class="history-axis-label">${firstTime}</text>
+            <text x="${width-right}" y="${height-4}" text-anchor="end" class="history-axis-label">${lastTime}</text>
+            <circle cx="${coords.trim().split(" ").at(-1).split(",")[0]}" cy="${coords.trim().split(" ").at(-1).split(",")[1]}" r="4" class="history-last-point"/>
+        </svg>
+        <div class="resource-history-latest">Latest recorded: <strong>${latest.toFixed(1)}${suffix}</strong></div>
+    `;
+}
+
+function renderResourceHistory() {
+    const cutoff = Date.now() - RESOURCE_HISTORY_WINDOW_MS;
+    resourceHistory = resourceHistory.filter(point => point.at >= cutoff);
+    const count = $("#resource-history-count");
+    if (count) count.textContent = resourceHistory.length + (resourceHistory.length === 1 ? " sample" : " samples") + " · 24h";
+    renderResourceHistoryChart("resource-cpu-chart", "cpu", "%", "No CPU history yet. Keep resource monitoring enabled to begin collecting samples.");
+    renderResourceHistoryChart("resource-memory-chart", "memoryMB", " MB", "No memory history yet. Keep resource monitoring enabled to begin collecting samples.");
+}
 
 function renderHostingHealth() {
     const root = $("#hosting-health-summary");
@@ -1097,8 +1217,10 @@ async function loadResources() {
 
         resourceSnapshots = results;
         resourceSnapshotAt = new Date();
+        recordResourceHistory();
         target.innerHTML = results.map(item => item.html).join("");
         renderHostingHealth();
+        renderResourceHistory();
     } finally {
         resourceRequestRunning = false;
     }
