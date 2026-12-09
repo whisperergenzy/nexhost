@@ -4540,3 +4540,32 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .activity-severity{display:inline-block;margin-top:7px;padding:2px 7px;border-radius:5px;background:var(--panel);color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.04em}
 .activity-severity.success{color:#22a06b}.activity-severity.warning{color:#b7791f}.activity-severity.error{color:#dc6262}
 @media(max-width:700px){.activity-tools{grid-template-columns:1fr 1fr}.activity-tools input{grid-column:1/-1}.activity-result-count{text-align:left}}
+
+
+/* Hosting health summary */
+.hosting-health-panel{padding:20px;margin:0 0 28px}
+.hosting-health-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:18px}
+.hosting-health-header h2{font-size:19px;margin:5px 0}
+.hosting-health-header p{font-size:12px;margin:0}
+.health-pill{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;padding:7px 11px;border:1px solid var(--border);border-radius:99px;font-size:11px;font-weight:750}
+.health-pill.healthy{color:var(--green);background:#12352f;border-color:#245b4e}
+.health-pill.attention{color:var(--red);background:#3a202b;border-color:#713b48}
+.health-pill.progress{color:#c28a35;background:#3a3020;border-color:#66502b}
+.health-pill.neutral{color:var(--muted);background:var(--panel2)}
+.hosting-health-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.hosting-health-metric{display:grid;gap:5px;min-width:0;padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--panel2)}
+.hosting-health-metric span,.hosting-health-metric small{color:var(--muted);font-size:11px}
+.hosting-health-metric strong{font-size:23px;overflow-wrap:anywhere}
+.hosting-health-metric small{line-height:1.4}
+.hosting-health-alerts{margin-top:17px;padding-top:15px;border-top:1px solid var(--border)}
+.hosting-health-alert-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;font-size:12px}
+.hosting-health-alert-heading span{color:var(--muted);font-size:11px}
+.hosting-health-alert{display:flex;align-items:flex-start;gap:10px;padding:10px 11px;margin-top:7px;border:1px solid var(--border);border-radius:9px;background:var(--panel2)}
+.hosting-health-alert-icon{display:grid;place-items:center;width:23px;height:23px;flex:0 0 23px;border-radius:50%;font-weight:800}
+.hosting-health-alert.error .hosting-health-alert-icon{color:var(--red);background:#3a202b}
+.hosting-health-alert.warning .hosting-health-alert-icon{color:#d69b42;background:#3a3020}
+.hosting-health-alert strong{font-size:12px}
+.hosting-health-alert p{margin:3px 0 0;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+.hosting-health-clear{margin:0;color:var(--green);font-size:12px}
+.hosting-health-updated{margin:12px 0 0;color:var(--muted);font-size:10px;text-align:right}
+@media(max-width:600px){.hosting-health-panel{padding:15px}.hosting-health-header{display:grid}.hosting-health-metrics{grid-template-columns:1fr 1fr}.hosting-health-metric:last-child{grid-column:1/-1}.hosting-health-updated{text-align:left}}
