@@ -1055,6 +1055,23 @@ function renderServers() {
     }).join("");
 }
 
+function activityTimestamp(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "Time unavailable";
+    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
+function activitySymbol(eventType, severity) {
+    const symbols = {
+        server_created: "+", server_ready: "✓", source_github: "⑂",
+        source_zip: "⇧", source_imported: "✓", provisioning_failed: "!",
+        server_started: "▶", server_start_failed: "!", server_crashed: "!",
+        server_stopped: "■", server_restarted: "↻", server_retry: "↻",
+        server_renamed: "✎", server_deleted: "×", server_redeploy: "↻"
+    };
+    return symbols[eventType] || (severity === "error" ? "!" : "•");
+}
+
 let activityEvents = [];
 let activityLoading = false;
 
