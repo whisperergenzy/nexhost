@@ -534,6 +534,27 @@ const MIGRATIONS = [
             `);
         }
     },
+    {
+        version: 21,
+        name: "persistent resource usage history",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS resource_usage_history (
+                    id BIGSERIAL PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    sampled_at TIMESTAMPTZ NOT NULL,
+                    average_cpu_percent DOUBLE PRECISION,
+                    total_memory_mb DOUBLE PRECISION,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (owner_id, sampled_at),
+                    CHECK (average_cpu_percent IS NULL OR average_cpu_percent >= 0),
+                    CHECK (total_memory_mb IS NULL OR total_memory_mb >= 0)
+                );
+                CREATE INDEX IF NOT EXISTS idx_resource_history_owner_sampled
+                    ON resource_usage_history(owner_id, sampled_at DESC);
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {
