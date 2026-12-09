@@ -14,6 +14,7 @@ const sourceUpload = multer({
 router.use(authenticate);
 router.get("/", controller.listServers);
 router.get("/activity", controller.listActivity);
+router.get("/uptime", controller.listUptime);
 router.post("/", controller.createServer);
 router.get("/:id", controller.getServer);
 router.get("/:id/installation", controller.getInstallation);
