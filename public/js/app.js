@@ -944,10 +944,14 @@ function recordResourceHistory() {
     if (!currentUser || now - resourceHistoryLastSavedAt < RESOURCE_HISTORY_INTERVAL_MS) return;
 
     const running = resourceSnapshots.filter(item => item.resource?.running === true);
-    const cpu = running.map(item => Number(item.resource.cpuPercent))
-        .filter(value => Number.isFinite(value) && value >= 0);
-    const memory = running.map(item => Number(item.resource.memoryMB))
-        .filter(value => Number.isFinite(value) && value >= 0);
+    const cpu = running
+        .map(item => item.resource.cpuPercent)
+        .filter(value => value != null && Number.isFinite(Number(value)) && Number(value) >= 0)
+        .map(Number);
+    const memory = running
+        .map(item => item.resource.memoryMB)
+        .filter(value => value != null && Number.isFinite(Number(value)) && Number(value) >= 0)
+        .map(Number);
     if (!cpu.length && !memory.length) return;
 
     resourceHistory.push({
