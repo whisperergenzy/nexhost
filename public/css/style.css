@@ -4789,3 +4789,42 @@ html.reduce-motion *::after {
 :root[data-theme="light"] .command-palette-dialog { background: #fff; border-color: #dbe3ed; }
 :root[data-theme="light"] .command-palette-search input { color: #172033; }
 :root[data-theme="light"] .command-palette-item { color: #172033; }
+
+
+/* Server uptime and incident history */
+.server-uptime-panel { margin: 22px 0; }
+.server-uptime-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+.server-uptime-header h2 { margin: 4px 0; }
+.uptime-range-label { display: grid; gap: 5px; min-width: 112px; color: var(--muted, #94a3b8); font-size: 11px; }
+.uptime-range-label select { min-height: 38px; border: 1px solid var(--border-color, #334155); border-radius: 9px; padding: 7px 10px; background: var(--input-bg, transparent); color: var(--text, inherit); }
+.server-uptime-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.server-uptime-card { min-width: 0; padding: 14px; border: 1px solid var(--border-color, rgba(148,163,184,.2)); border-radius: 13px; background: var(--card-bg, rgba(148,163,184,.035)); }
+.server-uptime-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.server-uptime-card-top > div { min-width: 0; display: grid; gap: 4px; }
+.server-uptime-card-top strong { overflow-wrap: anywhere; }
+.server-uptime-card-top small, .uptime-incident-copy small { color: var(--muted, #94a3b8); font-size: 11px; }
+.uptime-state { flex: 0 0 auto; padding: 5px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; }
+.uptime-state.up { color: #16a36a; background: rgba(22,163,106,.12); }
+.uptime-state.down { color: #dc4545; background: rgba(220,69,69,.12); }
+.uptime-state.paused, .uptime-state.unknown { color: var(--muted, #94a3b8); background: rgba(148,163,184,.12); }
+.server-uptime-stats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin: 16px 0 11px; }
+.server-uptime-stats div { display: grid; gap: 4px; min-width: 0; }
+.server-uptime-stats span { color: var(--muted, #94a3b8); font-size: 10px; }
+.server-uptime-stats strong { font-size: 15px; font-variant-numeric: tabular-nums; }
+.uptime-progress { height: 6px; overflow: hidden; border-radius: 99px; background: rgba(148,163,184,.18); }
+.uptime-progress span { display: block; height: 100%; border-radius: inherit; background: #16a36a; }
+.uptime-open-incident { display: block; margin-top: 9px; color: #dc4545; font-size: 11px; }
+.uptime-incidents-heading { display: flex; justify-content: space-between; gap: 12px; margin: 22px 0 10px; font-size: 13px; }
+.uptime-incidents-heading .muted { font-size: 11px; }
+.server-uptime-incidents { display: grid; gap: 8px; }
+.uptime-incident { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-color, rgba(148,163,184,.2)); border-radius: 10px; }
+.uptime-incident-marker { width: 9px; height: 9px; flex: 0 0 9px; border-radius: 50%; background: #16a36a; }
+.uptime-incident.open .uptime-incident-marker { background: #dc4545; box-shadow: 0 0 0 4px rgba(220,69,69,.1); }
+.uptime-incident-copy { display: grid; min-width: 0; flex: 1; gap: 3px; }
+.uptime-incident-copy strong { font-size: 12px; }
+.uptime-incident-duration { color: var(--muted, #94a3b8); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.server-uptime-footnote { margin: 14px 0 0; color: var(--muted, #94a3b8); font-size: 10px; line-height: 1.6; }
+@media (max-width: 600px) {
+    .server-uptime-header { flex-direction: column; }
+    .uptime-range-label { width: 100%; grid-template-columns: auto 1fr; align-items: center; }
+}
