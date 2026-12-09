@@ -1519,6 +1519,90 @@ async function loadActivity() {
         activityLoading = false;
     }
 }
+let uptimeRequestRunning = false;
+let uptimeLastRequestedAt = 0;
+let uptimeRange = "30d";
+
+function formatUptimeDuration(seconds) {
+    const value = Math.max(0, Number(seconds) || 0);
+    const days = Math.floor(value / 86400);
+    const hours = Math.floor((value % 86400) / 3600);
+    const minutes = Math.floor((value % 3600) / 60);
+    if (days) return days + "d " + hours + "h";
+    if (hours) return hours + "h " + minutes + "m";
+    return minutes + "m";
+}
+
+function formatUptimeDate(value) {
+    if (!value) return "Not recorded yet";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "Unknown time" : date.toLocaleString();
+}
+
+function renderServerUptime(data) {
+    const list = $("#server-uptime-list");
+    const incidentList = $("#server-uptime-incidents");
+    if (!list || !incidentList) return;
+    const items = data.servers || [];
+    if (!items.length) {
+        list.innerHTML = '<div class="empty-state">Create a server to start tracking uptime.</div>';
+    } else {
+        list.innerHTML = items.map(server => {
+            const state = ["up", "down", "paused"].includes(server.current_state) ? server.current_state : "unknown";
+            const percent = server.uptime_percent == null ? null : Math.max(0, Math.min(100, Number(server.uptime_percent)));
+            const uptimeText = percent == null ? "Collecting data" : percent.toFixed(2) + "%";
+            const openSince = server.open_incident_started_at
+                ? '<span class="uptime-open-incident">Incident since ' + escapeHTML(formatUptimeDate(server.open_incident_started_at)) + '</span>'
+                : "";
+            return '<article class="server-uptime-card">' +
+                '<div class="server-uptime-card-top"><div><strong>' + escapeHTML(server.name) + '</strong>' +
+                '<small>Last check: ' + escapeHTML(formatUptimeDate(server.last_checked_at)) + '</small></div>' +
+                '<span class="uptime-state ' + state + '">' + (state === "up" ? "● Online" : state === "down" ? "● Down" : state === "paused" ? "Ⅱ Paused" : "◷ Waiting") + '</span></div>' +
+                '<div class="server-uptime-stats"><div><span>Observed uptime</span><strong>' + uptimeText + '</strong></div>' +
+                '<div><span>Incidents</span><strong>' + Number(server.incident_count || 0) + '</strong></div>' +
+                '<div><span>Checks</span><strong>' + Number(server.observed_checks || 0).toLocaleString() + '</strong></div></div>' +
+                '<div class="uptime-progress" role="img" aria-label="Observed uptime ' + escapeHTML(uptimeText) + '"><span style="width:' + (percent == null ? 0 : percent) + '%"></span></div>' +
+                openSince + '</article>';
+        }).join("");
+    }
+    const incidents = data.incidents || [];
+    incidentList.innerHTML = incidents.length ? incidents.map(incident => {
+        const open = !incident.resolved_at;
+        const seconds = open
+            ? Math.max(0, Math.floor((Date.now() - new Date(incident.started_at).getTime()) / 1000))
+            : Number(incident.duration_seconds || 0);
+        return '<article class="uptime-incident ' + (open ? "open" : "resolved") + '">' +
+            '<span class="uptime-incident-marker" aria-hidden="true"></span>' +
+            '<div class="uptime-incident-copy"><strong>' + escapeHTML(incident.server_name) + (open ? " · Ongoing incident" : " · Resolved") + '</strong>' +
+            '<small>Started ' + escapeHTML(formatUptimeDate(incident.started_at)) +
+            (incident.resolved_at ? ' · Resolved ' + escapeHTML(formatUptimeDate(incident.resolved_at)) : "") + '</small>' +
+            (incident.resolution ? '<small>' + escapeHTML(incident.resolution) + '</small>' : "") +
+            '</div><span class="uptime-incident-duration">' + formatUptimeDuration(seconds) + '</span></article>';
+    }).join("") : '<p class="muted">No incidents recorded in the monitor yet.</p>';
+}
+
+async function loadServerUptime(force = false) {
+    if (uptimeRequestRunning || !token || $("#dashboard").classList.contains("hidden")) return;
+    if (!force && Date.now() - uptimeLastRequestedAt < 60000) return;
+    uptimeRequestRunning = true;
+    uptimeLastRequestedAt = Date.now();
+    try {
+        const result = await api("/servers/uptime?range=" + encodeURIComponent(uptimeRange));
+        renderServerUptime(result);
+    } catch (error) {
+        const target = $("#server-uptime-list");
+        if (target) target.innerHTML = '<p class="muted">Uptime data is temporarily unavailable: ' + escapeHTML(error.message) + '</p>';
+    } finally {
+        uptimeRequestRunning = false;
+    }
+}
+
+$("#uptime-range")?.addEventListener("change", event => {
+    uptimeRange = ["24h", "7d", "30d"].includes(event.target.value) ? event.target.value : "30d";
+    uptimeLastRequestedAt = 0;
+    loadServerUptime(true);
+});
+
 async function loadServers() {
     try {
         const result = await api("/servers");
@@ -3943,7 +4027,7 @@ setInterval(() => {
     if (token && !$("#dashboard").classList.contains("hidden")) {
         loadBots();
         loadServers();
-
+        loadServerUptime();
     }
 }, 5000);
 
