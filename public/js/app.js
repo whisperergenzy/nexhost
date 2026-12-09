@@ -530,7 +530,6 @@ async function submitChangePassword(event) {
         const account = await api("/auth/me");
         currentUser = account.user;
         loadResourceHistory();
-        renderResourceHistory();
         renderAccount();
 
         message.textContent = "Password changed successfully. Other sessions have been signed out.";
@@ -910,19 +909,13 @@ const RESOURCE_HISTORY_INTERVAL_MS = 60 * 1000;
 let resourceHistory = [];
 let resourceHistoryLastSavedAt = 0;
 
-function resourceHistoryStorageKey() {
-    const accountKey = currentUser?.id || currentUser?.email;
-    return accountKey ? "nexhost_resource_history_" + String(accountKey).toLowerCase() : null;
-}
-
-function loadResourceHistory() {
-    const key = resourceHistoryStorageKey();
-    if (!key) return;
+async function loadResourceHistory() {
+    if (!currentUser) return;
     try {
-        const saved = JSON.parse(localStorage.getItem(key) || "[]");
+        const result = await api("/resource-history");
         const cutoff = Date.now() - RESOURCE_HISTORY_WINDOW_MS;
-        resourceHistory = Array.isArray(saved)
-            ? saved.filter(point =>
+        resourceHistory = Array.isArray(result.samples)
+            ? result.samples.filter(point =>
                 point && Number.isFinite(Number(point.at)) &&
                 Number(point.at) >= cutoff &&
                 (point.cpu == null || Number.isFinite(Number(point.cpu))) &&
@@ -932,44 +925,24 @@ function loadResourceHistory() {
         resourceHistoryLastSavedAt = resourceHistory.length
             ? Number(resourceHistory[resourceHistory.length - 1].at)
             : 0;
+        renderResourceHistory();
     } catch (error) {
-        console.warn("[RESOURCE HISTORY] Could not restore local history:", error);
-        resourceHistory = [];
-        resourceHistoryLastSavedAt = 0;
+        console.warn("[RESOURCE HISTORY] Could not load server history:", error.message);
     }
 }
 
-function recordResourceHistory() {
+async function recordResourceHistory() {
     const now = Date.now();
     if (!currentUser || now - resourceHistoryLastSavedAt < RESOURCE_HISTORY_INTERVAL_MS) return;
 
-    const running = resourceSnapshots.filter(item => item.resource?.running === true);
-    const cpu = running
-        .map(item => item.resource.cpuPercent)
-        .filter(value => value != null && Number.isFinite(Number(value)) && Number(value) >= 0)
-        .map(Number);
-    const memory = running
-        .map(item => item.resource.memoryMB)
-        .filter(value => value != null && Number.isFinite(Number(value)) && Number(value) >= 0)
-        .map(Number);
-    if (!cpu.length && !memory.length) return;
-
-    resourceHistory.push({
-        at: now,
-        cpu: cpu.length ? cpu.reduce((sum, value) => sum + value, 0) / cpu.length : null,
-        memoryMB: memory.length ? memory.reduce((sum, value) => sum + value, 0) : null
-    });
-    const cutoff = now - RESOURCE_HISTORY_WINDOW_MS;
-    resourceHistory = resourceHistory.filter(point => point.at >= cutoff).slice(-1440);
-    resourceHistoryLastSavedAt = now;
-
-    const key = resourceHistoryStorageKey();
-    if (key) {
-        try {
-            localStorage.setItem(key, JSON.stringify(resourceHistory));
-        } catch (error) {
-            console.warn("[RESOURCE HISTORY] Could not save local history:", error);
+    try {
+        const result = await api("/resource-history/collect", { method: "POST" });
+        if (result.recorded) {
+            resourceHistoryLastSavedAt = now;
+            await loadResourceHistory();
         }
+    } catch (error) {
+        console.warn("[RESOURCE HISTORY] Could not save server history:", error.message);
     }
 }
 
@@ -3152,7 +3125,6 @@ async function checkSession() {
 
         currentUser = result.user;
         loadResourceHistory();
-        renderResourceHistory();
         await showDashboard();
     } catch (error) {
         // A network/database restart must not leave the initial loading screen
