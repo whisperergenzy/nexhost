@@ -4592,3 +4592,73 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .resource-history-latest strong{color:var(--text)}
 .resource-history-footnote{margin:12px 0 0;color:var(--muted);font-size:10px;line-height:1.5}
 @media(max-width:700px){.resource-history-panel{padding:15px}.resource-history-header{display:grid}.resource-history-grid{grid-template-columns:1fr}.resource-history-chart{min-height:135px}}
+
+
+/* Authentication page: readable light-theme colors on mobile and desktop */
+:root[data-theme="light"] .auth-screen {
+    background:
+        radial-gradient(ellipse at 12% 8%, rgba(34, 211, 238, .10), transparent 38%),
+        linear-gradient(145deg, #edf3f8, #f7f9fc 58%, #eaf2f8);
+}
+:root[data-theme="light"] .auth-layout {
+    background: #ffffff;
+    border-color: #dce5ee;
+    box-shadow: 0 24px 70px rgba(22, 43, 66, .12);
+}
+:root[data-theme="light"] .auth-main { background: #ffffff; }
+:root[data-theme="light"] .auth-mobile-brand,
+:root[data-theme="light"] .auth-heading h2,
+:root[data-theme="light"] .auth-card form > h3 { color: #172033; }
+:root[data-theme="light"] .auth-heading p { color: #64748b; }
+:root[data-theme="light"] .auth-kicker { color: #6254d9; }
+:root[data-theme="light"] .auth-field label,
+:root[data-theme="light"] .auth-label-row label { color: #344256; }
+:root[data-theme="light"] .auth-tabs {
+    background: #f1f5f9;
+    border-color: #dbe4ed;
+}
+:root[data-theme="light"] .auth-tab { color: #64748b; }
+:root[data-theme="light"] .auth-tab.active {
+    color: #ffffff;
+    background: linear-gradient(110deg, #6757df, #5141c9);
+    box-shadow: 0 5px 18px rgba(98, 84, 231, .18);
+}
+:root[data-theme="light"] .auth-input-wrap input,
+:root[data-theme="light"] #verify-email-form input,
+:root[data-theme="light"] #forgot-password-form input,
+:root[data-theme="light"] #reset-password-form input {
+    color: #172033;
+    background: #ffffff;
+    border-color: #cbd5e1;
+}
+:root[data-theme="light"] .auth-input-wrap input::placeholder,
+:root[data-theme="light"] #verify-email-form input::placeholder,
+:root[data-theme="light"] #forgot-password-form input::placeholder,
+:root[data-theme="light"] #reset-password-form input::placeholder { color: #8995a6; opacity: 1; }
+:root[data-theme="light"] .auth-input-wrap input:focus {
+    border-color: #16b9c9;
+    box-shadow: 0 0 0 3px rgba(22, 185, 201, .12);
+}
+:root[data-theme="light"] .auth-card .text-link { color: #0796a8; }
+:root[data-theme="light"] .auth-card .text-link:hover { color: #087b8a; }
+:root[data-theme="light"] .auth-submit {
+    color: #ffffff;
+    background: linear-gradient(105deg, #6757df, #5141c9);
+    box-shadow: 0 8px 22px rgba(98, 84, 231, .18);
+}
+:root[data-theme="light"] .auth-security-note,
+:root[data-theme="light"] .auth-copyright { color: #64748b; }
+:root[data-theme="light"] .auth-card form > .muted,
+:root[data-theme="light"] .auth-card .field-hint { color: #64748b; }
+:root[data-theme="light"] .auth-card .error-text { color: #c62845; }
+
+@media (max-width: 680px) {
+    :root[data-theme="light"] .auth-layout {
+        min-height: 100svh;
+        background: #ffffff;
+    }
+    :root[data-theme="light"] .auth-main {
+        padding: max(26px, env(safe-area-inset-top)) 22px max(24px, env(safe-area-inset-bottom));
+    }
+    :root[data-theme="light"] .auth-mobile-brand { margin-bottom: 30px; }
+}
