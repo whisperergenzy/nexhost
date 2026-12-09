@@ -476,6 +476,43 @@
                     </div>
                 </div>
 
+                <div class="settings-group">
+                    <div class="settings-group-heading">
+                        <h3>Notifications</h3>
+                        <p class="muted">Choose which in-app alerts NEXHOST displays. These controls do not change email notifications.</p>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Server alerts</strong>
+                            <p class="muted">Get alerts when server installation fails, a server crashes, or an operation needs attention.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="notify-server-toggle" checked>
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Deployment notifications</strong>
+                            <p class="muted">Get alerts when an application deployment or restore completes.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="notify-deployment-toggle" checked>
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Resource warnings</strong>
+                            <p class="muted">Get an alert when a running server reaches 85% CPU usage or higher.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="notify-resource-toggle" checked>
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                </div>
+
                 <div class="panel settings-item">
                     <div>
                         <strong>Reset Preferences</strong>
