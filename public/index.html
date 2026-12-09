@@ -62,6 +62,22 @@
 <form id="forgot-password-form" class="hidden"><h3>Reset your password</h3><p class="muted">Enter your account email. If an account exists, we'll send a reset link.</p><label for="forgot-email">Email address</label><input id="forgot-email" type="email" required autocomplete="email"><button id="forgot-submit" class="primary-btn full-btn" type="submit">Send reset link</button><p id="forgot-error" class="error-text" role="alert"></p><button type="button" class="text-link" data-auth-back>Back to sign in</button></form>
 <form id="reset-password-form" class="hidden"><h3>Choose a new password</h3><label for="reset-password">New password</label><div class="auth-input-wrap"><input id="reset-password" type="password" required minlength="10" maxlength="128" autocomplete="new-password"><button class="password-toggle" type="button" data-toggle-password="reset-password" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div><label for="reset-password-confirm">Confirm new password</label><div class="auth-input-wrap"><input id="reset-password-confirm" type="password" required minlength="10" maxlength="128" autocomplete="new-password"><button class="password-toggle" type="button" data-toggle-password="reset-password-confirm" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div><button id="reset-submit" class="primary-btn full-btn" type="submit">Reset password</button><p id="reset-error" class="error-text" role="alert"></p><button type="button" class="text-link" data-auth-back>Back to sign in</button></form><div class="auth-security-note"><span>◈</span> Your account is protected with secure sign-in.</div></div><p class="auth-copyright">© 2026 NEXHOST · Application hosting.</p></main></div></section>
 
+    <div id="command-palette" class="command-palette hidden" aria-hidden="true">
+        <div class="command-palette-backdrop" data-palette-close></div>
+        <section class="command-palette-dialog" role="dialog" aria-modal="true" aria-labelledby="command-palette-title">
+            <div class="command-palette-search">
+                <span aria-hidden="true">⌕</span>
+                <input id="command-palette-input" type="search" placeholder="Search pages, servers and actions…" autocomplete="off" aria-label="Search commands">
+                <kbd>ESC</kbd>
+            </div>
+            <h2 id="command-palette-title" class="command-palette-heading">QUICK ACTIONS</h2>
+            <div id="command-palette-results" class="command-palette-results" role="listbox">
+                <p class="muted">Start typing to find a page or server…</p>
+            </div>
+            <div class="command-palette-footer"><span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span><span><kbd>Ctrl</kbd> <kbd>K</kbd> Toggle</span></div>
+        </section>
+    </div>
+
     <div id="dashboard" class="dashboard hidden">
         <div id="mobile-nav-overlay" class="mobile-nav-overlay hidden"></div>
         <aside id="main-sidebar" class="sidebar">
