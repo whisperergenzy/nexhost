@@ -29,12 +29,17 @@ function escapeHTML(value) {
     })[char]);
 }
 
-function notify(message) {
+function notify(message, type = "success") {
     const toast = $("#toast");
-    toast.textContent = message;
+    const isSuccess = type === "success";
+    toast.className = `toast ${isSuccess ? "toast-success" : "toast-error"}`;
+    toast.innerHTML = `<span class="toast-icon" aria-hidden="true">${isSuccess ? '<svg viewBox="0 0 24 24" focusable="false"><path d="m6 12.5 4 4L18.5 8"/></svg>' : '<svg viewBox="0 0 24 24" focusable="false"><path d="M12 7v6m0 4h.01"/><circle cx="12" cy="12" r="9"/></svg>'}</span><span class="toast-message"></span>`;
+    toast.querySelector(".toast-message").textContent = message;
+    toast.setAttribute("role", "status");
+    toast.setAttribute("aria-live", "polite");
     toast.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.remove("show"), 3000);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), 3200);
 }
 
 async function api(path, options = {}) {
