@@ -906,6 +906,75 @@ async function stopAll() {
     return { stopped, failed };
 }
 
+
+async function getTerminalAvailability() {
+    try {
+        await docker(["info", "--format", "{{.ServerVersion}}"], { timeout: 5000 });
+    } catch {
+        return {
+            available: false,
+            message: "The Docker daemon is unavailable. Start the Docker service on the NEXHOST host before opening an isolated terminal."
+        };
+    }
+
+    return new Promise(resolve => {
+        let settled = false;
+        let timer = null;
+        const finish = available => {
+            if (settled) return;
+            settled = true;
+            if (timer) clearTimeout(timer);
+            resolve(available
+                ? { available: true, message: null }
+                : {
+                    available: false,
+                    message: "The Linux util-linux script command is missing. Install util-linux on the NEXHOST host to provide the PTY required by Docker terminal sessions."
+                });
+        };
+
+        let child;
+        try {
+            child = spawn("script", ["--version"], {
+                windowsHide: true,
+                stdio: "ignore"
+            });
+        } catch {
+            finish(false);
+            return;
+        }
+
+        child.once("error", () => finish(false));
+        child.once("close", code => finish(code === 0));
+        timer = setTimeout(() => {
+            child.kill("SIGKILL");
+            finish(false);
+        }, 3000);
+    });
+}
+
+async function openBotTerminalSession(botId, ownerId) {
+    await getOwnedBot(botId, ownerId);
+    const container = await inspectContainer(botId);
+    if (!container || !container.State?.Running) {
+        const error = new Error("Start this bot before opening its terminal.");
+        error.code = "BOT_NOT_RUNNING";
+        throw error;
+    }
+    const labels = container.Config?.Labels || {};
+    if (labels["com.nexhost.managed"] !== "true" || labels["com.nexhost.bot-id"] !== botId) {
+        throw new Error("Terminal access denied: container ownership could not be verified.");
+    }
+
+    // util-linux script allocates a real host PTY so docker exec -it sees a TTY.
+    // The only interpolated value is a UUID validated by getOwnedBot/containerName.
+    const command = `docker exec -it --user 10001:10001 --workdir /app --env TERM=xterm-256color ${containerName(botId)} /bin/sh`;
+    const child = spawn("script", ["-q", "-f", "-c", command, "/dev/null"], {
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "pipe"]
+    });
+    return child;
+}
+
 module.exports = {
     startBot,
     stopBot,
@@ -913,6 +982,8 @@ module.exports = {
     getBotLogs,
     clearBotLogs,
     runBotTerminalCommand,
+    getTerminalAvailability,
+    openBotTerminalSession,
     getBotResourceUsage,
     recoverStaleBots,
     stopAll

@@ -8,6 +8,7 @@ const {
 const { cleanupExpiredSessions } = require("./services/auth.service");
 
 const app = require("./app");
+const attachInteractiveTerminal = require("./services/interactive-terminal.service");
 const manager = require("./services/process-manager");
 const serverProvisioningWorker = require("./services/server-provisioning.worker");
 const serverUptimeMonitor = require("./services/server-uptime-monitor");
@@ -47,6 +48,7 @@ async function startServer() {
 ╚══════════════════════════════════╝
         `);
     });
+    attachInteractiveTerminal(server);
 }
 
 async function shutdown(signal) {
