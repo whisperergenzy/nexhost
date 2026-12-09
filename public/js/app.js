@@ -937,8 +937,8 @@ async function recordResourceHistory() {
 
     try {
         const result = await api("/resource-history/collect", { method: "POST" });
+        resourceHistoryLastSavedAt = now;
         if (result.recorded) {
-            resourceHistoryLastSavedAt = now;
             await loadResourceHistory();
         }
     } catch (error) {
