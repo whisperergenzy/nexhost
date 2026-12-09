@@ -29,7 +29,13 @@ function escapeHTML(value) {
     })[char]);
 }
 
-function notify(message, type = "success") {
+function notify(message, type = "success", category = "general") {
+    const notificationPreference = {
+        server: "notifyServer",
+        deployment: "notifyDeployment",
+        resource: "notifyResource"
+    }[category];
+    if (notificationPreference && currentSettings[notificationPreference] === false) return;
     const toast = $("#toast");
     const isSuccess = type === "success";
     toast.className = `toast ${isSuccess ? "toast-success" : "toast-error"}`;
@@ -606,7 +612,10 @@ const DEFAULT_SETTINGS = {
     hostingHealth: true,
     resourceHistory: true,
     compactLayout: false,
-    reducedMotion: false
+    reducedMotion: false,
+    notifyServer: true,
+    notifyDeployment: true,
+    notifyResource: true
 };
 
 const SETTINGS_STORAGE_KEY = "nexhost_dashboard_settings";
@@ -627,7 +636,10 @@ function loadSavedSettings() {
                 hostingHealth: parsed.hostingHealth !== false,
                 resourceHistory: parsed.resourceHistory !== false,
                 compactLayout: parsed.compactLayout === true,
-                reducedMotion: parsed.reducedMotion === true
+                reducedMotion: parsed.reducedMotion === true,
+                notifyServer: parsed.notifyServer !== false,
+                notifyDeployment: parsed.notifyDeployment !== false,
+                notifyResource: parsed.notifyResource !== false
             };
         }
     } catch (error) {
@@ -670,6 +682,9 @@ function renderSettings() {
     $("#resource-history-toggle").checked = currentSettings.resourceHistory;
     $("#compact-layout-toggle").checked = currentSettings.compactLayout;
     $("#reduced-motion-toggle").checked = currentSettings.reducedMotion;
+    $("#notify-server-toggle").checked = currentSettings.notifyServer;
+    $("#notify-deployment-toggle").checked = currentSettings.notifyDeployment;
+    $("#notify-resource-toggle").checked = currentSettings.notifyResource;
 }
 
 function showSettingsFeedback(message, type = "") {
@@ -922,6 +937,7 @@ function formatUptime(seconds) {
 }
 
 let resourceSnapshots = [];
+let highCpuAlertedBots = new Set();
 let resourceSnapshotAt = null;
 const RESOURCE_HISTORY_WINDOW_MS = 24 * 60 * 60 * 1000;
 const RESOURCE_HISTORY_INTERVAL_MS = 60 * 1000;
@@ -1049,6 +1065,15 @@ function renderHostingHealth() {
         Number.isFinite(Number(item.resource.cpuPercent)) &&
         Number(item.resource.cpuPercent) >= 85
     );
+    const currentlyHighCpu = new Set(highCpuServers.map(item => String(item.bot.id)));
+    for (const item of highCpuServers) {
+        const id = String(item.bot.id);
+        if (!highCpuAlertedBots.has(id)) {
+            notify(`${item.bot.name} has high CPU usage (${Number(item.resource.cpuPercent).toFixed(1)}%).`, "error", "resource");
+        }
+    }
+    highCpuAlertedBots = currentlyHighCpu;
+
     const inProgress = servers.filter(server =>
         ["queued", "provisioning", "installing"].includes(server.status)
     );
@@ -1376,16 +1401,16 @@ async function loadServers() {
             const previousStatus = previous.get(server.id);
             if (server.status === "awaiting_source" &&
                 ["queued", "provisioning", "installing"].includes(previousStatus)) {
-                notify(`Server installation for ${server.name} is complete. You can now clone a repository or upload application files.`);
+                notify(`Server installation for ${server.name} is complete. You can now clone a repository or upload application files.`, "success", "server");
             } else if (server.status === "stopped" &&
                 ["queued", "provisioning", "installing"].includes(previousStatus)) {
-                notify(`Source import for ${server.name} is complete. The server is stopped; press Start when ready.`);
+                notify(`Source import for ${server.name} is complete. The server is stopped; press Start when ready.`, "success", "server");
             } else if (server.status === "failed" &&
                 ["queued", "provisioning", "installing"].includes(previousStatus)) {
-                notify(server.failure_message || `The operation for ${server.name} failed.`);
+                notify(server.failure_message || `The operation for ${server.name} failed.`, "error", "server");
             } else if (server.status === "ready" && previousStatus &&
                 !["ready", "running", "stopped"].includes(previousStatus)) {
-                notify(`Your server ${server.name} is ready for use.`);
+                notify(`Your server ${server.name} is ready for use.`, "success", "server");
             }
         }
     } catch (error) {
@@ -1436,7 +1461,7 @@ async function redeployLatest(serverId, button) {
         const result = await api("/servers/" + encodeURIComponent(serverId) + "/redeploy", {
             method: "POST"
         });
-        notify(result.message || `Redeployment queued for commit ${shortSha}.`);
+        notify(result.message || `Redeployment queued for commit ${shortSha}.`, "success", "deployment");
         await Promise.all([loadBots(), loadServers()]);
     } catch (error) {
         notify(error.message || "Unable to redeploy the latest GitHub commit.");
@@ -1794,7 +1819,7 @@ async function processAction(id, action) {
         } else if (finalStatus === "stopped" && action === "stop") {
             notify("Server stopped.");
         } else if (["crashed", "failed", "unknown"].includes(finalStatus)) {
-            notify("Server operation did not complete successfully. Check the console logs.");
+            notify("Server operation did not complete successfully. Check the console logs.", "error", "server");
         }
 
         await loadBots();
@@ -1977,7 +2002,7 @@ async function uploadBot(id, selectedFiles) {
             "success", file.size
         );
 
-        notify(`Deployment version ${result.deployment.version} uploaded successfully.`);
+        notify(`Deployment version ${result.deployment.version} uploaded successfully.`, "success", "deployment");
 
         try {
             await loadBots();
@@ -2048,7 +2073,7 @@ async function rollbackBot(botId, deploymentId) {
             { method: "POST" }
         );
 
-        notify(result.message || "Deployment restored successfully.");
+        notify(result.message || "Deployment restored successfully.", "success", "deployment");
         await loadBots();
         await loadDetails();
         await loadAllDeployments();
@@ -3732,6 +3757,19 @@ $("#reduced-motion-toggle").addEventListener("change", event => {
     currentSettings.reducedMotion = event.target.checked;
     applySettings();
     showSettingsFeedback("Motion preference updated. Save to keep it.");
+});
+
+$("#notify-server-toggle").addEventListener("change", event => {
+    currentSettings.notifyServer = event.target.checked;
+    showSettingsFeedback("Server alert preference updated. Save to keep it.");
+});
+$("#notify-deployment-toggle").addEventListener("change", event => {
+    currentSettings.notifyDeployment = event.target.checked;
+    showSettingsFeedback("Deployment notification preference updated. Save to keep it.");
+});
+$("#notify-resource-toggle").addEventListener("change", event => {
+    currentSettings.notifyResource = event.target.checked;
+    showSettingsFeedback("Resource warning preference updated. Save to keep it.");
 });
 
 $("#save-settings").addEventListener("click", saveSettings);
