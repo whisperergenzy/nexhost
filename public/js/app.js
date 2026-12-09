@@ -123,10 +123,13 @@ async function showDashboard() {
         }
 
         $("#user-email").textContent = currentUser.email;
+        const isAdmin = currentUser.role === "admin";
         const ownerNav = $("#owner-dashboard-nav");
-        if (ownerNav) {
-            ownerNav.classList.toggle("hidden", currentUser.role !== "admin");
-        }
+        const ownerView = $("#view-owner");
+        const adminDeleteNote = $("#admin-delete-account-note");
+        if (ownerNav) ownerNav.classList.toggle("hidden", !isAdmin);
+        if (ownerView) ownerView.classList.toggle("hidden", !isAdmin);
+        if (adminDeleteNote) adminDeleteNote.classList.toggle("hidden", !isAdmin);
 
         renderAccount();
 
