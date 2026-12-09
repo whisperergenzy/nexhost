@@ -862,6 +862,7 @@ function renderBots() {
     $("#total-bots").textContent = bots.length;
     $("#running-bots").textContent = running;
     $("#stopped-bots").textContent = stopped;
+    renderHostingHealth();
 
     const cards = bots.length
         ? bots.map(botCard).join("")
@@ -898,6 +899,94 @@ function formatUptime(seconds) {
     if (hours > 0) return `${hours}h ${minutes}m`;
     if (minutes > 0) return `${minutes}m ${secs}s`;
     return `${secs}s`;
+}
+
+let resourceSnapshots = [];
+let resourceSnapshotAt = null;
+
+function renderHostingHealth() {
+    const root = $("#hosting-health-summary");
+    if (!root) return;
+
+    const running = resourceSnapshots.filter(item =>
+        item.resource?.running === true
+    );
+    const cpuSamples = running
+        .map(item => Number(item.resource.cpuPercent))
+        .filter(value => Number.isFinite(value) && value >= 0);
+    const memorySamples = running
+        .map(item => Number(item.resource.memoryMB))
+        .filter(value => Number.isFinite(value) && value >= 0);
+    const averageCpu = cpuSamples.length
+        ? cpuSamples.reduce((sum, value) => sum + value, 0) / cpuSamples.length
+        : null;
+    const totalMemory = memorySamples.length
+        ? memorySamples.reduce((sum, value) => sum + value, 0)
+        : null;
+
+    const failedServers = servers.filter(server => server.status === "failed");
+    const highCpuServers = resourceSnapshots.filter(item =>
+        item.resource?.running === true &&
+        Number.isFinite(Number(item.resource.cpuPercent)) &&
+        Number(item.resource.cpuPercent) >= 85
+    );
+    const inProgress = servers.filter(server =>
+        ["queued", "provisioning", "installing"].includes(server.status)
+    );
+    const alerts = [
+        ...failedServers.map(server => ({
+            title: server.name + " needs attention",
+            detail: server.failure_message || server.status_message || "The latest server operation failed.",
+            type: "error"
+        })),
+        ...highCpuServers.map(item => ({
+            title: item.bot.name + " has high CPU usage",
+            detail: "CPU is currently " + Number(item.resource.cpuPercent).toFixed(1) + "%.",
+            type: "warning"
+        }))
+    ];
+
+    let healthLabel = "All systems normal";
+    let healthClass = "healthy";
+    if (!bots.length && !servers.length) {
+        healthLabel = "No servers yet";
+        healthClass = "neutral";
+    } else if (alerts.length) {
+        healthLabel = "Needs attention";
+        healthClass = "attention";
+    } else if (inProgress.length) {
+        healthLabel = "Changes in progress";
+        healthClass = "progress";
+    }
+
+    $("#hosting-health-status").textContent = healthLabel;
+    $("#hosting-health-status").className = "health-pill " + healthClass;
+    $("#health-running-count").textContent = String(running.length);
+    $("#health-cpu-average").textContent = averageCpu == null ? "—" : averageCpu.toFixed(1) + "%";
+    $("#health-memory-total").textContent = totalMemory == null
+        ? "—"
+        : totalMemory >= 1024
+            ? (totalMemory / 1024).toFixed(2) + " GB"
+            : Math.round(totalMemory) + " MB";
+
+    $("#health-alert-count").textContent = alerts.length + (alerts.length === 1 ? " alert" : " alerts");
+    const alertTarget = $("#hosting-health-alert-list");
+    if (alertTarget) {
+        alertTarget.innerHTML = alerts.length
+            ? alerts.map(alert => '<article class="hosting-health-alert ' + alert.type + '"><span class="hosting-health-alert-icon" aria-hidden="true">' + (alert.type === "error" ? "!" : "↑") + '</span><div><strong>' + escapeHTML(alert.title) + '</strong><p>' + escapeHTML(alert.detail) + '</p></div></article>').join("")
+            : '<p class="hosting-health-clear">✓ No server issues detected right now.</p>';
+    }
+
+    const updated = $("#hosting-health-updated");
+    if (updated) {
+        if (!currentSettings.resources) {
+            updated.textContent = "Live resource monitoring is disabled in Settings.";
+        } else if (resourceSnapshotAt) {
+            updated.textContent = "Resource sample updated " + resourceSnapshotAt.toLocaleTimeString();
+        } else {
+            updated.textContent = "Waiting for the first resource sample…";
+        }
+    }
 }
 
 function resourceCard(bot, resource) {
@@ -980,22 +1069,26 @@ async function loadResources() {
                     const result = await api(
                         `/bots/${encodeURIComponent(bot.id)}/resources`
                     );
-
-                    return resourceCard(bot, result.resources);
+                    return { bot, resource: result.resources, html: resourceCard(bot, result.resources) };
                 } catch (error) {
-                    return `
-                        <article class="resource-card">
-                            <h3>${escapeHTML(bot.name)}</h3>
-                            <p class="error-text">
-                                ${escapeHTML(error.message)}
-                            </p>
-                        </article>
-                    `;
+                    return {
+                        bot,
+                        resource: null,
+                        html: `
+                            <article class="resource-card">
+                                <h3>${escapeHTML(bot.name)}</h3>
+                                <p class="error-text">${escapeHTML(error.message)}</p>
+                            </article>
+                        `
+                    };
                 }
             })
         );
 
-        target.innerHTML = results.join("");
+        resourceSnapshots = results;
+        resourceSnapshotAt = new Date();
+        target.innerHTML = results.map(item => item.html).join("");
+        renderHostingHealth();
     } finally {
         resourceRequestRunning = false;
     }
@@ -1149,6 +1242,7 @@ async function loadServers() {
         const previous = new Map(servers.map(server => [server.id, server.status]));
         servers = result.servers || [];
         renderServers();
+        renderHostingHealth();
         loadActivity().catch(error => console.error("[ACTIVITY]", error));
         for (const server of servers) {
             const previousStatus = previous.get(server.id);
