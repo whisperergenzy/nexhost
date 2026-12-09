@@ -415,15 +415,62 @@
                 <div class="settings-group">
                     <div class="settings-group-heading">
                         <h3>Dashboard Preferences</h3>
-                        <p class="muted">Control your dashboard display.</p>
+                        <p class="muted">Choose which monitoring panels appear on your dashboard.</p>
                     </div>
                     <div class="panel settings-item">
                         <div>
-                            <strong>Resource Monitoring</strong>
-                            <p class="muted">Show live CPU and memory monitoring.</p>
+                            <strong>Live Resource Monitoring</strong>
+                            <p class="muted">Show live CPU and memory readings for your running servers.</p>
                         </div>
                         <label class="settings-switch">
                             <input type="checkbox" id="resource-toggle" checked>
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Hosting Health Summary</strong>
+                            <p class="muted">Show running process counts, average CPU, memory totals and alerts.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="hosting-health-toggle" checked>
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Resource History</strong>
+                            <p class="muted">Show your 24-hour CPU and memory usage charts.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="resource-history-toggle" checked>
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="settings-group">
+                    <div class="settings-group-heading">
+                        <h3>Comfort & Accessibility</h3>
+                        <p class="muted">Adjust the dashboard to suit your device and preferences.</p>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Compact Layout</strong>
+                            <p class="muted">Reduce spacing and card padding to fit more information on screen.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="compact-layout-toggle">
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Reduce Animations</strong>
+                            <p class="muted">Minimize transitions and motion effects throughout the dashboard.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="reduced-motion-toggle">
                             <span class="settings-slider"></span>
                         </label>
                     </div>
