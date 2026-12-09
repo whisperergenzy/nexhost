@@ -117,9 +117,9 @@ async function processMailbox(client, mailboxPath) {
                 const adminResult = await query(`
                     SELECT id FROM users
                     WHERE role = 'admin'
-                    ORDER BY created_at ASC
+                      AND LOWER(email) = LOWER($1)
                     LIMIT 1
-                `);
+                `, [supportEmail]);
                 const admin = adminResult.rows[0] || null;
 
                 if (!admin) {
