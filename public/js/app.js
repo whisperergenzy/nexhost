@@ -912,11 +912,13 @@ function renderHostingHealth() {
         item.resource?.running === true
     );
     const cpuSamples = running
-        .map(item => Number(item.resource.cpuPercent))
-        .filter(value => Number.isFinite(value) && value >= 0);
+        .map(item => item.resource.cpuPercent)
+        .filter(value => value != null && Number.isFinite(Number(value)) && Number(value) >= 0)
+        .map(Number);
     const memorySamples = running
-        .map(item => Number(item.resource.memoryMB))
-        .filter(value => Number.isFinite(value) && value >= 0);
+        .map(item => item.resource.memoryMB)
+        .filter(value => value != null && Number.isFinite(Number(value)) && Number(value) >= 0)
+        .map(Number);
     const averageCpu = cpuSamples.length
         ? cpuSamples.reduce((sum, value) => sum + value, 0) / cpuSamples.length
         : null;
@@ -925,6 +927,7 @@ function renderHostingHealth() {
         : null;
 
     const failedServers = servers.filter(server => server.status === "failed");
+    const crashedBots = bots.filter(bot => ["crashed", "failed", "error"].includes(String(bot.status || "").toLowerCase()));
     const highCpuServers = resourceSnapshots.filter(item =>
         item.resource?.running === true &&
         Number.isFinite(Number(item.resource.cpuPercent)) &&
@@ -939,6 +942,13 @@ function renderHostingHealth() {
             detail: server.failure_message || server.status_message || "The latest server operation failed.",
             type: "error"
         })),
+        ...crashedBots
+            .filter(bot => !failedServers.some(server => server.id === bot.id))
+            .map(bot => ({
+                title: bot.name + " is not running normally",
+                detail: "The application process reports a " + String(bot.status).toLowerCase() + " state.",
+                type: "error"
+            })),
         ...highCpuServers.map(item => ({
             title: item.bot.name + " has high CPU usage",
             detail: "CPU is currently " + Number(item.resource.cpuPercent).toFixed(1) + "%.",
