@@ -244,7 +244,7 @@ async function updateTicketStatus(req, res) {
         if (req.user.role !== "admin") {
             return res.status(403).json({
                 success: false,
-                message: "Administrator access required."
+                message: "Not found."
             });
         }
 
@@ -285,7 +285,7 @@ async function updateTicketStatus(req, res) {
 
 async function banCustomer(req, res) {
  try {
-  if(req.user.role!=="admin") return res.status(403).json({success:false,message:"Administrator access required."});
+  if(req.user.role!=="admin") return res.status(403).json({success:false,message:"Not found."});
   const id=req.params.id;
   if(!id||id===req.user.id) return res.status(400).json({success:false,message:"You cannot ban your own administrator account."});
   const reason=typeof req.body?.reason==="string"?req.body.reason.trim().slice(0,500):"";
@@ -314,7 +314,7 @@ async function banCustomer(req, res) {
 
 async function unbanCustomer(req,res){
  try{
-  if(req.user.role!=="admin")return res.status(403).json({success:false,message:"Administrator access required."});
+  if(req.user.role!=="admin")return res.status(403).json({success:false,message:"Not found."});
   const data=await withTransaction(async client=>{
    const t=await client.query("SELECT email,banned_reason FROM users WHERE id=$1 AND banned_at IS NOT NULL FOR UPDATE",[req.params.id]);
    if(!t.rows[0])return null;const email=String(t.rows[0].email).trim().toLowerCase();
@@ -330,7 +330,7 @@ async function unbanCustomer(req,res){
 
 async function deleteCustomer(req,res){
  try{
-  if(req.user.role!=="admin")return res.status(403).json({success:false,message:"Administrator access required."});
+  if(req.user.role!=="admin")return res.status(403).json({success:false,message:"Not found."});
   if(!req.params.id||req.params.id===req.user.id)return res.status(400).json({success:false,message:"You cannot delete your own administrator account here."});
   if(req.body?.confirmation!=="DELETE")return res.status(400).json({success:false,message:"Type DELETE exactly to confirm account deletion."});
   const target=await query("SELECT email,role FROM users WHERE id=$1",[req.params.id]);
@@ -354,7 +354,7 @@ async function deleteCustomer(req,res){
 
 async function grantEmailAccess(req,res){
  try{
-  if(req.user.role!=="admin")return res.status(403).json({success:false,message:"Administrator access required."});
+  if(req.user.role!=="admin")return res.status(403).json({success:false,message:"Not found."});
   const email=typeof req.body?.email==="string"?req.body.email.trim().toLowerCase():"";
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return res.status(400).json({success:false,message:"Enter a valid email address."});
   const restriction=await withTransaction(async client=>{
@@ -376,7 +376,7 @@ async function getOwnerDashboard(req, res) {
         if (req.user.role !== "admin") {
             return res.status(403).json({
                 success: false,
-                message: "Administrator access required."
+                message: "Not found."
             });
         }
 
