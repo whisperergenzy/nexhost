@@ -729,6 +729,136 @@ function resetSettings() {
     );
 }
 
+
+/* Global command palette: Ctrl/Cmd + K */
+let commandPaletteIndex = 0;
+
+function getPaletteCommands() {
+    const pages = [
+        ["Overview", "Dashboard home", "overview"],
+        ["My Servers", "Manage hosted applications", "bots"],
+        ["Deployments", "Deployment history", "deployments"],
+        ["Account", "Profile and account security", "account"],
+        ["Settings", "Preferences and notifications", "settings"],
+        ["Help & Support", "Support tickets and help", "help"]
+    ];
+    const commands = pages.map(([label, hint, view]) => ({
+        label, hint, group: "Navigate", action: "view", view
+    }));
+    commands.push({ label: "Create a server", hint: "Provision a new Node.js or Python server", group: "Actions", action: "create" });
+    for (const server of servers) {
+        commands.push(
+            { label: server.name + " · Console", hint: "Open logs and console", group: "Servers", action: "server", id: server.id, mode: "logs" },
+            { label: server.name + " · Files", hint: "Browse server files", group: "Servers", action: "server", id: server.id, mode: "files" },
+            { label: server.name + " · Terminal", hint: "Open server terminal", group: "Servers", action: "server", id: server.id, mode: "terminal" }
+        );
+    }
+    if (currentUser?.role === "admin") commands.push({ label: "Owner Dashboard", hint: "Administration tools", group: "Navigate", action: "view", view: "owner" });
+    return commands;
+}
+
+function renderCommandPalette() {
+    const input = $("#command-palette-input");
+    const results = $("#command-palette-results");
+    if (!input || !results) return;
+    const term = input.value.trim().toLowerCase();
+    const commands = getPaletteCommands().filter(command =>
+        !term || (command.label + " " + command.hint + " " + command.group).toLowerCase().includes(term)
+    ).slice(0, 30);
+    commandPaletteIndex = Math.min(commandPaletteIndex, Math.max(0, commands.length - 1));
+    if (!commands.length) {
+        results.innerHTML = '<p class="command-palette-empty">No matching pages, servers or actions.</p>';
+        return;
+    }
+    results.innerHTML = commands.map((command, index) =>
+        '<button type="button" class="command-palette-item' + (index === commandPaletteIndex ? ' active' : '') +
+        '" role="option" aria-selected="' + (index === commandPaletteIndex) + '" data-palette-index="' + index + '">' +
+        '<span class="command-palette-item-icon" aria-hidden="true">' +
+        (command.action === "view" ? "↗" : command.action === "create" ? "+" : "▣") +
+        '</span><span class="command-palette-item-copy"><strong>' + escapeHTML(command.label) +
+        '</strong><small>' + escapeHTML(command.hint) + '</small></span><span class="command-palette-group">' +
+        escapeHTML(command.group) + '</span></button>'
+    ).join("");
+}
+
+function openCommandPalette() {
+    const palette = $("#command-palette");
+    if (!palette || $("#dashboard")?.classList.contains("hidden")) return;
+    palette.classList.remove("hidden");
+    palette.setAttribute("aria-hidden", "false");
+    commandPaletteIndex = 0;
+    $("#command-palette-input").value = "";
+    renderCommandPalette();
+    requestAnimationFrame(() => $("#command-palette-input")?.focus());
+}
+
+function closeCommandPalette() {
+    const palette = $("#command-palette");
+    if (!palette) return;
+    palette.classList.add("hidden");
+    palette.setAttribute("aria-hidden", "true");
+}
+
+function executePaletteCommand(command) {
+    closeCommandPalette();
+    if (command.action === "view") {
+        switchView(command.view);
+    } else if (command.action === "create") {
+        $("#new-bot-btn")?.click();
+    } else if (command.action === "server") {
+        openDetails(command.id, command.mode);
+    }
+}
+
+function selectPaletteCommand(index) {
+    const commands = getPaletteCommands().filter(command => {
+        const term = $("#command-palette-input").value.trim().toLowerCase();
+        return !term || (command.label + " " + command.hint + " " + command.group).toLowerCase().includes(term);
+    }).slice(0, 30);
+    if (commands[index]) executePaletteCommand(commands[index]);
+}
+
+$("#command-palette-input")?.addEventListener("input", () => {
+    commandPaletteIndex = 0;
+    renderCommandPalette();
+});
+
+$("#command-palette-results")?.addEventListener("click", event => {
+    const item = event.target.closest("[data-palette-index]");
+    if (item) selectPaletteCommand(Number(item.dataset.paletteIndex));
+});
+
+document.addEventListener("keydown", event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        if ($("#dashboard")?.classList.contains("hidden")) return;
+        event.preventDefault();
+        if ($("#command-palette")?.classList.contains("hidden")) openCommandPalette();
+        else closeCommandPalette();
+        return;
+    }
+    const palette = $("#command-palette");
+    if (!palette || palette.classList.contains("hidden")) return;
+    if (event.key === "Escape") {
+        event.preventDefault();
+        closeCommandPalette();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const count = $("#command-palette-results")?.querySelectorAll("[data-palette-index]").length || 0;
+        if (!count) return;
+        commandPaletteIndex = (commandPaletteIndex + (event.key === "ArrowDown" ? 1 : -1) + count) % count;
+        renderCommandPalette();
+        $("#command-palette-results")?.querySelectorAll("[data-palette-index]")[commandPaletteIndex]?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter") {
+        event.preventDefault();
+        selectPaletteCommand(commandPaletteIndex);
+    }
+});
+
+$("#command-palette")?.addEventListener("click", event => {
+    if (event.target.closest("[data-palette-close]")) closeCommandPalette();
+});
+
+
 function switchView(view) {
     const allowedViews = ["overview", "bots", "deployments", "account", "settings", "help", "owner"];
 
