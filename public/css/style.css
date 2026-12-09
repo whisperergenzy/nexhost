@@ -4662,3 +4662,71 @@ button:disabled { cursor: not-allowed; opacity: .55; }
     }
     :root[data-theme="light"] .auth-mobile-brand { margin-bottom: 30px; }
 }
+
+
+/* Mobile auth page must scroll when the form and OAuth actions exceed the viewport */
+@media (max-width: 680px) {
+    html:has(#auth-screen:not(.hidden)),
+    body:has(#auth-screen:not(.hidden)) {
+        min-height: 100%;
+        height: auto;
+        overflow-y: auto !important;
+        overflow-x: hidden;
+        overscroll-behavior-y: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    #auth-screen.auth-screen {
+        display: block;
+        position: relative;
+        width: 100%;
+        height: auto;
+        min-height: 100vh;
+        min-height: 100dvh;
+        max-height: none;
+        padding: 0;
+        overflow: visible;
+        overflow-x: clip;
+        place-items: initial;
+        touch-action: pan-y;
+    }
+
+    #auth-screen .auth-layout {
+        display: block;
+        width: 100%;
+        height: auto;
+        min-height: 100vh;
+        min-height: 100dvh;
+        max-height: none;
+        margin: 0;
+        overflow: visible;
+        border-radius: 0;
+    }
+
+    #auth-screen .auth-main {
+        display: block;
+        width: 100%;
+        min-height: 0;
+        height: auto;
+        padding: max(24px, env(safe-area-inset-top)) 22px max(36px, env(safe-area-inset-bottom));
+    }
+
+    #auth-screen .auth-card {
+        width: 100%;
+        max-width: 430px;
+        margin: 0 auto;
+        padding-bottom: 20px;
+    }
+
+    #auth-screen .oauth-options {
+        display: block;
+        position: relative;
+        margin: 22px 0 12px;
+        padding-bottom: 12px;
+    }
+
+    #auth-screen .oauth-button {
+        min-height: 50px;
+        touch-action: manipulation;
+    }
+}
