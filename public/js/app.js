@@ -602,7 +602,11 @@ async function logout(sendRequest = true) {
 
 const DEFAULT_SETTINGS = {
     theme: "dark",
-    resources: true
+    resources: true,
+    hostingHealth: true,
+    resourceHistory: true,
+    compactLayout: false,
+    reducedMotion: false
 };
 
 const SETTINGS_STORAGE_KEY = "nexhost_dashboard_settings";
@@ -619,7 +623,11 @@ function loadSavedSettings() {
 
             savedSettings = {
                 theme: parsed.theme === "light" ? "light" : "dark",
-                resources: parsed.resources !== false
+                resources: parsed.resources !== false,
+                hostingHealth: parsed.hostingHealth !== false,
+                resourceHistory: parsed.resourceHistory !== false,
+                compactLayout: parsed.compactLayout === true,
+                reducedMotion: parsed.reducedMotion === true
             };
         }
     } catch (error) {
@@ -634,6 +642,13 @@ function loadSavedSettings() {
 function applySettings() {
     document.documentElement.dataset.theme = currentSettings.theme;
     document.documentElement.style.colorScheme = currentSettings.theme;
+    document.body.classList.toggle("compact-dashboard", currentSettings.compactLayout);
+    document.documentElement.classList.toggle("reduce-motion", currentSettings.reducedMotion);
+
+    const healthPanel = $("#hosting-health-summary");
+    const historyPanel = $("#resource-history-panel");
+    if (healthPanel) healthPanel.hidden = !currentSettings.hostingHealth;
+    if (historyPanel) historyPanel.hidden = !currentSettings.resourceHistory;
 
     const resourceGrid = $("#resource-grid");
 
@@ -651,6 +666,10 @@ function applySettings() {
 function renderSettings() {
     $("#theme-select").value = currentSettings.theme;
     $("#resource-toggle").checked = currentSettings.resources;
+    $("#hosting-health-toggle").checked = currentSettings.hostingHealth;
+    $("#resource-history-toggle").checked = currentSettings.resourceHistory;
+    $("#compact-layout-toggle").checked = currentSettings.compactLayout;
+    $("#reduced-motion-toggle").checked = currentSettings.reducedMotion;
 }
 
 function showSettingsFeedback(message, type = "") {
@@ -3689,6 +3708,30 @@ $("#resource-toggle").addEventListener("change", event => {
     showSettingsFeedback(
         "Display preference changed. Save to keep it."
     );
+});
+
+$("#hosting-health-toggle").addEventListener("change", event => {
+    currentSettings.hostingHealth = event.target.checked;
+    applySettings();
+    showSettingsFeedback("Hosting Health display updated. Save to keep it.");
+});
+
+$("#resource-history-toggle").addEventListener("change", event => {
+    currentSettings.resourceHistory = event.target.checked;
+    applySettings();
+    showSettingsFeedback("Resource History display updated. Save to keep it.");
+});
+
+$("#compact-layout-toggle").addEventListener("change", event => {
+    currentSettings.compactLayout = event.target.checked;
+    applySettings();
+    showSettingsFeedback("Layout preview changed. Save to keep it.");
+});
+
+$("#reduced-motion-toggle").addEventListener("change", event => {
+    currentSettings.reducedMotion = event.target.checked;
+    applySettings();
+    showSettingsFeedback("Motion preference updated. Save to keep it.");
 });
 
 $("#save-settings").addEventListener("click", saveSettings);
