@@ -210,4 +210,30 @@ CREATE TABLE IF NOT EXISTS server_activity_events (
 CREATE INDEX IF NOT EXISTS idx_server_activity_owner_created
     ON server_activity_events(owner_id, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS server_uptime_checks (
+    id BIGSERIAL PRIMARY KEY,
+    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    state TEXT NOT NULL CHECK (state IN ('up', 'down', 'paused', 'unknown')),
+    checked_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_server_uptime_checks_server_time
+    ON server_uptime_checks(server_id, checked_at DESC);
+CREATE INDEX IF NOT EXISTS idx_server_uptime_checks_owner_time
+    ON server_uptime_checks(owner_id, checked_at DESC);
+
+CREATE TABLE IF NOT EXISTS server_uptime_incidents (
+    id BIGSERIAL PRIMARY KEY,
+    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    resolved_at TIMESTAMPTZ,
+    resolution TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_server_uptime_one_open_incident
+    ON server_uptime_incidents(server_id) WHERE resolved_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_server_uptime_incidents_owner_time
+    ON server_uptime_incidents(owner_id, started_at DESC);
+
 -- Migration versions are recorded individually by postgres-migrations.js.
