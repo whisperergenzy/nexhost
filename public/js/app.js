@@ -529,6 +529,7 @@ async function submitChangePassword(event) {
         renderAccount();
 
         message.textContent = "Password changed successfully. Other sessions have been signed out.";
+        notify("Password changed successfully.");
     } catch (error) {
         message.textContent = error.message;
     } finally {
