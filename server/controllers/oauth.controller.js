@@ -331,7 +331,7 @@ async function findOrCreateAccount(identity) {
 
             if (user.banned_at) {
                 throw new OAuthError(
-                    "This account has been suspended by a NEXHOST administrator. Contact support."
+                    "This account has been suspended. Contact NEXHOST Support for assistance."
                 );
             }
 
