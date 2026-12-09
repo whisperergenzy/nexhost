@@ -6,6 +6,24 @@ const MAX_HISTORY_POINTS = 1440;
 
 async function collect(req, res) {
     try {
+        const recent = await query(
+            `SELECT MAX(sampled_at) AS last_sampled_at
+             FROM resource_usage_history
+             WHERE owner_id = $1`,
+            [req.user.id]
+        );
+        const lastSampledAt = recent.rows[0]?.last_sampled_at
+            ? new Date(recent.rows[0].last_sampled_at).getTime()
+            : 0;
+        if (lastSampledAt && Date.now() - lastSampledAt < 60 * 1000) {
+            return res.json({ success: true, recorded: false, throttled: true });
+        }
+
+        await query(
+            "DELETE FROM resource_usage_history WHERE owner_id = $1 AND sampled_at < CURRENT_TIMESTAMP - INTERVAL '24 hours'",
+            [req.user.id]
+        );
+
         const botsResult = await query(
             "SELECT id FROM bots WHERE owner_id = $1 ORDER BY created_at ASC",
             [req.user.id]
@@ -58,6 +76,10 @@ async function collect(req, res) {
 
 async function list(req, res) {
     try {
+        await query(
+            "DELETE FROM resource_usage_history WHERE owner_id = $1 AND sampled_at < CURRENT_TIMESTAMP - INTERVAL '24 hours'",
+            [req.user.id]
+        );
         const result = await query(
             `SELECT sampled_at, average_cpu_percent, total_memory_mb
              FROM resource_usage_history
