@@ -11,10 +11,23 @@
     let commandBusy = false;
     const samples = { cpu: [], memory: [], networkIn: [], networkOut: [] };
     let lastNetwork = null;
+    let toastTimer;
+
+    function notify(text, type = "success") {
+        const toast = $("#toast");
+        const success = type === "success";
+        toast.className = `toast ${success ? "toast-success" : "toast-error"}`;
+        toast.innerHTML = `<span class="toast-icon" aria-hidden="true">${success ? '<svg viewBox="0 0 24 24" focusable="false"><path d="m6 12.5 4 4L18.5 8"/></svg>' : '<svg viewBox="0 0 24 24" focusable="false"><path d="M12 7v6m0 4h.01"/><circle cx="12" cy="12" r="9"/></svg>'}</span><span class="toast-message"></span>`;
+        toast.querySelector(".toast-message").textContent = text;
+        toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove("show"), 3200);
+    }
 
     function setMessage(text, error = false) {
         message.textContent = text || "";
         message.style.color = error ? "#f1a4a8" : "#8f88a0";
+        if (text && !error) notify(text);
     }
 
     async function api(path, options = {}) {
