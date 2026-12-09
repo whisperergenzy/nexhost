@@ -171,6 +171,39 @@
                     </div>
                 </div>
 
+                <section id="hosting-health-summary" class="hosting-health-panel panel" aria-labelledby="hosting-health-heading">
+                    <div class="hosting-health-header">
+                        <div>
+                            <span class="eyebrow">WORKSPACE HEALTH</span>
+                            <h2 id="hosting-health-heading">Hosting Health</h2>
+                            <p class="muted">A live summary of your running applications and server alerts.</p>
+                        </div>
+                        <span id="hosting-health-status" class="health-pill neutral">Collecting status…</span>
+                    </div>
+                    <div class="hosting-health-metrics">
+                        <article class="hosting-health-metric">
+                            <span>Running processes</span>
+                            <strong id="health-running-count">—</strong>
+                            <small>Currently online</small>
+                        </article>
+                        <article class="hosting-health-metric">
+                            <span>Average CPU</span>
+                            <strong id="health-cpu-average">—</strong>
+                            <small>Across sampled running processes</small>
+                        </article>
+                        <article class="hosting-health-metric">
+                            <span>Combined memory</span>
+                            <strong id="health-memory-total">—</strong>
+                            <small>Resident memory across sampled processes</small>
+                        </article>
+                    </div>
+                    <div class="hosting-health-alerts">
+                        <div class="hosting-health-alert-heading"><strong>Needs attention</strong><span id="health-alert-count">0 alerts</span></div>
+                        <div id="hosting-health-alert-list" aria-live="polite"><p class="muted">Checking your servers…</p></div>
+                    </div>
+                    <p id="hosting-health-updated" class="hosting-health-updated">Waiting for the first resource sample…</p>
+                </section>
+
                 <section class="activity-panel panel" aria-labelledby="activity-heading">
                     <div class="activity-header">
                         <div>
