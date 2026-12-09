@@ -30,6 +30,78 @@ async function recordServerActivity(ownerId, serverId, serverName, eventType, ti
     }
 }
 
+async function listUptime(req, res) {
+    try {
+        const rangeHours = ({ "24h": 24, "7d": 168, "30d": 720 })[req.query.range] || 720;
+        const result = await query(`
+            WITH sample_stats AS (
+                SELECT server_id,
+                    COUNT(*) FILTER (WHERE state IN ('up', 'down'))::int AS observed_checks,
+                    COUNT(*) FILTER (WHERE state = 'up')::int AS up_checks,
+                    MAX(checked_at) AS last_checked_at
+                FROM server_uptime_checks
+                WHERE owner_id = $1
+                  AND checked_at >= CURRENT_TIMESTAMP - ($2 * INTERVAL '1 hour')
+                GROUP BY server_id
+            ),
+            incident_stats AS (
+                SELECT server_id, COUNT(*)::int AS incident_count
+                FROM server_uptime_incidents
+                WHERE owner_id = $1
+                  AND started_at >= CURRENT_TIMESTAMP - ($2 * INTERVAL '1 hour')
+                GROUP BY server_id
+            )
+            SELECT s.id, s.name,
+                CASE
+                    WHEN b.status = 'crashed' OR s.status = 'failed' THEN 'down'
+                    WHEN b.status = 'running' THEN 'up'
+                    WHEN s.status = 'stopped' OR b.status = 'stopped' THEN 'paused'
+                    ELSE 'unknown'
+                END AS current_state,
+                COALESCE(ss.observed_checks, 0) AS observed_checks,
+                COALESCE(ss.up_checks, 0) AS up_checks,
+                CASE WHEN COALESCE(ss.observed_checks, 0) > 0
+                    THEN ROUND(100.0 * ss.up_checks / ss.observed_checks, 2)
+                    ELSE NULL END AS uptime_percent,
+                ss.last_checked_at,
+                COALESCE(ins.incident_count, 0) AS incident_count,
+                oi.started_at AS open_incident_started_at
+            FROM servers s
+            JOIN bots b ON b.id = s.bot_id
+            LEFT JOIN sample_stats ss ON ss.server_id = s.id
+            LEFT JOIN incident_stats ins ON ins.server_id = s.id
+            LEFT JOIN server_uptime_incidents oi
+                ON oi.server_id = s.id AND oi.owner_id = $1 AND oi.resolved_at IS NULL
+            WHERE s.owner_id = $1
+            ORDER BY s.created_at DESC
+        `, [req.user.id, rangeHours]);
+
+        const incidents = await query(`
+            SELECT i.id, i.server_id, s.name AS server_name,
+                i.started_at, i.resolved_at, i.resolution,
+                CASE WHEN i.resolved_at IS NULL THEN NULL
+                    ELSE GREATEST(0, EXTRACT(EPOCH FROM (i.resolved_at - i.started_at)))::bigint
+                END AS duration_seconds
+            FROM server_uptime_incidents i
+            JOIN servers s ON s.id = i.server_id
+            WHERE i.owner_id = $1
+            ORDER BY i.started_at DESC
+            LIMIT 20
+        `, [req.user.id]);
+
+        return res.json({
+            success: true,
+            range: rangeHours === 24 ? "24h" : rangeHours === 168 ? "7d" : "30d",
+            sampledEverySeconds: 60,
+            servers: result.rows,
+            incidents: incidents.rows
+        });
+    } catch (error) {
+        console.error("[SERVER UPTIME]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to retrieve server uptime history." });
+    }
+}
+
 async function listActivity(req, res) {
     try {
         const requestedLimit = Number.parseInt(req.query.limit, 10);
@@ -458,4 +530,4 @@ async function deleteServer(req, res) {
     }
 }
 
-module.exports = { createServer, listServers, listActivity, getServer, getInstallation, connectGitHubSource, previewLatestGitHubCommit, redeployLatestGitHubSource, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer, renameServer };
+module.exports = { createServer, listServers, listActivity, listUptime, getServer, getInstallation, connectGitHubSource, previewLatestGitHubCommit, redeployLatestGitHubSource, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer, renameServer };
