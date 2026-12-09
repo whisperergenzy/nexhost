@@ -17,7 +17,8 @@ const REQUIRED_TABLES = [
     "users", "bots", "deployments", "sessions", "password_reset_tokens",
     "support_tickets", "support_messages", "email_verification_codes",
     "bot_environment_variables", "deployment_git_sources",
-    "support_email_events", "bot_runtime_reservations", "oauth_accounts"
+    "support_email_events", "bot_runtime_reservations", "oauth_accounts",
+    "server_activity_events"
 ];
 
 const REQUIRED_COLUMNS = {
@@ -33,7 +34,8 @@ const REQUIRED_COLUMNS = {
     deployment_git_sources: ["deployment_id", "repo_url", "branch", "commit_sha"],
     support_email_events: ["id", "message_id", "mailbox", "uid_validity", "uid", "ticket_id", "created_at"],
     bot_runtime_reservations: ["bot_id", "owner_id", "state", "created_at"],
-    oauth_accounts: ["provider", "provider_user_id", "user_id", "created_at"]
+    oauth_accounts: ["provider", "provider_user_id", "user_id", "created_at"],
+    server_activity_events: ["id", "owner_id", "server_id", "server_name", "event_type", "title", "description", "severity", "created_at"]
 };
 
 function checkBackupPrerequisites() {

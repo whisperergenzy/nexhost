@@ -115,53 +115,55 @@ async function downloadArchive(url, token, onProgress) {
     return Buffer.concat(chunks, total);
 }
 
-async function downloadGitHubRepository(repoUrl, branch = "main", token = "", onProgress) {
+async function getGitHubBranchCommit(repoUrl, branch = "main", token = "") {
     if (typeof branch !== "string" || !branch.trim() || branch.length > 255) {
         throw new Error("Invalid Git branch.");
     }
-
     if (/[\u0000-\u0020\u007f]/.test(branch)) {
         throw new Error("Git branch contains invalid characters.");
     }
-
     if (typeof token !== "string" || token.length > 500) {
         throw new Error("Invalid GitHub access token.");
     }
 
     const { owner, repo } = parseRepositoryUrl(repoUrl);
     const cleanBranch = branch.trim();
-
-    const apiUrl =
-        `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}` +
-        `/commits/${encodeURIComponent(cleanBranch)}`;
-
-    const commitResponse = await fetch(apiUrl, {
+    const apiUrl = `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(cleanBranch)}`;
+    const response = await fetch(apiUrl, {
         headers: headers(token),
         signal: AbortSignal.timeout(30000)
     });
-
-    if (!commitResponse.ok) {
-        throw new Error(`GitHub could not resolve the repository branch (${commitResponse.status}).`);
+    if (!response.ok) {
+        throw new Error(`GitHub could not resolve the repository branch (${response.status}).`);
     }
-
-    const commit = await commitResponse.json();
-
+    const commit = await response.json();
     if (!commit.sha || !/^[a-f0-9]{40,64}$/i.test(commit.sha)) {
         throw new Error("GitHub returned an invalid commit SHA.");
     }
-
-    const archiveUrl =
-        `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}` +
-        `/zipball/${encodeURIComponent(commit.sha)}`;
-
-    const buffer = await downloadArchive(archiveUrl, token, onProgress);
-
     return {
-        buffer,
         repoUrl: `https://github.com/${owner}/${repo}`,
         branch: cleanBranch,
-        commitSha: commit.sha
+        commitSha: commit.sha,
+        commitMessage: String(commit.commit?.message || "").split(/\r?\n/)[0].slice(0, 180),
+        committedAt: commit.commit?.committer?.date || commit.commit?.author?.date || null,
+        author: String(commit.commit?.author?.name || commit.author?.login || "Unknown").slice(0, 80)
     };
 }
 
-module.exports = { downloadGitHubRepository };
+async function downloadGitHubRepository(repoUrl, branch = "main", token = "", onProgress) {
+    const commit = await getGitHubBranchCommit(repoUrl, branch, token);
+    const { owner, repo } = parseRepositoryUrl(repoUrl);
+    const archiveUrl = `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/zipball/${encodeURIComponent(commit.commitSha)}`;
+    const buffer = await downloadArchive(archiveUrl, token, onProgress);
+    return {
+        buffer,
+        repoUrl: commit.repoUrl,
+        branch: commit.branch,
+        commitSha: commit.commitSha,
+        commitMessage: commit.commitMessage,
+        committedAt: commit.committedAt,
+        author: commit.author
+    };
+}
+
+module.exports = { downloadGitHubRepository, getGitHubBranchCommit };

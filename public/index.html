@@ -3,9 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#090d18">
+    <meta name="theme-color" content="#0b0f14">
     <title>NEXHOST — Application Hosting</title>
-    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/style.css?v=20261209-uptime-monitor1">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -31,10 +31,10 @@
             }, 15000);
         });
     </script>
-    <script src="/js/app.js?v=c672d82" defer></script>
+    <script src="/js/app.js?v=20261209-uptime-monitor1" defer></script>
 </head>
 <body>
-    <div id="toast" class="toast"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <div id="session-loading" class="session-loading" role="status" aria-live="polite"><span class="session-spinner" aria-hidden="true"></span><span>Restoring your NEXHOST session…</span></div>
 
     <section id="auth-screen" class="auth-screen hidden"><div class="auth-layout">
@@ -60,7 +60,23 @@
 </div>
 <form id="verify-email-form" class="hidden"><h3>Verify your email</h3><p id="verify-email-description" class="muted">Enter the 8-digit confirmation code sent to your email address.</p><label for="verification-code">Confirmation code</label><input id="verification-code" type="text" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" minlength="8" placeholder="12345678" autocomplete="one-time-code" required><button id="verify-email-submit" class="primary-btn full-btn" type="submit">Verify email</button><p id="verify-email-error" class="error-text" role="alert"></p><button type="button" id="resend-verification-code" class="text-link">Resend confirmation code</button><p id="resend-verification-feedback" class="muted"></p><button type="button" class="text-link" data-auth-back>Back to sign in</button></form>
 <form id="forgot-password-form" class="hidden"><h3>Reset your password</h3><p class="muted">Enter your account email. If an account exists, we'll send a reset link.</p><label for="forgot-email">Email address</label><input id="forgot-email" type="email" required autocomplete="email"><button id="forgot-submit" class="primary-btn full-btn" type="submit">Send reset link</button><p id="forgot-error" class="error-text" role="alert"></p><button type="button" class="text-link" data-auth-back>Back to sign in</button></form>
-<form id="reset-password-form" class="hidden"><h3>Choose a new password</h3><label for="reset-password">New password</label><div class="auth-input-wrap"><input id="reset-password" type="password" required minlength="10" maxlength="128" autocomplete="new-password"><button class="password-toggle" type="button" data-toggle-password="reset-password" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div><label for="reset-password-confirm">Confirm new password</label><div class="auth-input-wrap"><input id="reset-password-confirm" type="password" required minlength="10" maxlength="128" autocomplete="new-password"><button class="password-toggle" type="button" data-toggle-password="reset-password-confirm" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div><button id="reset-submit" class="primary-btn full-btn" type="submit">Reset password</button><p id="reset-error" class="error-text" role="alert"></p><button type="button" class="text-link" data-auth-back>Back to sign in</button></form><div class="auth-security-note"><span>◈</span> Your account is protected with secure sign-in.</div></div><p class="auth-copyright">© 2026 NEXHOST · Bot hosting, made clearer.</p></main></div></section>
+<form id="reset-password-form" class="hidden"><h3>Choose a new password</h3><label for="reset-password">New password</label><div class="auth-input-wrap"><input id="reset-password" type="password" required minlength="10" maxlength="128" autocomplete="new-password"><button class="password-toggle" type="button" data-toggle-password="reset-password" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div><label for="reset-password-confirm">Confirm new password</label><div class="auth-input-wrap"><input id="reset-password-confirm" type="password" required minlength="10" maxlength="128" autocomplete="new-password"><button class="password-toggle" type="button" data-toggle-password="reset-password-confirm" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div><button id="reset-submit" class="primary-btn full-btn" type="submit">Reset password</button><p id="reset-error" class="error-text" role="alert"></p><button type="button" class="text-link" data-auth-back>Back to sign in</button></form><div class="auth-security-note"><span>◈</span> Your account is protected with secure sign-in.</div></div><p class="auth-copyright">© 2026 NEXHOST · Application hosting.</p></main></div></section>
+
+    <div id="command-palette" class="command-palette hidden" aria-hidden="true">
+        <div class="command-palette-backdrop" data-palette-close></div>
+        <section class="command-palette-dialog" role="dialog" aria-modal="true" aria-labelledby="command-palette-title">
+            <div class="command-palette-search">
+                <span aria-hidden="true">⌕</span>
+                <input id="command-palette-input" type="search" placeholder="Search pages, servers and actions…" autocomplete="off" aria-label="Search commands">
+                <kbd>ESC</kbd>
+            </div>
+            <h2 id="command-palette-title" class="command-palette-heading">QUICK ACTIONS</h2>
+            <div id="command-palette-results" class="command-palette-results" role="listbox">
+                <p class="muted">Start typing to find a page or server…</p>
+            </div>
+            <div class="command-palette-footer"><span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span><span><kbd>Ctrl</kbd> <kbd>K</kbd> Toggle</span></div>
+        </section>
+    </div>
 
     <div id="dashboard" class="dashboard hidden">
         <div id="mobile-nav-overlay" class="mobile-nav-overlay hidden"></div>
@@ -73,41 +89,41 @@
             <div class="side-label">WORKSPACE</div>
 
             <button class="nav-item active" data-view="overview">
-                <span>◫</span> Overview
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z"/></svg></span> Overview
             </button>
 
             <button class="nav-item" data-view="bots">
-                <span>▣</span> My Servers
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6"/></svg></span> My Servers
             </button>
             <button class="nav-item" type="button" data-open-bot-view="logs">
-                <span>›_</span> Console
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="m4 17 6-5-6-5M12 19h8"/></svg></span> Console
             </button>
             <button class="nav-item" type="button" data-open-bot-view="files">
-                <span>▤</span> Files
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg></span> Files
             </button>
             <button class="nav-item" type="button" data-open-bot-view="terminal">
-                <span>›_</span> Terminal
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg></span> Terminal
             </button>
 
             <button class="nav-item" data-view="deployments">
-                <span>⇧</span> Deployments
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 3v12M7 8l5-5 5 5M5 14v6h14v-6"/></svg></span> Deployments
             </button>
 
             <button class="nav-item" data-view="account">
-                <span>◉</span> Account
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span> Account
             </button>
             <button class="nav-item" data-view="settings">
-                <span>⚙</span> Settings
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="3"/><path d="m19 15 2 1-2 4-2-1-2 1v2h-5v-2l-2-1-2 1-2-4 2-1v-2l-2-1 2-4 2 1 2-1V6h5v2l2 1 2-1 2 4-2 1z"/></svg></span> Settings
             </button>
 
             <button class="nav-item hidden" id="owner-dashboard-nav" data-view="owner">
-                <span>♛</span> Owner Dashboard
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="m12 3 2.2 4.5 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5-3.6-3.5 5-.7z"/></svg></span> Owner Dashboard
             </button>
 
             <div class="side-label">RESOURCES</div>
 
             <button class="nav-item" data-view="help">
-                <span>?</span> Help & Support
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 4.4 1.6c-.9 1-2 1.2-2 2.9M12 17h.01"/></svg></span> Help & Support
             </button>
 
             <div class="sidebar-bottom">
@@ -118,7 +134,7 @@
                         <small>Account</small>
                     </div>
                 </div>
-                <button id="logout-btn" class="logout-btn">↪ Logout</button>
+                <button id="logout-btn" class="logout-btn">Sign out</button>
             </div>
         </aside>
 
@@ -138,7 +154,7 @@
                 </button>
                 <div>
                     <h1 id="page-title">Overview</h1>
-                    <p class="muted">Deploy and manage your applications, bots and services.</p>
+                    <p class="muted">Manage your servers, deployments and runtime settings.</p>
                 </div>
                 <button id="new-bot-btn" class="primary-btn">+ Create Server</button>
             </header>
@@ -147,29 +163,135 @@
                 <div class="welcome-panel">
                     <div>
                         <span class="eyebrow">NEXHOST CONTROL PANEL</span>
-                        <h2>Your applications, running your way.</h2>
-                        <p>Deploy, manage and monitor your applications, bots and services.</p>
+                        <h2>Your infrastructure at a glance.</h2>
+                        <p>Monitor server health, manage deployments and review activity from one workspace.</p>
                     </div>
-                    <div class="welcome-symbol">⌘</div>
+                    <div class="welcome-symbol" aria-hidden="true"><span class="welcome-mark">N</span></div>
                 </div>
 
                 <div class="stats-grid">
                     <div class="stat-card">
-                        <span>Total Applications</span>
+                        <span>Total servers</span>
                         <strong id="total-bots">0</strong>
-                        <small>All your applications</small>
+                        <small>Across your workspace</small>
                     </div>
                     <div class="stat-card">
-                        <span>Running</span>
+                        <span>Running servers</span>
                         <strong id="running-bots">0</strong>
-                        <small>Active processes</small>
+                        <small>Currently online</small>
                     </div>
                     <div class="stat-card">
-                        <span>Stopped</span>
+                        <span>Stopped / attention</span>
                         <strong id="stopped-bots">0</strong>
-                        <small>Inactive applications</small>
+                        <small>Not currently running</small>
                     </div>
                 </div>
+
+                <section id="hosting-health-summary" class="hosting-health-panel panel" aria-labelledby="hosting-health-heading">
+                    <div class="hosting-health-header">
+                        <div>
+                            <span class="eyebrow">WORKSPACE HEALTH</span>
+                            <h2 id="hosting-health-heading">Hosting Health</h2>
+                            <p class="muted">A live summary of your running applications and server alerts.</p>
+                        </div>
+                        <span id="hosting-health-status" class="health-pill neutral">Collecting status…</span>
+                    </div>
+                    <div class="hosting-health-metrics">
+                        <article class="hosting-health-metric">
+                            <span>Running processes</span>
+                            <strong id="health-running-count">—</strong>
+                            <small>Currently online</small>
+                        </article>
+                        <article class="hosting-health-metric">
+                            <span>Average CPU</span>
+                            <strong id="health-cpu-average">—</strong>
+                            <small>Across sampled running processes</small>
+                        </article>
+                        <article class="hosting-health-metric">
+                            <span>Combined memory</span>
+                            <strong id="health-memory-total">—</strong>
+                            <small>Resident memory across sampled processes</small>
+                        </article>
+                    </div>
+                    <div class="hosting-health-alerts">
+                        <div class="hosting-health-alert-heading"><strong>Needs attention</strong><span id="health-alert-count">0 alerts</span></div>
+                        <div id="hosting-health-alert-list" aria-live="polite"><p class="muted">Checking your servers…</p></div>
+                    </div>
+                    <p id="hosting-health-updated" class="hosting-health-updated">Waiting for the first resource sample…</p>
+                </section>
+
+                <section id="server-uptime-panel" class="server-uptime-panel panel" aria-labelledby="server-uptime-heading">
+                    <div class="server-uptime-header">
+                        <div>
+                            <span class="eyebrow">RELIABILITY</span>
+                            <h2 id="server-uptime-heading">Server Uptime</h2>
+                            <p class="muted">Observed application-process availability and incident history.</p>
+                        </div>
+                        <label class="uptime-range-label" for="uptime-range">Period
+                            <select id="uptime-range">
+                                <option value="24h">24 hours</option>
+                                <option value="7d">7 days</option>
+                                <option value="30d" selected>30 days</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div id="server-uptime-list" class="server-uptime-list">
+                        <p class="muted">Collecting the first uptime samples…</p>
+                    </div>
+                    <div class="uptime-incidents-heading">
+                        <strong>Incident history</strong>
+                        <span class="muted">Most recent events</span>
+                    </div>
+                    <div id="server-uptime-incidents" class="server-uptime-incidents">
+                        <p class="muted">No incident history yet.</p>
+                    </div>
+                    <p class="server-uptime-footnote">Checks run once per minute. Percentages use observed process states only; intentionally stopped time and unobserved time are excluded. This is process-state monitoring, not an external HTTP availability test. Samples are retained for 90 days.</p>
+                </section>
+
+                <section id="resource-history-panel" class="resource-history-panel panel" aria-labelledby="resource-history-heading">
+                    <div class="resource-history-header">
+                        <div>
+                            <span class="eyebrow">RESOURCE TRENDS</span>
+                            <h2 id="resource-history-heading">Resource history</h2>
+                            <p class="muted">Your workspace CPU and memory usage over the last 24 hours.</p>
+                        </div>
+                        <span id="resource-history-count" class="resource-history-count">Waiting for samples</span>
+                    </div>
+                    <div class="resource-history-grid">
+                        <article class="resource-history-card">
+                            <div class="resource-history-card-heading"><strong>Average CPU</strong><span>Percent</span></div>
+                            <div id="resource-cpu-chart" class="resource-history-chart" role="img" aria-label="Average CPU usage history"><p class="muted">Collecting resource history…</p></div>
+                        </article>
+                        <article class="resource-history-card">
+                            <div class="resource-history-card-heading"><strong>Combined memory</strong><span>MB</span></div>
+                            <div id="resource-memory-chart" class="resource-history-chart" role="img" aria-label="Combined memory usage history"><p class="muted">Collecting resource history…</p></div>
+                        </article>
+                    </div>
+                    <p class="resource-history-footnote">Samples are stored securely on the NEXHOST server once per minute and follow your account across devices. History starts when monitoring is enabled and is not backfilled.</p>
+                </section>
+
+                <section class="activity-panel panel" aria-labelledby="activity-heading">
+                    <div class="activity-header">
+                        <div>
+                            <span class="eyebrow">SERVER TIMELINE</span>
+                            <h2 id="activity-heading">Activity Center</h2>
+                            <p class="muted">Recent events across your servers.</p>
+                        </div>
+                        <button type="button" class="text-btn" id="refresh-activity-btn">Refresh</button>
+                    </div>
+                    <div class="activity-tools" aria-label="Activity filters">
+                        <input id="activity-search" type="search" placeholder="Search activity…" aria-label="Search activity">
+                        <select id="activity-server-filter" aria-label="Filter by server"><option value="all">All servers</option></select>
+                        <select id="activity-severity-filter" aria-label="Filter by severity">
+                            <option value="all">All events</option><option value="success">Successful</option><option value="info">Information</option><option value="warning">Warnings</option><option value="error">Errors</option>
+                        </select>
+                        <select id="activity-limit" aria-label="Number of events"><option value="12">12 events</option><option value="25">25 events</option><option value="50" selected>50 events</option></select>
+                    </div>
+                    <p id="activity-result-count" class="activity-result-count" aria-live="polite">Loading activity…</p>
+                    <div id="server-activity-list" class="activity-list" aria-live="polite">
+                        <p class="muted">Loading recent activity…</p>
+                    </div>
+                </section>
 
                 <div class="section-heading">
                     <div>
@@ -183,7 +305,7 @@
                 </div>
 
                 <div class="section-heading">
-                    <h2>Recent Applications</h2>
+                    <h2>Recent servers</h2>
                     <button class="text-btn" data-view="bots">View all →</button>
                 </div>
                 <div id="recent-bots" class="bot-grid"></div>
@@ -193,11 +315,11 @@
                 <div class="section-heading">
                     <div>
                         <h2>My Servers</h2>
-                        <p class="muted">Create and manage your applications and services.</p>
+                        <p class="muted">Create and manage your servers and services.</p>
                     </div>
                 </div>
                 <div id="server-list" class="bot-grid"><p class="muted">Loading servers...</p></div>
-                <div class="section-heading"><h3>Existing Bot Deployments</h3></div>
+                <div class="section-heading"><h3>Existing Server Deployments</h3></div>
                 <div id="bot-list" class="bot-grid"></div>
             </section>
 
@@ -205,7 +327,7 @@
                 <div class="section-heading">
                     <div>
                         <h2>Deployment History</h2>
-                        <p class="muted">Recent deployments across your bots.</p>
+                        <p class="muted">Recent deployments across your servers.</p>
                     </div>
                 </div>
                 <div id="deployment-list" class="panel">
@@ -293,7 +415,7 @@
                         <span>Permanent action</span>
                     </div>
                     <p>Deleting your account permanently removes your NEXHOST profile, linked Google/GitHub sign-ins, support records, hosted bots, deployments, snapshots, logs, and active sessions. This cannot be undone.</p>
-                    <p class="muted">For Google or GitHub accounts without a password, use “Forgot password?” on the sign-in screen to set one first. The last administrator account cannot be deleted.</p>
+                    <p class="muted">For Google or GitHub accounts without a password, use “Forgot password?” on the sign-in screen to set one first. <span id="admin-delete-account-note" class="hidden">The last administrator account cannot be deleted.</span></p>
                     <form id="delete-account-form">
                         <label for="delete-account-password">Confirm your current password</label>
                         <input id="delete-account-password" type="password" required
@@ -337,15 +459,99 @@
                 <div class="settings-group">
                     <div class="settings-group-heading">
                         <h3>Dashboard Preferences</h3>
-                        <p class="muted">Control your dashboard display.</p>
+                        <p class="muted">Choose which monitoring panels appear on your dashboard.</p>
                     </div>
                     <div class="panel settings-item">
                         <div>
-                            <strong>Resource Monitoring</strong>
-                            <p class="muted">Show live CPU and memory monitoring.</p>
+                            <strong>Live Resource Monitoring</strong>
+                            <p class="muted">Show live CPU and memory readings for your running servers.</p>
                         </div>
                         <label class="settings-switch">
                             <input type="checkbox" id="resource-toggle" checked>
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Hosting Health Summary</strong>
+                            <p class="muted">Show running process counts, average CPU, memory totals and alerts.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="hosting-health-toggle" checked>
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Resource History</strong>
+                            <p class="muted">Show your 24-hour CPU and memory usage charts.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="resource-history-toggle" checked>
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="settings-group">
+                    <div class="settings-group-heading">
+                        <h3>Comfort & Accessibility</h3>
+                        <p class="muted">Adjust the dashboard to suit your device and preferences.</p>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Compact Layout</strong>
+                            <p class="muted">Reduce spacing and card padding to fit more information on screen.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="compact-layout-toggle">
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Reduce Animations</strong>
+                            <p class="muted">Minimize transitions and motion effects throughout the dashboard.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="reduced-motion-toggle">
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="settings-group">
+                    <div class="settings-group-heading">
+                        <h3>Notifications</h3>
+                        <p class="muted">Choose which in-app alerts NEXHOST displays. These controls do not change email notifications.</p>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Server alerts</strong>
+                            <p class="muted">Get alerts when server installation fails, a server crashes, or an operation needs attention.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="notify-server-toggle" checked>
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Deployment notifications</strong>
+                            <p class="muted">Get alerts when an application deployment or restore completes.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="notify-deployment-toggle" checked>
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Resource warnings</strong>
+                            <p class="muted">Get an alert when a running server reaches 85% CPU usage or higher.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="notify-resource-toggle" checked>
                             <span class="settings-slider"></span>
                         </label>
                     </div>
@@ -377,7 +583,7 @@
                         <h2>Owner Dashboard</h2>
                         <p>Manage customer support and monitor platform requests.</p>
                     </div>
-                    <div class="welcome-symbol">♛</div>
+                    <div class="welcome-symbol" aria-hidden="true"><span class="welcome-mark">N</span></div>
                 </div>
 
                 <div class="owner-heading">
@@ -385,7 +591,7 @@
                         <h3>Support Overview</h3>
                         <p class="muted">Live statistics from your support system.</p>
                     </div>
-                    <button class="secondary-btn" data-owner-refresh>↻ Refresh</button>
+                    <button class="secondary-btn" data-owner-refresh>Refresh data</button>
                 </div>
 
                 <div class="owner-stat-grid">
@@ -495,30 +701,30 @@
                         <h2>Help is always within reach.</h2>
                         <p>Find answers, understand our policies and learn how to use NEXHOST.</p>
                     </div>
-                    <div class="welcome-symbol">?</div>
+                    <div class="welcome-symbol" aria-hidden="true"><span class="welcome-mark">?</span></div>
                 </div>
 
                 <div class="help-card-grid">
                     <a href="#help-faq" class="panel help-card">
-                        <span class="help-icon">?</span>
+                        <span class="help-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4.3 1.7c-.9.9-1.8 1.2-1.8 2.8M12 17h.01"/></svg></span>
                         <h3>Frequently Asked Questions</h3>
                         <p class="muted">Find answers to common questions.</p>
                     </a>
 
                     <a href="#help-terms" class="panel help-card">
-                        <span class="help-icon">§</span>
+                        <span class="help-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 4a4 4 0 0 0-4 4v8a4 4 0 0 0 8 0M10 8h8M6 12h12"/></svg></span>
                         <h3>Terms & Conditions</h3>
                         <p class="muted">Understand the rules of using NEXHOST.</p>
                     </a>
 
                     <a href="#help-privacy" class="panel help-card">
-                        <span class="help-icon">◇</span>
+                        <span class="help-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 20 7v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="m9 12 2 2 4-4"/></svg></span>
                         <h3>Privacy Policy</h3>
                         <p class="muted">Learn how account and application information is handled.</p>
                     </a>
 
                     <a href="#help-contact" class="panel help-card">
-                        <span class="help-icon">✉</span>
+                        <span class="help-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span>
                         <h3>Contact Support</h3>
                         <p class="muted">Find information about getting assistance.</p>
                     </a>
@@ -530,37 +736,52 @@
 
                     <details class="help-faq-item">
                         <summary>What is NEXHOST?</summary>
-                        <p>NEXHOST is a Node.js bot hosting platform that lets users create, upload, start, stop and manage their bot applications.</p>
+                        <p>NEXHOST is an application and bot hosting control panel. You can create server workspaces, connect application source code, choose a runtime, manage files and configuration, and control your applications from the dashboard.</p>
                     </details>
 
                     <details class="help-faq-item">
-                        <summary>How do I create a bot?</summary>
-                        <p>Open My Bots, select Create Bot, enter a bot name and entry file, then create your application.</p>
+                        <summary>How do I create a server?</summary>
+                        <p>Open My Servers and select Create Server. Enter a server name, choose an application type and select Node.js or Python. NEXHOST creates an empty server workspace and shows its installation progress. You must connect or upload your application source before you can start it.</p>
                     </details>
 
                     <details class="help-faq-item">
-                        <summary>How do I upload my bot files?</summary>
-                        <p>Open your bot and use Upload Files to select one or more source files of any file type.</p>
+                        <summary>How do I add my application files?</summary>
+                        <p>After creating a server, connect a GitHub repository or upload a ZIP archive from the server dashboard. GitHub imports use a repository URL and branch; private repositories require a suitable read-only GitHub access token. ZIP source uploads are limited to 25 MB. You can also manage individual files later from the Files workspace.</p>
                     </details>
 
                     <details class="help-faq-item">
-                        <summary>Which runtime does NEXHOST support?</summary>
-                        <p>The current hosting engine supports Node.js applications.</p>
+                        <summary>Does importing source start my application?</summary>
+                        <p>No. Creating a server and importing its source are separate steps. When installation and source import are complete, open the Console and select Start. You can also stop or restart the application there.</p>
                     </details>
 
                     <details class="help-faq-item">
-                        <summary>How can I change my password?</summary>
-                        <p>Open Account, find Change Password, enter your current password and choose a new password.</p>
+                        <summary>Which runtimes and application types are supported?</summary>
+                        <p>You can select Node.js or Python when creating a server. The available application types are bot, web, API and other. The runtime you select determines the default entry file for the new workspace.</p>
                     </details>
 
                     <details class="help-faq-item">
-                        <summary>What if I forget my password?</summary>
-                        <p>Use Forgot Password on the login screen and follow the instructions sent to your registered email address.</p>
+                        <summary>What can I do in the Files workspace?</summary>
+                        <p>You can browse server files, upload and download files, edit text files, create files and folders, rename items, and delete individual items or accessible contents in bulk. Some protected paths and file types cannot be edited.</p>
                     </details>
 
                     <details class="help-faq-item">
-                        <summary>Can I monitor my bots?</summary>
-                        <p>The dashboard provides bot status, deployment history and resource-monitoring features where available.</p>
+                        <summary>How do I change runtime settings or environment variables?</summary>
+                        <p>Open the server's Configuration tab to manage runtime and startup settings and environment variables. Configuration changes are saved as staged changes; a running application continues using its current settings until you restart it. Environment-variable values are protected and are not shown again after saving.</p>
+                    </details>
+
+                    <details class="help-faq-item">
+                        <summary>How can I view application logs and status?</summary>
+                        <p>Open the Console to view live application logs, check the reported process status, and use the available start, stop and restart controls. Where the runtime reports them, CPU and memory usage are shown with session history. You can copy or clear console logs.</p>
+                    </details>
+
+                    <details class="help-faq-item">
+                        <summary>How can I change or reset my password?</summary>
+                        <p>To change a password, open Account and use Change Password. If you cannot sign in, select Forgot Password on the login screen and follow the instructions sent to your registered email address.</p>
+                    </details>
+
+                    <details class="help-faq-item">
+                        <summary>How do I contact NEXHOST Support?</summary>
+                        <p>Open Help &amp; Support, choose Contact Support and submit a ticket with a subject, category, priority and description. Your submitted tickets appear under My Tickets, where you can check their status and continue the conversation. Email notifications depend on the support mail service being configured.</p>
                     </details>
                 </div>
 
@@ -738,7 +959,7 @@
     <div id="details-modal" class="modal hidden">
         <div class="modal-card details-card">
             <div class="modal-heading">
-                <h2 id="details-title">Bot details</h2>
+                <h2 id="details-title">Server details</h2>
                 <button class="close-btn" data-close="details-modal">×</button>
             </div>
             <div class="details-tabs">

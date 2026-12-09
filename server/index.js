@@ -11,6 +11,7 @@ const app = require("./app");
 const attachInteractiveTerminal = require("./services/interactive-terminal.service");
 const manager = require("./services/process-manager");
 const serverProvisioningWorker = require("./services/server-provisioning.worker");
+const serverUptimeMonitor = require("./services/server-uptime-monitor");
 
 const {
     startSupportEmailListener,
@@ -31,7 +32,8 @@ async function startServer() {
 
     await manager.recoverStaleBots();
     await serverProvisioningWorker.start();
-    console.log("[NEXHOST] Server provisioning worker started.");
+    await serverUptimeMonitor.start();
+    console.log("[NEXHOST] Server provisioning and uptime monitors started.");
 
     startSupportEmailListener();
 
@@ -65,6 +67,7 @@ async function shutdown(signal) {
     }
 
     serverProvisioningWorker.stop();
+    serverUptimeMonitor.stop();
 
     try {
         await stopSupportEmailListener();

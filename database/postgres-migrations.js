@@ -512,6 +512,114 @@ const MIGRATIONS = [
         }
     },
 
+    {
+        version: 20,
+        name: "persistent server activity center",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS server_activity_events (
+                    id BIGSERIAL PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    server_id TEXT,
+                    server_name TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    severity TEXT NOT NULL DEFAULT 'info'
+                        CHECK (severity IN ('info', 'success', 'warning', 'error')),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_server_activity_owner_created
+                    ON server_activity_events(owner_id, created_at DESC);
+            `);
+        }
+    },
+    {
+        version: 21,
+        name: "persistent resource usage history",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS resource_usage_history (
+                    id BIGSERIAL PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    sampled_at TIMESTAMPTZ NOT NULL,
+                    average_cpu_percent DOUBLE PRECISION,
+                    total_memory_mb DOUBLE PRECISION,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (owner_id, sampled_at),
+                    CHECK (average_cpu_percent IS NULL OR average_cpu_percent >= 0),
+                    CHECK (total_memory_mb IS NULL OR total_memory_mb >= 0)
+                );
+                CREATE INDEX IF NOT EXISTS idx_resource_history_owner_sampled
+                    ON resource_usage_history(owner_id, sampled_at DESC);
+            `);
+        }
+    },
+    {
+        version: 22,
+        name: "server uptime monitoring and incident history",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS server_uptime_checks (
+                    id BIGSERIAL PRIMARY KEY,
+                    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    state TEXT NOT NULL CHECK (state IN ('up', 'down', 'paused', 'unknown')),
+                    checked_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_server_uptime_checks_server_time
+                    ON server_uptime_checks(server_id, checked_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_server_uptime_checks_owner_time
+                    ON server_uptime_checks(owner_id, checked_at DESC);
+
+                CREATE TABLE IF NOT EXISTS server_uptime_incidents (
+                    id BIGSERIAL PRIMARY KEY,
+                    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    started_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    resolved_at TIMESTAMPTZ,
+                    resolution TEXT,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_server_uptime_one_open_incident
+                    ON server_uptime_incidents(server_id) WHERE resolved_at IS NULL;
+                CREATE INDEX IF NOT EXISTS idx_server_uptime_incidents_owner_time
+                    ON server_uptime_incidents(owner_id, started_at DESC);
+            `);
+        }
+    },
+    {
+        version: 23,
+        name: "set NEXHOST support and legacy account roles",
+        async up(client) {
+            const accounts = await client.query(
+                `SELECT LOWER(email) AS email
+                 FROM users
+                 WHERE LOWER(email) IN ($1, $2)
+                 FOR UPDATE`,
+                ["nexhostsupport@gmail.com", "nkamngangprecious5@gmail.com"]
+            );
+            const present = new Set(accounts.rows.map(row => row.email));
+            if (!present.has("nexhostsupport@gmail.com") ||
+                !present.has("nkamngangprecious5@gmail.com")) {
+                throw new Error(
+                    "Role migration requires both nexhostsupport@gmail.com and nkamngangprecious5@gmail.com accounts to exist."
+                );
+            }
+
+            await client.query(
+                `UPDATE users
+                 SET role = CASE
+                     WHEN LOWER(email) = $1 THEN 'admin'
+                     WHEN LOWER(email) = $2 THEN 'user'
+                     ELSE role
+                 END,
+                 updated_at = CURRENT_TIMESTAMP
+                 WHERE LOWER(email) IN ($1, $2)`,
+                ["nexhostsupport@gmail.com", "nkamngangprecious5@gmail.com"]
+            );
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {

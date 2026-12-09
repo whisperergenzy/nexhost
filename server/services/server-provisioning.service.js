@@ -182,6 +182,76 @@ async function enqueueGitHubSource(serverId, ownerId, sourceUrl, sourceBranch = 
 }
 
 
+async function getGitHubRedeploySource(serverId, ownerId) {
+    const result = await query(`
+        SELECT source_type, source_url, source_branch,
+               source_token_iv, source_token_auth_tag, source_token_ciphertext,
+               status
+        FROM servers
+        WHERE id = $1 AND owner_id = $2
+    `, [serverId, ownerId]);
+    return result.rows[0] || null;
+}
+
+async function enqueueLatestGitHubRedeploy(serverId, ownerId) {
+    return withTransaction(async client => {
+        const result = await client.query(`
+            SELECT s.id, s.status, s.source_type, s.source_url, s.source_branch,
+                   s.source_token_iv, s.source_token_auth_tag, s.source_token_ciphertext,
+                   b.status AS bot_status
+            FROM servers s
+            JOIN bots b ON b.id = s.bot_id
+            WHERE s.id = $1 AND s.owner_id = $2
+            FOR UPDATE OF s, b
+        `, [serverId, ownerId]);
+        const server = result.rows[0];
+        if (!server) return null;
+        if (server.source_type !== "github" || !server.source_url) {
+            const error = new Error("This server does not have a GitHub source connected.");
+            error.code = "SERVER_GITHUB_SOURCE_REQUIRED";
+            throw error;
+        }
+        if (server.bot_status !== "stopped" ||
+            !["stopped", "ready", "failed"].includes(server.status)) {
+            const error = new Error("Stop the server and wait for any current installation or import to finish before redeploying.");
+            error.code = "SERVER_REDEPLOY_REQUIRES_STOPPED";
+            throw error;
+        }
+        const pending = await client.query(`
+            SELECT id FROM server_provisioning_jobs
+            WHERE server_id = $1 AND status IN ('queued', 'processing')
+            ORDER BY created_at DESC LIMIT 1
+        `, [serverId]);
+        if (pending.rowCount) {
+            const error = new Error("A server operation is already in progress.");
+            error.code = "SERVER_OPERATION_IN_PROGRESS";
+            throw error;
+        }
+        const jobId = crypto.randomUUID();
+        await client.query(`
+            INSERT INTO server_provisioning_jobs (id, server_id, owner_id, job_type)
+            VALUES ($1, $2, $3, 'source_import')
+        `, [jobId, serverId, ownerId]);
+        await client.query(`
+            UPDATE servers
+            SET status = 'queued', progress = 0, failure_message = NULL,
+                status_message = 'Redeploying latest GitHub commit',
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = $1 AND owner_id = $2
+        `, [serverId, ownerId]);
+        await client.query(`
+            INSERT INTO server_installation_events
+                (server_id, job_id, phase, message, progress)
+            VALUES ($1, $2, 'queued', 'Latest GitHub commit redeployment queued', 0)
+        `, [serverId, jobId]);
+        return {
+            jobId,
+            sourceUrl: server.source_url,
+            branch: server.source_branch || "main"
+        };
+    }, { isolationLevel: "SERIALIZABLE" });
+}
+
 async function retryServer(serverId, ownerId) {
     return withTransaction(async client => {
         const serverResult = await client.query(`
@@ -239,5 +309,7 @@ module.exports = {
     getInstallation,
     enqueueZipSource,
     enqueueGitHubSource,
+    enqueueLatestGitHubRedeploy,
+    getGitHubRedeploySource,
     retryServer
 };

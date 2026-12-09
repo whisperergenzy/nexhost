@@ -99,7 +99,26 @@ async function createBot(req, res) {
 async function listBots(req, res) {
     try {
         const botResult = await query(
-            `SELECT ${botFields} FROM bots WHERE owner_id = $1 ORDER BY created_at DESC`,
+            `SELECT
+                b.id, b.owner_id, b.name, b.runtime, b.entry_file, b.status,
+                b.created_at, b.updated_at,
+                s.source_type, s.source_url, s.source_branch,
+                s.status AS server_status,
+                latest_git.repo_url AS last_git_repo_url,
+                latest_git.branch AS last_git_branch,
+                latest_git.commit_sha AS last_git_commit_sha
+             FROM bots b
+             LEFT JOIN servers s ON s.bot_id = b.id AND s.owner_id = b.owner_id
+             LEFT JOIN LATERAL (
+                SELECT git_source.repo_url, git_source.branch, git_source.commit_sha
+                FROM deployments d
+                JOIN deployment_git_sources git_source ON git_source.deployment_id = d.id
+                WHERE d.bot_id = b.id
+                ORDER BY d.version DESC
+                LIMIT 1
+             ) latest_git ON TRUE
+             WHERE b.owner_id = $1
+             ORDER BY b.created_at DESC`,
             [req.user.id]
         );
         const bots = botResult.rows;

@@ -425,13 +425,18 @@ async function installLocalDependencies(directory, onOutput) {
     return { installed: node.installed || python.installed, deferred: false, local: true, node, python };
 }
 
-async function installDependencies(directory) {
+async function installDependencies(directory, onOutputCallback = null) {
     const absoluteDirectory = await validateBotDirectory(directory);
     const botId = path.basename(absoluteDirectory);
     await fs.promises.mkdir(BUILD_LOGS_DIR, { recursive: true, mode: 0o700 });
     const buildLog = path.join(BUILD_LOGS_DIR, `build-${botId}.log`);
     await fs.promises.writeFile(buildLog, `[NEXHOST] Dependency installation started for ${botId}\n`, { mode: 0o600 });
     const onOutput = chunk => {
+        try {
+            if (typeof onOutputCallback === "function") onOutputCallback(String(chunk || ""));
+        } catch (callbackError) {
+            console.error("[BUILD OUTPUT STREAM]", callbackError.message);
+        }
         try {
             fs.appendFileSync(buildLog, chunk);
             const stat = fs.statSync(buildLog);
