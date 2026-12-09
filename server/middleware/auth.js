@@ -43,7 +43,7 @@ async function authenticate(req, res, next) {
             return res.status(403).json({
                 success: false,
                 code: "ACCOUNT_BANNED",
-                message: "This account has been suspended by an administrator."
+                message: "This account has been suspended. Contact NEXHOST Support for assistance."
             });
         }
 
