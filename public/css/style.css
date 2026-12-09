@@ -4730,3 +4730,31 @@ button:disabled { cursor: not-allowed; opacity: .55; }
         touch-action: manipulation;
     }
 }
+
+
+/* User-selectable dashboard density and reduced-motion preferences */
+body.compact-dashboard .main-content { --compact-gap: 12px; }
+body.compact-dashboard .stats-grid,
+body.compact-dashboard .hosting-health-metrics,
+body.compact-dashboard .resource-history-grid { gap: 10px; }
+body.compact-dashboard .panel,
+body.compact-dashboard .stat-card,
+body.compact-dashboard .welcome-panel { padding: 14px; }
+body.compact-dashboard .view > .section-heading { margin-bottom: 12px; }
+body.compact-dashboard .settings-group { margin-bottom: 16px; }
+body.compact-dashboard .settings-item { padding-top: 12px; padding-bottom: 12px; }
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+}
+@media (prefers-reduced-motion: reduce) {
+    html:not(.allow-motion) *,
+    html:not(.allow-motion) *::before,
+    html:not(.allow-motion) *::after {
+        scroll-behavior: auto;
+    }
+}
