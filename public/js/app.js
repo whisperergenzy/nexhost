@@ -1055,38 +1055,66 @@ function renderServers() {
     }).join("");
 }
 
-function activityTimestamp(value) {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "Time unavailable";
-    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
-}
+let activityEvents = [];
+let activityLoading = false;
 
-function activitySymbol(eventType, severity) {
-    const symbols = { server_created: "+", server_ready: "✓", source_github: "⑂", source_zip: "⇧", source_imported: "✓", provisioning_failed: "!", server_started: "▶", server_start_failed: "!", server_crashed: "!", server_stopped: "■", server_restarted: "↻", server_retry: "↻", server_renamed: "✎", server_deleted: "×" };
-    return symbols[eventType] || (severity === "error" ? "!" : "•");
+function renderActivity() {
+    const target = $("#server-activity-list");
+    if (!target) return;
+    const queryText = ($("#activity-search")?.value || "").trim().toLowerCase();
+    const serverFilter = $("#activity-server-filter")?.value || "all";
+    const severityFilter = $("#activity-severity-filter")?.value || "all";
+    const events = activityEvents.filter(item => {
+        if (serverFilter !== "all" && String(item.server_id || "") !== serverFilter) return false;
+        if (severityFilter !== "all" && item.severity !== severityFilter) return false;
+        if (queryText) {
+            const haystack = [item.title, item.description, item.server_name, item.event_type].join(" ").toLowerCase();
+            if (!haystack.includes(queryText)) return false;
+        }
+        return true;
+    });
+    const count = $("#activity-result-count");
+    if (count) count.textContent = events.length + " of " + activityEvents.length + " events";
+    if (!events.length) {
+        target.innerHTML = '<div class="activity-empty"><span aria-hidden="true">◷</span><strong>No matching activity</strong><p class="muted">Change the filters or search terms to see other events.</p></div>';
+        return;
+    }
+    target.innerHTML = events.map(item => {
+        const severity = ["success", "warning", "error"].includes(item.severity) ? item.severity : "info";
+        const date = new Date(item.created_at);
+        const exactTime = Number.isNaN(date.getTime()) ? "Time unavailable" : date.toLocaleString();
+        return '<article class="activity-item">' +
+            '<span class="activity-marker ' + severity + '" aria-hidden="true">' + escapeHTML(activitySymbol(item.event_type, severity)) + '</span>' +
+            '<div class="activity-copy"><div class="activity-title-row"><strong>' + escapeHTML(item.title) + '</strong><time datetime="' + escapeHTML(item.created_at) + '" title="' + escapeHTML(exactTime) + '">' + escapeHTML(activityTimestamp(item.created_at)) + '</time></div>' +
+            '<span class="activity-server">' + escapeHTML(item.server_name) + '</span>' +
+            (item.description ? '<p>' + escapeHTML(item.description) + '</p>' : '') +
+            '<span class="activity-severity ' + severity + '">' + escapeHTML(severity) + '</span>' +
+            '</div></article>';
+    }).join("");
 }
 
 async function loadActivity() {
     const target = $("#server-activity-list");
-    if (!target) return;
+    if (!target || activityLoading) return;
+    activityLoading = true;
+    target.innerHTML = '<p class="muted">Loading recent activity…</p>';
     try {
-        const result = await api("/servers/activity?limit=12");
-        const events = result.events || [];
-        if (!events.length) {
-            target.innerHTML = '<div class="activity-empty"><span aria-hidden="true">◷</span><strong>No activity yet</strong><p class="muted">Server creation and management events will appear here.</p></div>';
-            return;
+        const limit = $("#activity-limit")?.value || "50";
+        const result = await api("/servers/activity?limit=" + encodeURIComponent(limit));
+        activityEvents = result.events || [];
+        const serverSelect = $("#activity-server-filter");
+        if (serverSelect) {
+            const selected = serverSelect.value || "all";
+            const unique = new Map();
+            activityEvents.forEach(item => { if (item.server_id) unique.set(String(item.server_id), String(item.server_name || "Server")); });
+            serverSelect.innerHTML = '<option value="all">All servers</option>' + Array.from(unique.entries()).map(([id, name]) => '<option value="' + escapeHTML(id) + '">' + escapeHTML(name) + '</option>').join("");
+            serverSelect.value = unique.has(selected) ? selected : "all";
         }
-        target.innerHTML = events.map(item => {
-            const severity = ["success", "warning", "error"].includes(item.severity) ? item.severity : "info";
-            return '<article class="activity-item">' +
-                '<span class="activity-marker ' + severity + '" aria-hidden="true">' + escapeHTML(activitySymbol(item.event_type, severity)) + '</span>' +
-                '<div class="activity-copy"><div class="activity-title-row"><strong>' + escapeHTML(item.title) + '</strong><time datetime="' + escapeHTML(item.created_at) + '">' + escapeHTML(activityTimestamp(item.created_at)) + '</time></div>' +
-                '<span class="activity-server">' + escapeHTML(item.server_name) + '</span>' +
-                (item.description ? '<p>' + escapeHTML(item.description) + '</p>' : '') +
-                '</div></article>';
-        }).join("");
+        renderActivity();
     } catch (error) {
         target.innerHTML = '<div class="activity-empty"><strong>Activity is temporarily unavailable</strong><p class="muted">' + escapeHTML(error.message) + '</p><button type="button" class="text-btn" id="retry-activity-btn">Try again</button></div>';
+    } finally {
+        activityLoading = false;
     }
 }
 async function loadServers() {
@@ -2949,6 +2977,15 @@ document.addEventListener("change", event => {
         consoleLogLevel = event.target.value || "all";
         renderFilteredConsoleLogs();
     }
+});
+
+document.addEventListener("input", event => {
+    if (event.target.id === "activity-search") renderActivity();
+});
+
+document.addEventListener("change", event => {
+    if (event.target.matches("#activity-server-filter, #activity-severity-filter")) renderActivity();
+    if (event.target.id === "activity-limit") loadActivity();
 });
 
 document.addEventListener("click", async event => {
