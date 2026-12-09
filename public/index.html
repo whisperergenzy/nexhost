@@ -204,6 +204,28 @@
                     <p id="hosting-health-updated" class="hosting-health-updated">Waiting for the first resource sample…</p>
                 </section>
 
+                <section id="resource-history-panel" class="resource-history-panel panel" aria-labelledby="resource-history-heading">
+                    <div class="resource-history-header">
+                        <div>
+                            <span class="eyebrow">RESOURCE TRENDS</span>
+                            <h2 id="resource-history-heading">Resource history</h2>
+                            <p class="muted">Your workspace CPU and memory usage over the last 24 hours.</p>
+                        </div>
+                        <span id="resource-history-count" class="resource-history-count">Waiting for samples</span>
+                    </div>
+                    <div class="resource-history-grid">
+                        <article class="resource-history-card">
+                            <div class="resource-history-card-heading"><strong>Average CPU</strong><span>Percent</span></div>
+                            <div id="resource-cpu-chart" class="resource-history-chart" role="img" aria-label="Average CPU usage history"><p class="muted">Collecting resource history…</p></div>
+                        </article>
+                        <article class="resource-history-card">
+                            <div class="resource-history-card-heading"><strong>Combined memory</strong><span>MB</span></div>
+                            <div id="resource-memory-chart" class="resource-history-chart" role="img" aria-label="Combined memory usage history"><p class="muted">Collecting resource history…</p></div>
+                        </article>
+                    </div>
+                    <p class="resource-history-footnote">Samples are saved in this browser once per minute. History starts when monitoring is enabled and is not backfilled.</p>
+                </section>
+
                 <section class="activity-panel panel" aria-labelledby="activity-heading">
                     <div class="activity-header">
                         <div>
