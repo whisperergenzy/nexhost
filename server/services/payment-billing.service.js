@@ -709,6 +709,36 @@ async function scheduleServerDowngrade({ ownerId, serverId, productId }) {
     });
 }
 
+
+async function reviewPaymentRefund({ refundId, actorId, status, note }) {
+    if (!["under_review", "approved", "rejected"].includes(status)) {
+        throw billingError(400, "Refund review status is invalid.");
+    }
+    const cleanNote = typeof note === "string" ? note.trim() : "";
+    if (cleanNote.length > 1000 || (status !== "under_review" && cleanNote.length < 5)) {
+        throw billingError(400, "A review note of 5 to 1000 characters is required for approval or rejection.");
+    }
+    return withTransaction(async client => {
+        const updated = await client.query(
+            `UPDATE payment_refund_requests
+             SET status = $2, reviewed_by = $3, review_note = $4,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = $1 AND status IN ('requested', 'under_review')
+             RETURNING id, owner_id, order_id, transaction_id, status,
+                       requested_amount_minor, approved_amount_minor, review_note`,
+            [refundId, status, actorId, cleanNote || null]
+        );
+        if (!updated.rowCount) throw billingError(404, "An open refund request was not found.");
+        await client.query(
+            `INSERT INTO billing_audit_events (id, owner_id, actor_id, order_id, event_type, details)
+             VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
+            [crypto.randomUUID(), updated.rows[0].owner_id, actorId, updated.rows[0].order_id,
+                "refund_" + status, JSON.stringify({ refundRequestId: refundId, note: cleanNote })]
+        );
+        return updated.rows[0];
+    });
+}
+
 async function listPaymentReceipts(ownerId) {
     const result = await query(
         `SELECT id, receipt_number, order_id, amount_minor, currency, receipt_data, issued_at
@@ -771,6 +801,7 @@ module.exports = {
     scheduleServerDowngrade,
     listPaymentReceipts,
     requestPaymentRefund,
+    reviewPaymentRefund,
     createServerProduct,
     setRegionalServerPrice,
     setServerProductActive
