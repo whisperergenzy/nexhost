@@ -58,3 +58,15 @@ test("plans without an explicit provisioning flag remain compatible with paid pl
 
     assert.equal(limits.provisioningEnabled, true);
 });
+
+test("accounts with billing history but no current subscription receive no fallback quota", () => {
+    const limits = resolveEntitlementLimits({
+        subscription_inactive: true,
+        plan_id: "starter"
+    }, fallback);
+
+    assert.equal(limits.botsPerAccount, 0);
+    assert.equal(limits.runningPerAccount, 0);
+    assert.equal(limits.provisioningEnabled, false);
+    assert.equal(limits.subscriptionInactive, true);
+});
