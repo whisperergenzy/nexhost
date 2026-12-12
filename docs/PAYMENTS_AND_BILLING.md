@@ -74,3 +74,9 @@ Both provider feature flags are false by default: `NEXHOST_MTN_MOMO_ENABLED=fals
 No checkout or webhook routes are mounted by this preparation step, and this code cannot charge customers.
 
 Before implementing either adapter, record the official Cameroon API product/version, sandbox base URL, authentication/token lifecycle, request-signing rules, callback signature rules, transaction-status lookup behavior, supported currency, and reversal/refund behavior. Add provider-specific fixtures and integration tests. Never put provider secrets in source control or browser code.
+
+## Provider-neutral settlement orchestration
+
+A provider-neutral orchestration service now defines the secure sequence expected from future provider adapters: authenticate the raw webhook message, extract only the authenticated event references, independently fetch the transaction from the provider, require a normalized final-settled result, compare the order/event/reference identifiers, and only then call the internal billing settlement service. The provider adapter is responsible for mapping its official documented status and signature rules into this normalized contract.
+
+This orchestration layer has no HTTP route and does not itself receive public traffic. It is not a substitute for provider-specific signature verification, credential management, rate limiting, or end-to-end tests. MTN and Orange remain unimplemented and disabled. The added tests cover unauthenticated messages, unsettled transactions, mismatched references, and the successful normalized handoff.
