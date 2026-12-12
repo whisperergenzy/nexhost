@@ -603,13 +603,8 @@ async function scheduleServerDowngrade({ ownerId, serverId, productId }) {
             Number(next.included_storage_bytes) > Number(current.included_storage_bytes)) {
             throw billingError(400, "This change increases resources. Use the upgrade process instead.");
         }
-        const usage = await client.query(
-            `SELECT COALESCE(SUM(used_bytes), 0)::numeric AS used_bytes
-             FROM server_storage_usage WHERE server_id = $1`,
-            [serverId]
-        ).catch(() => ({ rows: [{ used_bytes: "0" }] }));
-        if (BigInt(String(usage.rows[0].used_bytes || 0)) > BigInt(String(next.included_storage_bytes))) {
-            throw billingError(409, "Server storage usage exceeds the selected plan allowance. Reduce usage before scheduling this downgrade.");
+        if (BigInt(String(next.included_storage_bytes)) < BigInt(String(current.included_storage_bytes))) {
+            throw billingError(409, "Storage usage metering is not yet available, so a lower storage allowance cannot safely be scheduled.");
         }
         const updated = await client.query(
             `UPDATE server_subscriptions
