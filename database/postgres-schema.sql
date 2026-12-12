@@ -353,3 +353,11 @@ VALUES
      '{"testing": true, "provisioning_enabled": false}'::jsonb,
      '[]'::jsonb, TRUE, 0)
 ON CONFLICT (id) DO NOTHING;
+
+-- Link an order to the subscription created by trusted payment settlement.
+ALTER TABLE payment_orders
+    ADD COLUMN IF NOT EXISTS subscription_id TEXT
+    REFERENCES subscriptions(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_payment_orders_subscription
+    ON payment_orders(subscription_id)
+    WHERE subscription_id IS NOT NULL;
