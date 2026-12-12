@@ -2,7 +2,9 @@
 
 const PROVIDER_CONFIG = Object.freeze({
     mtn_momo: Object.freeze({ paymentMethod: "mtn_momo", enabledEnv: "NEXHOST_MTN_MOMO_ENABLED" }),
-    orange_money: Object.freeze({ paymentMethod: "orange_money", enabledEnv: "NEXHOST_ORANGE_MONEY_ENABLED" })
+    orange_money: Object.freeze({ paymentMethod: "orange_money", enabledEnv: "NEXHOST_ORANGE_MONEY_ENABLED" }),
+    bank_transfer: Object.freeze({ paymentMethod: "bank", enabledEnv: "NEXHOST_BANK_TRANSFER_ENABLED" }),
+    crypto_gateway: Object.freeze({ paymentMethod: "crypto", enabledEnv: "NEXHOST_CRYPTO_ENABLED" })
 });
 
 function providerError(message, statusCode = 503) {
@@ -11,8 +13,8 @@ function providerError(message, statusCode = 503) {
     return error;
 }
 
-// Provider-specific implementations must follow their official API contract.
-// This shared interface intentionally assumes no common webhook/signature format.
+// Each adapter must implement the exact server-side verification contract for its provider.
+// No provider-specific endpoint, signature, status, or confirmation rules are assumed here.
 function assertProviderAdapter(adapter, providerId) {
     const config = PROVIDER_CONFIG[providerId];
     if (!config) throw providerError("Unsupported payment provider.", 400);
@@ -26,7 +28,7 @@ function assertProviderAdapter(adapter, providerId) {
     return adapter;
 }
 
-// A provider is unavailable unless its own flag is exactly "true" and config is complete.
+// A provider is unavailable unless its own flag is exactly "true" and configuration is complete.
 function resolveProviderAdapter(providerId, adapters, env = process.env) {
     const config = PROVIDER_CONFIG[providerId];
     if (!config) throw providerError("Unsupported payment provider.", 400);
