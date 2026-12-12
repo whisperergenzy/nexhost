@@ -951,8 +951,9 @@ async function loadSupportTickets() {
 async function submitSupportTicket(event) {
     event.preventDefault();
 
+    const form = event.currentTarget;
     const feedback = $("#support-form-feedback");
-    const button = event.currentTarget.querySelector("button[type='submit']");
+    const button = form.querySelector("button[type='submit']");
 
     button.disabled = true;
     feedback.textContent = "Submitting ticket...";
@@ -968,7 +969,7 @@ async function submitSupportTicket(event) {
             })
         });
 
-        event.currentTarget.reset();
+        form.reset();
         feedback.textContent = result.message || "Support ticket submitted successfully.";
 
         await loadSupportTickets();
