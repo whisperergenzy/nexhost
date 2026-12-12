@@ -185,13 +185,13 @@ test("per-server billing migration adds regional prices, independent subscriptio
     const ctx = fakeDatabase();
     await runPostgresMigrations(ctx.database);
     assert.ok(ctx.applied.has(30));
-    const sql = ctx.statements.join("\\n");
+    const sql = ctx.statements.join("\n");
     assert.match(sql, /CREATE TABLE IF NOT EXISTS server_products/);
     assert.match(sql, /CREATE TABLE IF NOT EXISTS regional_server_prices/);
     assert.match(sql, /CREATE TABLE IF NOT EXISTS server_subscriptions/);
     assert.match(sql, /auto_renew BOOLEAN NOT NULL DEFAULT FALSE/);
     assert.match(sql, /CREATE TABLE IF NOT EXISTS server_storage_addons/);
-    assert.match(sql, /additional_gb % 10 = 0/);
+    assert.match(sql, /storage_gb INTEGER NOT NULL CHECK \(storage_gb > 0 AND storage_gb % 10 = 0\)/);
     assert.match(sql, /CREATE TABLE IF NOT EXISTS payment_receipts/);
     assert.match(sql, /CREATE TABLE IF NOT EXISTS payment_refund_requests/);
     assert.match(sql, /CREATE TABLE IF NOT EXISTS payment_webhook_events/);
