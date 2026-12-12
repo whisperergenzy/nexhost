@@ -142,6 +142,17 @@ test("verified payment linkage migration adds an order subscription reference", 
 });
 
 
+test("free testing plan allows two servers with CPU and memory caps", async () => {
+    const ctx = fakeDatabase();
+    await runPostgresMigrations(ctx.database);
+    assert.ok(ctx.applied.has(28));
+    const sql = ctx.statements.join("\n");
+    assert.match(sql, /server_limit = 2/);
+    assert.match(sql, /running_server_limit = 2/);
+    assert.match(sql, /provisioning_enabled/);
+    assert.match(sql, /cpu_limit/);
+    assert.match(sql, /memory_limit_mb/);
+});
 test("reconciliation observation migration creates a durable audit table", async () => {
     const ctx = fakeDatabase();
     await runPostgresMigrations(ctx.database);
