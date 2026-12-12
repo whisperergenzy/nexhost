@@ -645,6 +645,96 @@ const MIGRATIONS = [
             `);
         }
     },
+    {
+        version: 25,
+        name: "payment billing foundation",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS payment_plans (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),
+                    currency CHAR(3) NOT NULL DEFAULT 'XAF',
+                    billing_interval TEXT NOT NULL DEFAULT 'monthly'
+                        CHECK (billing_interval IN ('free', 'monthly', 'yearly', 'one_time')),
+                    server_limit INTEGER NOT NULL DEFAULT 1 CHECK (server_limit >= 0),
+                    running_server_limit INTEGER NOT NULL DEFAULT 1 CHECK (running_server_limit >= 0),
+                    storage_limit_bytes BIGINT NOT NULL DEFAULT 0 CHECK (storage_limit_bytes >= 0),
+                    features JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    allowed_payment_methods JSONB NOT NULL DEFAULT '["mtn_momo", "orange_money", "bank", "crypto"]'::jsonb,
+                    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_payment_plans_active_sort
+                    ON payment_plans(is_active, sort_order, amount_minor);
+
+                CREATE TABLE IF NOT EXISTS payment_orders (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    plan_id TEXT NOT NULL REFERENCES payment_plans(id) ON DELETE RESTRICT,
+                    plan_name TEXT NOT NULL,
+                    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),
+                    currency CHAR(3) NOT NULL,
+                    payment_method TEXT NOT NULL
+                        CHECK (payment_method IN ('mtn_momo', 'orange_money', 'bank', 'crypto')),
+                    status TEXT NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending', 'paid', 'failed', 'cancelled', 'expired')),
+                    idempotency_key TEXT NOT NULL,
+                    expires_at TIMESTAMPTZ,
+                    paid_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(owner_id, idempotency_key)
+                );
+                CREATE INDEX IF NOT EXISTS idx_payment_orders_owner_created
+                    ON payment_orders(owner_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_payment_orders_status_expiry
+                    ON payment_orders(status, expires_at);
+
+                CREATE TABLE IF NOT EXISTS payment_transactions (
+                    id TEXT PRIMARY KEY,
+                    order_id TEXT NOT NULL REFERENCES payment_orders(id) ON DELETE CASCADE,
+                    provider TEXT NOT NULL,
+                    payment_method TEXT NOT NULL
+                        CHECK (payment_method IN ('mtn_momo', 'orange_money', 'bank', 'crypto')),
+                    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),
+                    currency CHAR(3) NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending', 'succeeded', 'failed', 'reversed')),
+                    provider_reference TEXT,
+                    provider_event_id TEXT,
+                    safe_metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    verified_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_transactions_provider_event
+                    ON payment_transactions(provider, provider_event_id)
+                    WHERE provider_event_id IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS idx_payment_transactions_order
+                    ON payment_transactions(order_id, created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS subscriptions (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    plan_id TEXT NOT NULL REFERENCES payment_plans(id) ON DELETE RESTRICT,
+                    order_id TEXT REFERENCES payment_orders(id) ON DELETE SET NULL,
+                    status TEXT NOT NULL
+                        CHECK (status IN ('trialing', 'active', 'past_due', 'cancelled', 'expired')),
+                    starts_at TIMESTAMPTZ NOT NULL,
+                    ends_at TIMESTAMPTZ,
+                    cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_subscriptions_owner_status
+                    ON subscriptions(owner_id, status, ends_at DESC);
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {
