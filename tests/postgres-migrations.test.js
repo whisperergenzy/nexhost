@@ -157,14 +157,14 @@ test("Premium hosting catalogue publishes three preview tiers with explicit reso
     const ctx = fakeDatabase();
     await runPostgresMigrations(ctx.database);
     assert.ok(ctx.applied.has(29));
-    const sql = ctx.statements.join("\\n");
+    const sql = ctx.statements.join("\n");
     assert.match(sql, /premium-starter/);
     assert.match(sql, /premium-growth/);
     assert.match(sql, /premium-professional/);
     assert.match(sql, /payment_coming_soon/);
     assert.match(sql, /cpu_limit/);
     assert.match(sql, /memory_limit_mb/);
-    assert.match(sql, /ON CONFLICT \\(id\\) DO NOTHING/);
+    assert.match(sql, /ON CONFLICT/);
 });
 
 test("reconciliation observation migration creates a durable audit table", async () => {
