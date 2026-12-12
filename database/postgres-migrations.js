@@ -764,7 +764,7 @@ const MIGRATIONS = [
         version: 27,
         name: "payment reconciliation audit observations",
         async up(client) {
-            await client.query(\`
+            await client.query(`
                 CREATE TABLE IF NOT EXISTS payment_reconciliation_events (
                     id TEXT PRIMARY KEY,
                     order_id TEXT NOT NULL REFERENCES payment_orders(id) ON DELETE RESTRICT,
@@ -801,7 +801,7 @@ const MIGRATIONS = [
                 CREATE TRIGGER trg_payment_reconciliation_events_immutable
                     BEFORE UPDATE OR DELETE ON payment_reconciliation_events
                     FOR EACH ROW EXECUTE FUNCTION nexhost_reconciliation_event_immutable();
-            \`);
+            `);
         }
     },
 ];
