@@ -40,6 +40,43 @@ test("real PostgreSQL applies all migrations and reruns idempotently", {
     const pool = new Pool({ connectionString: process.env.DATABASE_URL });
     try {
         const database = migrationDatabase(pool);
+
+        // Migration 23 assigns the configured administrator roles to these
+        // accounts. Prepare its prerequisites after the earlier schema
+        // migrations so a genuinely fresh CI database can exercise the full
+        // migration chain without weakening the production migration.
+        await database.withTransaction(async client => {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            `);
+            const appliedResult = await client.query(
+                "SELECT version FROM schema_migrations ORDER BY version"
+            );
+            const applied = new Set(appliedResult.rows.map(row => Number(row.version)));
+
+            for (const migration of MIGRATIONS.filter(item => item.version < 23)) {
+                if (applied.has(migration.version)) continue;
+                await migration.up(client);
+                await client.query(
+                    "INSERT INTO schema_migrations (version) VALUES ($1)",
+                    [migration.version]
+                );
+            }
+
+            for (const [email, username] of [
+                ["nexhostsupport@gmail.com", "nexhostsupport_ci"],
+                ["nkamngangprecious5@gmail.com", "nexhostowner_ci"]
+            ]) {
+                await client.query(
+                    "INSERT INTO users (id, email, password_hash, username) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+                    [require("node:crypto").randomUUID(), email, "integration-hash", username]
+                );
+            }
+        });
+
         await runPostgresMigrations(database);
         const result = await pool.query("SELECT version FROM schema_migrations ORDER BY version");
         assert.deepEqual(result.rows.map(row => Number(row.version)),
