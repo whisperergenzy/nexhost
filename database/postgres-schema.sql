@@ -361,3 +361,26 @@ ALTER TABLE payment_orders
 CREATE INDEX IF NOT EXISTS idx_payment_orders_subscription
     ON payment_orders(subscription_id)
     WHERE subscription_id IS NOT NULL;
+
+
+-- Append-only staff observations for manual bank and crypto reconciliation.
+CREATE TABLE IF NOT EXISTS payment_reconciliation_events (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES payment_orders(id) ON DELETE RESTRICT,
+    actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    payment_method TEXT NOT NULL CHECK (payment_method IN ('bank', 'crypto')),
+    result TEXT NOT NULL CHECK (result IN (
+        'observed', 'not_found', 'pending',
+        'amount_mismatch', 'reference_mismatch', 'needs_follow_up'
+    )),
+    external_reference TEXT,
+    observed_amount_minor BIGINT CHECK (observed_amount_minor IS NULL OR observed_amount_minor >= 0),
+    observed_currency CHAR(3),
+    network_asset TEXT,
+    note TEXT NOT NULL CHECK (char_length(note) BETWEEN 5 AND 500),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_events_order
+    ON payment_reconciliation_events(order_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_events_actor
+    ON payment_reconciliation_events(actor_id, created_at DESC);
