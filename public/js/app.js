@@ -143,7 +143,7 @@ async function showDashboard() {
         renderAccount();
 
         const savedView = localStorage.getItem("nexhost_current_view");
-        const allowedViews = ["overview", "bots", "deployments", "account", "settings", "help", "owner"];
+        const allowedViews = ["overview", "bots", "deployments", "billing", "account", "settings", "help", "owner"];
         const initialView =
             allowedViews.includes(savedView) &&
             (savedView !== "owner" || currentUser.role === "admin")
@@ -864,7 +864,7 @@ $("#command-palette")?.addEventListener("click", event => {
 
 
 function switchView(view) {
-    const allowedViews = ["overview", "bots", "deployments", "account", "settings", "help", "owner"];
+    const allowedViews = ["overview", "bots", "deployments", "billing", "account", "settings", "help", "owner"];
 
     if (!allowedViews.includes(view)) view = "overview";
     if (view === "owner" && currentUser?.role !== "admin") view = "overview";
@@ -890,6 +890,7 @@ function switchView(view) {
         overview: "Overview",
         bots: "My Servers",
         deployments: "Deployments",
+        billing: "Billing",
         account: "Account",
         settings: "Settings",
         help: "Help & Support",
@@ -899,6 +900,7 @@ function switchView(view) {
     $("#page-title").textContent = titles[view] || "Overview";
 
     if (view === "deployments") loadAllDeployments();
+    if (view === "billing") loadBilling();
     if (view === "help") loadSupportTickets();
     if (view === "owner") loadOwnerDashboard();
 
@@ -1203,6 +1205,161 @@ async function markAllNotificationsRead() {
 async function loadDashboardExtras() {
     await Promise.allSettled([loadUsage(), loadNotifications()]);
 }
+
+
+let billingPlans = [];
+let billingOrders = [];
+let billingSubscription = null;
+
+function billingMoney(amount, currency) {
+    const value = Number(amount);
+    if (!Number.isFinite(value)) return "Price unavailable";
+    try {
+        return new Intl.NumberFormat(undefined, {
+            style: "currency",
+            currency: String(currency || "XAF").trim(),
+            maximumFractionDigits: 2
+        }).format(value / 100);
+    } catch {
+        return (value / 100).toFixed(2) + " " + String(currency || "XAF").trim();
+    }
+}
+
+function billingMethodLabel(method) {
+    return ({
+        mtn_momo: "MTN Mobile Money",
+        orange_money: "Orange Money",
+        bank: "Bank",
+        crypto: "Crypto"
+    })[method] || method || "—";
+}
+
+function renderBilling() {
+    const subscriptionName = $("#billing-subscription-name");
+    const subscriptionDetail = $("#billing-subscription-detail");
+    const subscriptionStatus = $("#billing-subscription-status");
+    if (subscriptionName) subscriptionName.textContent = billingSubscription?.plan_name || "No active subscription";
+    if (subscriptionDetail) {
+        if (billingSubscription) {
+            const end = billingSubscription.ends_at ? new Date(billingSubscription.ends_at).toLocaleDateString() : "No expiry date";
+            subscriptionDetail.textContent = "Plan period: " + end;
+        } else {
+            subscriptionDetail.textContent = "Choose a plan when paid plans become available. Free testing access is not provisioned yet.";
+        }
+    }
+    if (subscriptionStatus) {
+        subscriptionStatus.textContent = billingSubscription?.status || "Not subscribed";
+        subscriptionStatus.className = "billing-status-pill " + (billingSubscription?.status || "inactive");
+    }
+
+    const plansTarget = $("#billing-plan-list");
+    if (plansTarget) {
+        if (!billingPlans.length) {
+            plansTarget.innerHTML = '<div class="panel billing-empty"><strong>No plans are published yet.</strong><p class="muted">NEXHOST administrators can publish plans when pricing and limits are finalized.</p></div>';
+        } else {
+            plansTarget.innerHTML = billingPlans.map(plan => {
+                const isFree = plan.billing_interval === "free" || Number(plan.amount_minor) === 0;
+                const features = [
+                    Number(plan.server_limit) + " server slot(s)",
+                    Number(plan.running_server_limit) + " running slot(s)"
+                ];
+                if (Number(plan.storage_limit_bytes) > 0) features.push(formatUsageBytes(Number(plan.storage_limit_bytes)) + " storage allowance");
+                return `
+                    <article class="panel billing-plan-card">
+                        <span class="eyebrow">${isFree ? "TESTING TIER" : "HOSTING PLAN"}</span>
+                        <h3>${escapeHTML(plan.name)}</h3>
+                        <p class="muted">${escapeHTML(plan.description || "")}</p>
+                        <strong class="billing-plan-price">${isFree ? "Free" : escapeHTML(billingMoney(plan.amount_minor, plan.currency))}</strong>
+                        <span class="billing-plan-interval">${escapeHTML(plan.billing_interval === "one_time" ? "one-time" : plan.billing_interval)}</span>
+                        <ul>${features.map(feature => "<li>" + escapeHTML(feature) + "</li>").join("")}</ul>
+                        ${isFree
+                            ? '<button class="secondary-btn" type="button" disabled>Testing access not enabled yet</button>'
+                            : '<button class="primary-btn" type="button" data-billing-order="' + escapeHTML(plan.id) + '">Create payment order</button>'}
+                    </article>
+                `;
+            }).join("");
+        }
+    }
+
+    const ordersTarget = $("#billing-order-list");
+    if (ordersTarget) {
+        if (!billingOrders.length) {
+            ordersTarget.innerHTML = '<tr><td colspan="5">No payment orders yet.</td></tr>';
+        } else {
+            ordersTarget.innerHTML = billingOrders.map(order => {
+                const date = order.created_at ? new Date(order.created_at).toLocaleString() : "—";
+                return "<tr><td>" + escapeHTML(order.plan_name) + "</td><td>" +
+                    escapeHTML(billingMoney(order.amount_minor, order.currency)) + "</td><td>" +
+                    escapeHTML(billingMethodLabel(order.payment_method)) + "</td><td><span class=\"billing-order-status " +
+                    escapeHTML(order.status) + "\">" + escapeHTML(order.status) +
+                    "</span></td><td>" + escapeHTML(date) + "</td></tr>";
+            }).join("");
+        }
+    }
+}
+
+async function loadBilling() {
+    const plansTarget = $("#billing-plan-list");
+    if (plansTarget) plansTarget.innerHTML = '<p class="muted">Loading billing information…</p>';
+    try {
+        const [plans, orders, subscription] = await Promise.all([
+            api("/billing/plans"),
+            api("/billing/orders"),
+            api("/billing/subscription")
+        ]);
+        billingPlans = Array.isArray(plans.plans) ? plans.plans : [];
+        billingOrders = Array.isArray(orders.orders) ? orders.orders : [];
+        billingSubscription = subscription.subscription || null;
+        renderBilling();
+    } catch (error) {
+        if (plansTarget) plansTarget.innerHTML = '<p class="muted">Unable to load billing information: ' + escapeHTML(error.message) + '</p>';
+        notify(error.message || "Unable to load billing.", "error");
+    }
+}
+
+async function createBillingOrder(planId) {
+    const plan = billingPlans.find(item => item.id === planId);
+    if (!plan || Number(plan.amount_minor) <= 0) return;
+    const methods = Array.isArray(plan.allowed_payment_methods)
+        ? plan.allowed_payment_methods.filter(method => ["mtn_momo", "orange_money", "bank", "crypto"].includes(method))
+        : [];
+    if (!methods.length) {
+        notify("No payment methods are enabled for this plan yet.", "error");
+        return;
+    }
+    const choice = prompt("Choose a payment method:\n" + methods.map((method, index) => (index + 1) + ". " + billingMethodLabel(method)).join("\n") + "\n\nEnter the number:");
+    if (choice === null) return;
+    const method = methods[Number(choice) - 1];
+    if (!method) {
+        notify("Choose a valid payment method number.", "error");
+        return;
+    }
+    try {
+        const result = await api("/billing/orders", {
+            method: "POST",
+            body: {
+                planId,
+                paymentMethod: method,
+                idempotencyKey: crypto.randomUUID()
+            }
+        });
+        notify(result.checkout?.message || "Payment order created.");
+        await loadBilling();
+    } catch (error) {
+        notify(error.message || "Unable to create payment order.", "error");
+    }
+}
+
+document.addEventListener("click", async event => {
+    if (event.target.closest("#refresh-billing-btn")) {
+        await loadBilling();
+        return;
+    }
+    const billingOrder = event.target.closest("[data-billing-order]");
+    if (billingOrder) {
+        await createBillingOrder(billingOrder.dataset.billingOrder);
+    }
+});
 
 function formatUptime(seconds) {
     if (seconds == null) return "--";
