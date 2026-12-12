@@ -153,8 +153,8 @@ async function getRuntimeResourceLimits(ownerId) {
     const cpu = Number(features.cpu_limit);
     const memory = Number(features.memory_limit_mb);
     return {
-        cpuLimit: Number.isFinite(cpu) && cpu >= 0.1 && cpu <= 64 ? String(cpu) : (result.rowCount ? null : "0.5"),
-        memoryLimit: Number.isSafeInteger(memory) && memory >= 64 && memory <= 65536 ? `${memory}m` : (result.rowCount ? null : "512m")
+        cpuLimit: Number.isFinite(cpu) && cpu >= 0.1 && cpu <= 64 ? String(cpu) : (result.rowCount ? "1" : "0.5"),
+        memoryLimit: Number.isSafeInteger(memory) && memory >= 64 && memory <= 65536 ? `${memory}m` : (result.rowCount ? "1024m" : "512m")
     };
 }
 
