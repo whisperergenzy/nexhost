@@ -11,8 +11,12 @@ const fallback = {
 test("accounts without an active subscription retain local development quotas", () => {
     assert.deepEqual(resolveEntitlementLimits(null, fallback), {
         ...fallback,
+        botsPerAccount: 2,
+        runningPerAccount: 2,
         planId: null,
-        planName: null
+        planName: "Free",
+        cpuLimit: 0.5,
+        memoryLimitMb: 512
     });
 });
 
@@ -29,7 +33,9 @@ test("active subscription limits replace account defaults but preserve platform 
         runningPlatform: 100,
         planId: "starter",
         planName: "Starter",
-        provisioningEnabled: true
+        provisioningEnabled: true,
+        cpuLimit: null,
+        memoryLimitMb: null
     });
 });
 
