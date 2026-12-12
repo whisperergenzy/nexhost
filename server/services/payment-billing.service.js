@@ -268,14 +268,35 @@ async function applyVerifiedProviderPayment(verification) {
         }
 
         const transactionId = crypto.randomUUID();
-        await client.query(
+        const transactionInsert = await client.query(
             `INSERT INTO payment_transactions
                 (id, order_id, provider, payment_method, amount_minor, currency,
                  status, provider_reference, provider_event_id, safe_metadata, verified_at)
-             VALUES ($1,$2,$3,$4,$5,$6,'succeeded',$7,$8,$9::jsonb,CURRENT_TIMESTAMP)`,
+             VALUES ($1,$2,$3,$4,$5,$6,'succeeded',$7,$8,$9::jsonb,CURRENT_TIMESTAMP)
+             ON CONFLICT (provider, provider_event_id)
+             WHERE provider_event_id IS NOT NULL
+             DO NOTHING
+             RETURNING id`,
             [transactionId, orderId, provider, paymentMethod, amountMinor, currency,
                 providerReference.trim().slice(0, 180), providerEventId, safeJson]
         );
+        if (!transactionInsert.rowCount) {
+            const collision = await client.query(
+                `SELECT order_id, amount_minor, currency
+                 FROM payment_transactions
+                 WHERE provider = $1 AND provider_event_id = $2`,
+                [provider, providerEventId]
+            );
+            const event = collision.rows[0];
+            if (event && event.order_id === orderId &&
+                String(event.amount_minor) === String(amountMinor) &&
+                String(event.currency).trim() === currency) {
+                return { duplicate: true, subscriptionId: order.subscription_id || null };
+            }
+            const error = new Error("Provider event has already been used for a different payment.");
+            error.statusCode = 409;
+            throw error;
+        }
 
         // Keep subscription history, but end the previous entitlement at the
         // exact transition point before inserting the new active subscription.
