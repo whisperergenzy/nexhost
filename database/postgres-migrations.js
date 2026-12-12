@@ -764,7 +764,7 @@ const MIGRATIONS = [
         version: 27,
         name: "payment reconciliation audit observations",
         async up(client) {
-            await client.query(`
+            await client.query(\`
                 CREATE TABLE IF NOT EXISTS payment_reconciliation_events (
                     id TEXT PRIMARY KEY,
                     order_id TEXT NOT NULL REFERENCES payment_orders(id) ON DELETE RESTRICT,
@@ -776,7 +776,11 @@ const MIGRATIONS = [
                     )),
                     external_reference TEXT CHECK (external_reference IS NULL OR char_length(external_reference) <= 180),
                     observed_amount_minor BIGINT CHECK (observed_amount_minor IS NULL OR observed_amount_minor >= 0),
-                    observed_currency CHAR(3) CHECK (observed_currency IS NULL OR observed_currency ~ '^[A-Z]{3}
+                    observed_currency CHAR(3) CHECK (observed_currency IS NULL OR observed_currency ~ '^[A-Z]{3}$'),
+                    network_asset TEXT CHECK (network_asset IS NULL OR char_length(network_asset) <= 80),
+                    note TEXT NOT NULL CHECK (char_length(note) BETWEEN 5 AND 500),
+                    CHECK (payment_method = 'crypto' OR network_asset IS NULL),
+                    CHECK (result <> 'observed' OR external_reference IS NOT NULL),
                     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
                 CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_events_order
@@ -786,17 +790,18 @@ const MIGRATIONS = [
                 CREATE OR REPLACE FUNCTION nexhost_reconciliation_event_immutable()
                 RETURNS trigger
                 LANGUAGE plpgsql
-                AS $
+                AS $$
                 BEGIN
                     RAISE EXCEPTION 'Payment reconciliation audit events are immutable.';
+                    RETURN OLD;
                 END;
-                $;
+                $$;
                 DROP TRIGGER IF EXISTS trg_payment_reconciliation_events_immutable
                     ON payment_reconciliation_events;
                 CREATE TRIGGER trg_payment_reconciliation_events_immutable
                     BEFORE UPDATE OR DELETE ON payment_reconciliation_events
                     FOR EACH ROW EXECUTE FUNCTION nexhost_reconciliation_event_immutable();
-            `);
+            \`);
         }
     },
 ];
