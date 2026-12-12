@@ -46,3 +46,12 @@ Administrators can publish a plan with `POST /api/billing/plans` and deactivate/
 Plan creation body fields: `id`, `name`, `description`, `amountMinor` (integer minor units), `currency`, `billingInterval`, `serverLimit`, `runningServerLimit`, `storageLimitBytes`, and `allowedPaymentMethods`.
 
 Migration 25 inserts a `free-testing` catalog entry with one server slot and one running slot. It is explicitly marked `provisioning_enabled: false`; it is a catalog placeholder, not an active free hosting entitlement. Plan-based quota enforcement and trial provisioning are a separate implementation step.
+
+
+## Subscription quota enforcement
+
+Server creation and start now read the account's current, time-valid subscription and enforce its `server_limit` and `running_server_limit`. The platform-wide running capacity remains controlled by `NEXHOST_MAX_RUNNING_BOTS_PLATFORM`. Accounts without an active subscription continue to use the existing environment-configured local development limits so this work does not interrupt the current local-first workflow.
+
+A plan whose `features.provisioning_enabled` value is explicitly `false` cannot create or start workloads. This keeps the `free-testing` catalog placeholder safe: it is not an entitlement and does not launch Docker workloads. Expired or cancelled subscriptions are not treated as current entitlements. Existing servers and their data are not deleted or automatically stopped when a subscription expires; a separate suspension/grace-period policy must be designed before enforcing that behavior.
+
+This phase does not yet activate free trials, accept provider payments, or provision public internet access. The quota checks are ready to apply once verified subscriptions are activated through a trusted server-side billing workflow.
