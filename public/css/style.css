@@ -4828,3 +4828,58 @@ html.reduce-motion *::after {
     .server-uptime-header { flex-direction: column; }
     .uptime-range-label { width: 100%; grid-template-columns: auto 1fr; align-items: center; }
 }
+
+
+
+/* Account usage and persistent dashboard notifications */
+.topbar-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.notification-bell{position:relative;display:grid;place-items:center;width:42px;height:42px;border:1px solid var(--border);border-radius:11px;background:var(--panel);color:var(--text);cursor:pointer}
+.notification-bell svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.notification-unread-badge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 4px;display:grid;place-items:center;border:2px solid var(--bg);border-radius:20px;background:var(--red);color:#fff;font-size:9px;font-weight:800;line-height:1}
+.usage-limits-panel{margin:0 0 26px;padding:20px}
+.usage-limits-header,.dashboard-notifications-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px}
+.usage-limits-header h2,.dashboard-notifications-header h2{margin:5px 0;font-size:19px}
+.usage-limits-header p,.dashboard-notifications-header p{margin:0;font-size:12px}
+.usage-limits-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}
+.usage-limit-card{min-width:0;padding:15px;border:1px solid var(--border);border-radius:11px;background:var(--panel2)}
+.usage-limit-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:11px}
+.usage-limit-icon{display:grid;place-items:center;width:27px;height:27px;border-radius:8px;background:var(--panel);color:var(--accent);font-size:16px}
+.usage-limit-card>strong{display:block;margin:12px 0 10px;font-size:25px;line-height:1.2;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.usage-limit-card>strong small{color:var(--muted);font-size:14px;font-weight:500}
+.usage-limit-card>strong.usage-limit-value{font-size:21px}
+.usage-limit-card p{margin:9px 0 0;color:var(--muted);font-size:10px;line-height:1.5;min-height:30px}
+.usage-limit-bar{height:6px;overflow:hidden;border-radius:20px;background:var(--border)}
+.usage-limit-bar span{display:block;height:100%;border-radius:inherit;background:var(--accent);transition:width .2s ease}
+.usage-limits-footnote{margin:13px 0 0;color:var(--muted);font-size:10px;line-height:1.6}
+.dashboard-notifications-panel{margin:0 0 25px;padding:20px}
+.notification-panel-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+.notification-panel-count{color:var(--muted);font-size:11px;white-space:nowrap}
+.dashboard-notification-list{display:grid;gap:8px}
+.dashboard-notification{display:flex;align-items:flex-start;gap:11px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);min-width:0}
+.dashboard-notification.is-unread{border-color:color-mix(in srgb,var(--accent) 42%,var(--border))}
+.dashboard-notification-marker{width:8px;height:8px;flex:0 0 8px;margin-top:5px;border-radius:50%;background:var(--muted)}
+.dashboard-notification.success .dashboard-notification-marker{background:var(--green)}
+.dashboard-notification.warning .dashboard-notification-marker{background:#d69b42}
+.dashboard-notification.error .dashboard-notification-marker{background:var(--red)}
+.dashboard-notification-copy{flex:1;min-width:0}
+.dashboard-notification-title{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.dashboard-notification-title strong{font-size:12px;overflow-wrap:anywhere}
+.dashboard-notification-title time{color:var(--muted);font-size:10px;white-space:nowrap}
+.dashboard-notification-server{display:block;margin-top:3px;color:var(--muted);font-size:10px}
+.dashboard-notification-copy p{margin:5px 0 0;color:var(--muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.notification-read-action,.notification-read-label{flex:0 0 auto;font-size:10px}
+.notification-read-label{padding-top:3px;color:var(--muted)}
+.notification-empty{padding:20px;text-align:center;border:1px dashed var(--border);border-radius:10px}
+.notification-empty strong{font-size:12px}
+.notification-empty p{margin:5px 0 0;font-size:11px}
+@media(max-width:900px){.usage-limits-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){
+    .topbar-actions{gap:7px}
+    .notification-bell{width:38px;height:38px}
+    .topbar-actions #new-bot-btn{padding:10px 11px;font-size:11px}
+    .usage-limits-panel,.dashboard-notifications-panel{padding:15px}
+    .usage-limits-header,.dashboard-notifications-header{display:grid;grid-template-columns:1fr}
+    .notification-panel-actions{justify-content:space-between}
+    .dashboard-notification-title{display:grid;gap:3px}
+}
+@media(max-width:380px){.usage-limits-grid{grid-template-columns:1fr}.topbar-actions #new-bot-btn{font-size:10px;padding:9px}}
