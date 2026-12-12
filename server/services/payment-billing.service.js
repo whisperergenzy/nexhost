@@ -167,6 +167,7 @@ async function getCurrentSubscription(ownerId) {
          JOIN payment_plans p ON p.id = s.plan_id
          WHERE s.owner_id = $1
            AND s.status IN ('trialing', 'active', 'past_due')
+           AND (s.ends_at IS NULL OR s.ends_at > CURRENT_TIMESTAMP)
          ORDER BY s.created_at DESC
          LIMIT 1`,
         [ownerId]
