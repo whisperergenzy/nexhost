@@ -212,6 +212,9 @@ async function recordReconciliationObservation({
         !["bank", "crypto"].includes(paymentMethod) ||
         !RECONCILIATION_RESULTS.includes(result) ||
         !cleanNote || cleanNote.length < 5 || cleanNote.length > 500 ||
+        (externalReference !== null && externalReference !== undefined && typeof externalReference !== "string") ||
+        (observedCurrency !== null && observedCurrency !== undefined && typeof observedCurrency !== "string") ||
+        (networkAsset !== null && networkAsset !== undefined && typeof networkAsset !== "string") ||
         cleanReference.length > 180 ||
         (cleanReference && !/^[A-Za-z0-9._:/+-]+$/.test(cleanReference)) ||
         (observedAmountMinor !== null && (!Number.isSafeInteger(observedAmountMinor) || observedAmountMinor < 0)) ||
