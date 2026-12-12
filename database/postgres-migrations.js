@@ -774,11 +774,97 @@ const MIGRATIONS = [
                         'observed', 'not_found', 'pending',
                         'amount_mismatch', 'reference_mismatch', 'needs_follow_up'
                     )),
-                    external_reference TEXT,
+                    external_reference TEXT CHECK (external_reference IS NULL OR char_length(external_reference) <= 180),
                     observed_amount_minor BIGINT CHECK (observed_amount_minor IS NULL OR observed_amount_minor >= 0),
-                    observed_currency CHAR(3),
-                    network_asset TEXT,
+                    observed_currency CHAR(3) CHECK (observed_currency IS NULL OR observed_currency ~ '^[A-Z]{3}
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_events_order
+                    ON payment_reconciliation_events(order_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_events_actor
+                    ON payment_reconciliation_events(actor_id, created_at DESC);
+                CREATE OR REPLACE FUNCTION nexhost_reconciliation_event_immutable()
+                RETURNS trigger
+                LANGUAGE plpgsql
+                AS $
+                BEGIN
+                    RAISE EXCEPTION 'Payment reconciliation audit events are immutable.';
+                END;
+                $;
+                DROP TRIGGER IF EXISTS trg_payment_reconciliation_events_immutable
+                    ON payment_reconciliation_events;
+                CREATE TRIGGER trg_payment_reconciliation_events_immutable
+                    BEFORE UPDATE OR DELETE ON payment_reconciliation_events
+                    FOR EACH ROW EXECUTE FUNCTION nexhost_reconciliation_event_immutable();
+            `);
+        }
+    },
+];
+
+async function runPostgresMigrations(database) {
+    if (
+        !database ||
+        typeof database.query !== "function" ||
+        typeof database.withTransaction !== "function"
+    ) {
+        throw new TypeError("PostgreSQL query and transaction functions are required.");
+    }
+
+    await database.query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    const newlyApplied = [];
+
+    await database.withTransaction(async client => {
+        // A single transaction and advisory lock prevent two app instances
+        // from applying the same migration concurrently.
+        await client.query("SELECT pg_advisory_xact_lock(721, 13)");
+
+        const appliedResult = await client.query(
+            "SELECT version FROM schema_migrations ORDER BY version"
+        );
+        const applied = new Set(appliedResult.rows.map(row => Number(row.version)));
+        const supported = new Set(MIGRATIONS.map(migration => migration.version));
+
+        for (const version of applied) {
+            if (!supported.has(version)) {
+                throw new Error(
+                    `PostgreSQL database contains unsupported migration version ${version}.`
+                );
+            }
+        }
+
+        for (const migration of MIGRATIONS) {
+            if (applied.has(migration.version)) continue;
+
+            await migration.up(client);
+
+            await client.query(
+                "INSERT INTO schema_migrations (version) VALUES ($1)",
+                [migration.version]
+            );
+
+            newlyApplied.push(migration);
+        }
+    });
+
+    for (const migration of newlyApplied) {
+        console.log(
+            `[POSTGRES] Migration ${migration.version} applied: ${migration.name}.`
+        );
+    }
+}
+
+module.exports = { MIGRATIONS, runPostgresMigrations };
+),
+                    network_asset TEXT CHECK (network_asset IS NULL OR char_length(network_asset) <= 80),
                     note TEXT NOT NULL CHECK (char_length(note) BETWEEN 5 AND 500),
+                    CHECK (payment_method = 'crypto' OR network_asset IS NULL),
+                    CHECK (result <> 'observed' OR external_reference IS NOT NULL),
                     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
                 CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_events_order
