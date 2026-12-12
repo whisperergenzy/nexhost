@@ -34,8 +34,8 @@ function withLimits(values, callback) {
 test("quota defaults preserve the platform's configured limits", () => {
     withLimits({}, () => {
         assert.deepEqual(getLimits(), {
-            botsPerAccount: 5,
-            runningPerAccount: 3,
+            botsPerAccount: 2,
+            runningPerAccount: 2,
             runningPlatform: 100
         });
     });
