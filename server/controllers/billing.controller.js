@@ -168,4 +168,100 @@ async function getSubscription(req, res) {
     }
 }
 
-module.exports = { listPlans, createPlan, setPlanActive, createOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription };
+
+async function listServerProducts(req, res) {
+    try {
+        const products = await billing.listServerProducts({
+            countryCode: req.query.country || "US",
+            currency: req.query.currency || "USD",
+            paymentMethod: req.query.method || "bank"
+        });
+        return res.json({ success: true, products });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[SERVER PRODUCTS]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to retrieve server products." : error.message });
+    }
+}
+
+async function listServerSubscriptions(req, res) {
+    try {
+        const subscriptions = await billing.listServerSubscriptions(req.user.id);
+        return res.json({ success: true, subscriptions });
+    } catch (error) {
+        console.error("[SERVER SUBSCRIPTIONS]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to retrieve server subscriptions." });
+    }
+}
+
+async function setServerAutoRenew(req, res) {
+    try {
+        const subscription = await billing.setServerAutoRenew({
+            ownerId: req.user.id,
+            serverId: req.params.serverId,
+            enabled: req.body?.enabled
+        });
+        return res.json({ success: true, subscription });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[SERVER AUTO RENEW]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to update automatic renewal." : error.message });
+    }
+}
+
+async function cancelServerSubscription(req, res) {
+    try {
+        const subscription = await billing.cancelServerSubscription({
+            ownerId: req.user.id,
+            serverId: req.params.serverId,
+            immediate: req.body?.immediate === true
+        });
+        return res.json({ success: true, subscription });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[SERVER CANCELLATION]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to cancel server subscription." : error.message });
+    }
+}
+
+async function scheduleServerDowngrade(req, res) {
+    try {
+        const subscription = await billing.scheduleServerDowngrade({
+            ownerId: req.user.id,
+            serverId: req.params.serverId,
+            productId: req.body?.productId
+        });
+        return res.json({ success: true, subscription });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[SERVER DOWNGRADE]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to schedule downgrade." : error.message });
+    }
+}
+
+async function listReceipts(req, res) {
+    try {
+        const receipts = await billing.listPaymentReceipts(req.user.id);
+        return res.json({ success: true, receipts });
+    } catch (error) {
+        console.error("[PAYMENT RECEIPTS]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to retrieve receipts." });
+    }
+}
+
+async function requestRefund(req, res) {
+    try {
+        const refund = await billing.requestPaymentRefund({
+            ownerId: req.user.id,
+            orderId: req.params.orderId,
+            reason: req.body?.reason
+        });
+        return res.status(201).json({ success: true, refund });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[REFUND REQUEST]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to submit refund request." : error.message });
+    }
+}
+
+module.exports = { listPlans, createPlan, setPlanActive, createOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund };
