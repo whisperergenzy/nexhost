@@ -131,3 +131,12 @@ test("billing migration creates plans, idempotent orders, transactions, and subs
     assert.match(sql, /CREATE TABLE IF NOT EXISTS payment_transactions/);
     assert.match(sql, /CREATE TABLE IF NOT EXISTS subscriptions/);
 });
+
+test("verified payment linkage migration adds an order subscription reference", async () => {
+    const ctx = fakeDatabase();
+    await runPostgresMigrations(ctx.database);
+    assert.ok(ctx.applied.has(26));
+    const sql = ctx.statements.join("\n");
+    assert.match(sql, /ADD COLUMN IF NOT EXISTS subscription_id TEXT/);
+    assert.match(sql, /REFERENCES subscriptions\(id\) ON DELETE SET NULL/);
+});
