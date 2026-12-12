@@ -55,3 +55,10 @@ Server creation and start now read the account's current, time-valid subscriptio
 A plan whose `features.provisioning_enabled` value is explicitly `false` cannot create or start workloads. This keeps the `free-testing` catalog placeholder safe: it is not an entitlement and does not launch Docker workloads. Accounts with expired/cancelled subscription history do not fall back to legacy quotas. Existing servers and their data are not deleted or automatically stopped when a subscription expires; a separate suspension/grace-period policy must be designed before enforcing that behavior.
 
 This phase does not yet activate free trials, accept provider payments, or provision public internet access. The quota checks are ready to apply once verified subscriptions are activated through a trusted server-side billing workflow.
+
+
+## Verified settlement activation foundation
+
+A server-side service function, `applyVerifiedProviderPayment`, now performs the final order-to-subscription transition atomically. It checks that the settlement was marked verified by its trusted caller, matches the exact order amount/currency/payment method, rejects expired or non-pending orders, records a provider event with replay protection, ends any previous active entitlement, creates the new subscription, and links it back to the paid order. Monthly and yearly terms receive their corresponding end dates; one-time purchases have no automatic end date.
+
+This is an internal service function only. There is deliberately no public endpoint or admin button that accepts a browser-supplied `verified: true` value. It must only be called by a provider adapter after validating the provider's signature/authenticity and independently confirming the final settled payment with that provider. No provider adapters, credentials, or webhook routes are connected yet, so customers still cannot pay or activate a subscription. Provider settlement tests currently cover the fail-closed validation boundary; end-to-end settlement tests require a provider adapter and PostgreSQL test fixture.
