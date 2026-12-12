@@ -95,3 +95,10 @@ For bank transfers, a future implementation must use verified business account d
 For cryptocurrency, a future implementation must select and document supported assets and networks, use a trusted payment processor or independently operated node/indexer, verify the destination address and exact asset/network, enforce a defined confirmation/finality policy, handle underpayments/overpayments/reorganizations, and protect against replay. A transaction hash supplied by the customer is not proof of settlement.
 
 No real bank or crypto payment is currently accepted or activated. Do not enable either flag until a concrete integration has been implemented, reviewed, and tested end to end.
+
+
+## Administrator payment reconciliation queue
+
+Administrators can review payment orders at `GET /api/billing/admin/reconciliation`. The endpoint requires an authenticated account with the `admin` role and supports `status` and `method` filters. Results are capped at 100 records and include order/account references, amount, method, current order state, the latest transaction's provider reference, and its verification timestamp. Provider safe metadata and customer-submitted proof are deliberately excluded.
+
+The Owner Dashboard displays this queue as a read-only view. It has no approve, reject, mark-paid, or subscription-activation controls. A provider reference or a non-null timestamp is informational and must not be treated as independent proof unless it came from the trusted settlement path. Bank transfers still require reconciliation against the receiving bank account; cryptocurrency requires independently verified chain/processor data and the configured finality policy. Never activate a subscription from a receipt, screenshot, or user-entered transaction hash.
