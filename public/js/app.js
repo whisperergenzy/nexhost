@@ -4,6 +4,9 @@ const TOKEN_KEY = "nexhost_token";
 let token = localStorage.getItem(TOKEN_KEY);
 let currentUser = null;
 let bots = [];
+let dashboardUsage = null;
+let dashboardNotifications = [];
+let dashboardUnreadCount = 0;
 let servers = [];
 let authMode = "login";
 let pendingVerificationEmail = "";
@@ -165,6 +168,7 @@ async function showDashboard() {
         }
 
         await Promise.all([loadBots(), loadServers()]);
+        loadDashboardExtras();
 
         const restoreBotId = savedWorkspace?.detailsOpen !== false &&
             typeof savedWorkspace?.botId === "string" &&
@@ -1053,6 +1057,152 @@ async function loadBots() {
     }
 }
 
+
+function formatUsageBytes(bytes) {
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value < 0) return "Not available";
+    if (value >= 1024 ** 3) return (value / (1024 ** 3)).toFixed(2) + " GB";
+    if (value >= 1024 ** 2) return (value / (1024 ** 2)).toFixed(1) + " MB";
+    if (value >= 1024) return (value / 1024).toFixed(1) + " KB";
+    return Math.round(value) + " B";
+}
+
+function renderUsage() {
+    const target = $("#usage-limits-grid");
+    if (!target) return;
+    if (!dashboardUsage) {
+        target.innerHTML = '<p class="muted">Account usage is temporarily unavailable. Use Refresh to try again.</p>';
+        return;
+    }
+
+    const usage = dashboardUsage;
+    const limits = usage.limits || {};
+    const serverLimit = Number(limits.servers) || 0;
+    const runningLimit = Number(limits.running) || 0;
+    const serverPercent = serverLimit ? Math.min(100, usage.servers / serverLimit * 100) : 0;
+    const runningPercent = runningLimit ? Math.min(100, usage.running / runningLimit * 100) : 0;
+    const storageLabel = usage.storageBytes == null ? "Not available" : formatUsageBytes(usage.storageBytes);
+    const storageDetail = usage.storageBytes == null
+        ? "Storage measurement is not available yet"
+        : "Measured across " + usage.storageMeasuredServers + " of " + usage.servers + " servers";
+    const cpuLabel = usage.cpuAveragePercent == null ? "—" : Number(usage.cpuAveragePercent).toFixed(1) + "%";
+    const memoryLabel = usage.memoryTotalMB == null
+        ? "—"
+        : Number(usage.memoryTotalMB) >= 1024
+            ? (Number(usage.memoryTotalMB) / 1024).toFixed(2) + " GB"
+            : Math.round(Number(usage.memoryTotalMB)) + " MB";
+
+    target.innerHTML = `
+        <article class="usage-limit-card">
+            <div class="usage-limit-card-top"><span>Server slots</span><span class="usage-limit-icon">▤</span></div>
+            <strong>${escapeHTML(usage.servers)} <small>/ ${escapeHTML(serverLimit)}</small></strong>
+            <div class="usage-limit-bar"><span style="width:${serverPercent.toFixed(1)}%"></span></div>
+            <p>${escapeHTML(Math.max(0, serverLimit - usage.servers))} available on your account</p>
+        </article>
+        <article class="usage-limit-card">
+            <div class="usage-limit-card-top"><span>Running slots</span><span class="usage-limit-icon">◉</span></div>
+            <strong>${escapeHTML(usage.running)} <small>/ ${escapeHTML(runningLimit)}</small></strong>
+            <div class="usage-limit-bar"><span style="width:${runningPercent.toFixed(1)}%"></span></div>
+            <p>${escapeHTML(Math.max(0, runningLimit - usage.running))} available to run now</p>
+        </article>
+        <article class="usage-limit-card">
+            <div class="usage-limit-card-top"><span>Storage used</span><span class="usage-limit-icon">▱</span></div>
+            <strong class="usage-limit-value">${escapeHTML(storageLabel)}</strong>
+            <p>${escapeHTML(storageDetail)}</p>
+        </article>
+        <article class="usage-limit-card">
+            <div class="usage-limit-card-top"><span>Live compute</span><span class="usage-limit-icon">⌁</span></div>
+            <strong class="usage-limit-value">${escapeHTML(cpuLabel)} CPU</strong>
+            <p>${escapeHTML(memoryLabel)} combined memory across sampled running apps</p>
+        </article>
+    `;
+
+    const footnote = $("#usage-limits-footnote");
+    if (footnote) {
+        const sampledAt = usage.sampledAt ? new Date(usage.sampledAt) : null;
+        footnote.textContent = "Account limits reflect the current NEXHOST per-account configuration. Storage is measured from managed application files; no storage quota is currently enforced." +
+            (sampledAt && !Number.isNaN(sampledAt.getTime()) ? " Last sampled " + sampledAt.toLocaleTimeString() + "." : "");
+    }
+}
+
+async function loadUsage() {
+    const target = $("#usage-limits-grid");
+    if (!target) return;
+    try {
+        const result = await api("/dashboard/usage");
+        dashboardUsage = result.usage || null;
+        renderUsage();
+    } catch (error) {
+        target.innerHTML = '<p class="muted">Unable to load account usage: ' + escapeHTML(error.message) + '</p>';
+    }
+}
+
+function renderNotifications() {
+    const target = $("#dashboard-notification-list");
+    const badge = $("#notification-unread-badge");
+    const panelCount = $("#notification-panel-unread");
+    if (badge) {
+        badge.textContent = dashboardUnreadCount > 99 ? "99+" : String(dashboardUnreadCount);
+        badge.classList.toggle("hidden", dashboardUnreadCount < 1);
+    }
+    if (panelCount) panelCount.textContent = dashboardUnreadCount + (dashboardUnreadCount === 1 ? " unread" : " unread");
+    const markAll = $("#mark-all-notifications-read");
+    if (markAll) markAll.disabled = dashboardUnreadCount === 0;
+    if (!target) return;
+
+    if (!dashboardNotifications.length) {
+        target.innerHTML = '<div class="notification-empty"><strong>You are all caught up.</strong><p class="muted">Important server updates will appear here.</p></div>';
+        return;
+    }
+
+    target.innerHTML = dashboardNotifications.map(item => {
+        const severity = ["success", "warning", "error"].includes(item.severity) ? item.severity : "info";
+        const date = new Date(item.created_at);
+        const time = Number.isNaN(date.getTime()) ? "Time unavailable" : date.toLocaleString();
+        return '<article class="dashboard-notification ' + severity + (item.read_at ? ' is-read' : ' is-unread') + '">' +
+            '<span class="dashboard-notification-marker" aria-hidden="true"></span>' +
+            '<div class="dashboard-notification-copy"><div class="dashboard-notification-title"><strong>' + escapeHTML(item.title) + '</strong><time>' + escapeHTML(time) + '</time></div>' +
+            '<span class="dashboard-notification-server">' + escapeHTML(item.server_name || "NEXHOST") + '</span>' +
+            (item.message ? '<p>' + escapeHTML(item.message) + '</p>' : '') +
+            '</div>' +
+            (item.read_at ? '<span class="notification-read-label">Read</span>' : '<button type="button" class="text-btn notification-read-action" data-notification-read="' + escapeHTML(item.id) + '">Mark read</button>') +
+            '</article>';
+    }).join("");
+}
+
+async function loadNotifications() {
+    try {
+        const result = await api("/dashboard/notifications");
+        dashboardNotifications = Array.isArray(result.notifications) ? result.notifications : [];
+        dashboardUnreadCount = Number(result.unreadCount) || 0;
+        renderNotifications();
+    } catch (error) {
+        const target = $("#dashboard-notification-list");
+        if (target) target.innerHTML = '<p class="muted">Notifications are temporarily unavailable: ' + escapeHTML(error.message) + '</p>';
+    }
+}
+
+async function markNotificationRead(id) {
+    try {
+        await api("/dashboard/notifications/" + encodeURIComponent(id) + "/read", { method: "PATCH" });
+        await loadNotifications();
+    } catch (error) {
+        notify(error.message, "error");
+    }
+}
+
+async function markAllNotificationsRead() {
+    try {
+        await api("/dashboard/notifications/read-all", { method: "POST" });
+        await loadNotifications();
+    } catch (error) {
+        notify(error.message, "error");
+    }
+}
+
+async function loadDashboardExtras() {
+    await Promise.allSettled([loadUsage(), loadNotifications()]);
+}
 
 function formatUptime(seconds) {
     if (seconds == null) return "--";
@@ -3504,6 +3654,28 @@ document.addEventListener("change", event => {
 });
 
 document.addEventListener("click", async event => {
+    if (event.target.closest("#notification-center-btn")) {
+        $("#dashboard-notifications-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        await loadNotifications();
+        return;
+    }
+
+    const readNotification = event.target.closest("[data-notification-read]");
+    if (readNotification) {
+        await markNotificationRead(readNotification.dataset.notificationRead);
+        return;
+    }
+
+    if (event.target.closest("#mark-all-notifications-read")) {
+        await markAllNotificationsRead();
+        return;
+    }
+
+    if (event.target.closest("#refresh-usage-btn")) {
+        await loadUsage();
+        return;
+    }
+
     if (event.target.closest("#refresh-activity-btn, #retry-activity-btn")) {
         await loadActivity();
         return;
@@ -4057,6 +4229,12 @@ setInterval(() => {
         loadServerUptime();
     }
 }, 5000);
+
+setInterval(() => {
+    if (token && !$("#dashboard").classList.contains("hidden")) {
+        loadDashboardExtras();
+    }
+}, 60000);
 
 
 setInterval(() => {
