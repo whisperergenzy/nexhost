@@ -14,6 +14,46 @@ async function listPlans(req, res) {
     }
 }
 
+async function createPlan(req, res) {
+    if (req.user?.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Administrator access required." });
+    }
+    try {
+        const body = req.body || {};
+        const plan = await billing.createPlan({
+            id: body.id,
+            name: body.name,
+            description: body.description,
+            amountMinor: body.amountMinor,
+            currency: body.currency || "XAF",
+            billingInterval: body.billingInterval,
+            serverLimit: body.serverLimit,
+            runningServerLimit: body.runningServerLimit,
+            storageLimitBytes: body.storageLimitBytes,
+            allowedPaymentMethods: body.allowedPaymentMethods
+        });
+        return res.status(201).json({ success: true, plan });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[BILLING CREATE PLAN]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to create plan." : error.message });
+    }
+}
+
+async function setPlanActive(req, res) {
+    if (req.user?.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Administrator access required." });
+    }
+    try {
+        const plan = await billing.setPlanActive(req.params.id, req.body?.isActive);
+        return res.json({ success: true, plan });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[BILLING UPDATE PLAN]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to update plan." : error.message });
+    }
+}
+
 async function createOrder(req, res) {
     try {
         const { planId, paymentMethod, idempotencyKey } = req.body || {};
@@ -68,4 +108,4 @@ async function getSubscription(req, res) {
     }
 }
 
-module.exports = { listPlans, createOrder, listOrders, getSubscription };
+module.exports = { listPlans, createPlan, setPlanActive, createOrder, listOrders, getSubscription };
