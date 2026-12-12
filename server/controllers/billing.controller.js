@@ -98,6 +98,22 @@ async function listOrders(req, res) {
     }
 }
 
+async function listPaymentReconciliation(req, res) {
+    if (req.user?.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Administrator access required." });
+    }
+    try {
+        const status = typeof req.query.status === "string" ? req.query.status : "all";
+        const paymentMethod = typeof req.query.method === "string" ? req.query.method : "all";
+        const orders = await billing.listPaymentReconciliation({ status, paymentMethod, limit: 100 });
+        return res.json({ success: true, orders });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[BILLING RECONCILIATION]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to retrieve payment reconciliation queue." : error.message });
+    }
+}
+
 async function getSubscription(req, res) {
     try {
         const subscription = await billing.getCurrentSubscription(req.user.id);
@@ -108,4 +124,4 @@ async function getSubscription(req, res) {
     }
 }
 
-module.exports = { listPlans, createPlan, setPlanActive, createOrder, listOrders, getSubscription };
+module.exports = { listPlans, createPlan, setPlanActive, createOrder, listOrders, listPaymentReconciliation, getSubscription };
