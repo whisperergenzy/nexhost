@@ -198,7 +198,7 @@ function createServer(req, res) {
             server
         });
     })().catch(error => {
-        if (error.code === "BOT_ACCOUNT_LIMIT") {
+        if (["BOT_ACCOUNT_LIMIT", "PLAN_PROVISIONING_DISABLED"].includes(error.code)) {
             return res.status(403).json({ success: false, message: error.message });
         }
         if (error.code === "23505") {
