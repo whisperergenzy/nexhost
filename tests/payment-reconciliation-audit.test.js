@@ -78,7 +78,7 @@ test("bank reconciliation observation is appended with actor and never changes p
     });
 
     assert.equal(result.id, "audit-1");
-    assert.match(calls[0].sql, /SELECT id, payment_method FROM payment_orders/);
+    assert.match(calls[0].sql, /SELECT id, payment_method\s+FROM payment_orders/);
     assert.match(calls[1].sql, /INSERT INTO payment_reconciliation_events/);
     assert.doesNotMatch(calls.map(call => call.sql).join("\\n"), /UPDATE payment_orders|INSERT INTO payment_transactions|UPDATE subscriptions/i);
     assert.equal(calls[1].values[2], "admin-1");
