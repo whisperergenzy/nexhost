@@ -613,7 +613,9 @@ async function setServerAutoRenew({ ownerId, serverId, enabled }) {
     const result = await withTransaction(async client => {
         const updated = await client.query(
             `UPDATE server_subscriptions
-             SET auto_renew = $3, updated_at = CURRENT_TIMESTAMP
+             SET auto_renew = $3,
+                 cancel_at_period_end = CASE WHEN $3 THEN FALSE ELSE cancel_at_period_end END,
+                 updated_at = CURRENT_TIMESTAMP
              WHERE owner_id = $1 AND server_id = $2
                AND status IN ('active', 'past_due')
              RETURNING id, server_id, auto_renew, status, current_period_end`,
@@ -631,8 +633,7 @@ async function setServerAutoRenew({ ownerId, serverId, enabled }) {
     return result;
 }
 
-async function cancelServerSubscription({ ownerId, serverId, immediate = false }) {
-    if (typeof immediate !== "boolean") throw billingError(400, "immediate must be true or false.");
+async function cancelServerSubscription({ ownerId, serverId }) {
     return withTransaction(async client => {
         const result = await client.query(
             `SELECT id, status, current_period_end
@@ -648,19 +649,18 @@ async function cancelServerSubscription({ ownerId, serverId, immediate = false }
         const updated = await client.query(
             `UPDATE server_subscriptions
              SET auto_renew = FALSE,
-                 cancel_at_period_end = $3,
-                 status = CASE WHEN $3 THEN status ELSE 'cancelled' END,
+                 cancel_at_period_end = TRUE,
                  updated_at = CURRENT_TIMESTAMP
              WHERE id = $1
              RETURNING id, server_id, status, auto_renew, cancel_at_period_end,
                        current_period_end`,
-            [subscription.id, serverId, !immediate]
+            [subscription.id]
         );
         await client.query(
             `INSERT INTO billing_audit_events (id, owner_id, server_id, event_type, details)
              VALUES ($1,$2,$3,$4,$5::jsonb)`,
-            [crypto.randomUUID(), ownerId, serverId, immediate ? "subscription_cancelled_immediately" : "subscription_cancelled_at_period_end",
-                JSON.stringify({ immediate, currentPeriodEnd: subscription.current_period_end })]
+            [crypto.randomUUID(), ownerId, serverId, "subscription_cancelled_at_period_end",
+                JSON.stringify({ currentPeriodEnd: subscription.current_period_end })]
         );
         return updated.rows[0];
     });
