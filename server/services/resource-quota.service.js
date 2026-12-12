@@ -22,6 +22,17 @@ function quotaError(code, message) {
 
 function resolveEntitlementLimits(entitlement, fallbackLimits) {
     if (!entitlement) return { ...fallbackLimits, planId: null, planName: null };
+    if (entitlement.subscription_inactive) {
+        return {
+            botsPerAccount: 0,
+            runningPerAccount: 0,
+            runningPlatform: fallbackLimits.runningPlatform,
+            planId: entitlement.plan_id || null,
+            planName: entitlement.plan_name || null,
+            provisioningEnabled: false,
+            subscriptionInactive: true
+        };
+    }
     const features = entitlement.features && typeof entitlement.features === "object"
         ? entitlement.features
         : {};
@@ -49,7 +60,17 @@ async function getAccountEntitlement(client, ownerId) {
         LIMIT 1
         FOR SHARE OF s, p
     `, [ownerId]);
-    return result.rows[0] || null;
+    if (result.rows[0]) return result.rows[0];
+
+    // Preserve legacy local quotas only for accounts that have never entered
+    // billing. A lapsed/cancelled subscription must not silently regain them.
+    const history = await client.query(
+        "SELECT plan_id FROM subscriptions WHERE owner_id = $1 ORDER BY created_at DESC LIMIT 1",
+        [ownerId]
+    );
+    return history.rows[0]
+        ? { subscription_inactive: true, plan_id: history.rows[0].plan_id }
+        : null;
 }
 
 async function assertAccountActive(client, ownerId) {
@@ -69,8 +90,10 @@ async function assertAccountActive(client, ownerId) {
 async function assertProvisioningEnabled(limits) {
     if (limits.provisioningEnabled === false) {
         throw quotaError(
-            "PLAN_PROVISIONING_DISABLED",
-            "Server provisioning is not enabled for this plan yet. Your existing data has not been changed."
+            limits.subscriptionInactive ? "SUBSCRIPTION_INACTIVE" : "PLAN_PROVISIONING_DISABLED",
+            limits.subscriptionInactive
+                ? "Your subscription is not active. Renew or choose an available plan before creating or starting servers."
+                : "Server provisioning is not enabled for this plan yet. Your existing data has not been changed."
         );
     }
 }
