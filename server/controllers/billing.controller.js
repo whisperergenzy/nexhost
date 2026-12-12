@@ -297,6 +297,24 @@ async function listReceipts(req, res) {
     }
 }
 
+
+async function reviewRefund(req, res) {
+    if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
+    try {
+        const refund = await billing.reviewPaymentRefund({
+            refundId: req.params.refundId,
+            actorId: req.user.id,
+            status: req.body?.status,
+            note: req.body?.note
+        });
+        return res.json({ success: true, refund, moneyTransferred: false });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[REFUND REVIEW]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to review refund request." : error.message });
+    }
+}
+
 async function requestRefund(req, res) {
     try {
         const refund = await billing.requestPaymentRefund({
@@ -312,4 +330,4 @@ async function requestRefund(req, res) {
     }
 }
 
-module.exports = { listPlans, createPlan, setPlanActive, createOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };
+module.exports = { listPlans, createPlan, setPlanActive, createOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };
