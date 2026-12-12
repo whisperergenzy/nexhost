@@ -152,4 +152,6 @@ test("reconciliation observation migration creates a durable audit table", async
     assert.match(sql, /REFERENCES users\(id\) ON DELETE RESTRICT/);
     assert.match(sql, /amount_mismatch/);
     assert.match(sql, /idx_payment_reconciliation_events_order/);
+    assert.match(sql, /CREATE TRIGGER trg_payment_reconciliation_events_immutable/);
+    assert.match(sql, /BEFORE UPDATE OR DELETE ON payment_reconciliation_events/);
 });
