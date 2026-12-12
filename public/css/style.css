@@ -4883,3 +4883,33 @@ html.reduce-motion *::after {
     .dashboard-notification-title{display:grid;gap:3px}
 }
 @media(max-width:380px){.usage-limits-grid{grid-template-columns:1fr}.topbar-actions #new-bot-btn{font-size:10px;padding:9px}}
+
+/* Billing and plan catalog */
+.billing-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:16px}
+.billing-status-panel{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px;margin:0 0 26px}
+.billing-status-panel h3{margin:7px 0 4px}
+.billing-status-panel p{margin:0}
+.billing-status-pill,.billing-order-status{display:inline-flex;padding:5px 9px;border:1px solid var(--border);border-radius:999px;color:var(--muted);font-size:11px;text-transform:capitalize;white-space:nowrap}
+.billing-status-pill.active,.billing-order-status.paid{color:var(--green);border-color:color-mix(in srgb,var(--green) 45%,var(--border))}
+.billing-status-pill.trialing{color:var(--accent)}
+.billing-section-heading{display:flex;align-items:center;justify-content:space-between;margin:22px 0 12px}
+.billing-section-heading h3{margin:0 0 4px}
+.billing-section-heading p{margin:0}
+.billing-plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.billing-plan-card{padding:20px;display:flex;flex-direction:column;align-items:flex-start;min-height:280px}
+.billing-plan-card h3{margin:9px 0 5px}
+.billing-plan-card>p{margin:0 0 16px;min-height:34px}
+.billing-plan-price{font-size:25px;letter-spacing:-.6px}
+.billing-plan-interval{font-size:11px;color:var(--muted);margin-top:2px;text-transform:capitalize}
+.billing-plan-card ul{padding-left:18px;color:var(--muted);font-size:12px;line-height:1.9;margin:14px 0 18px}
+.billing-plan-card button{margin-top:auto;width:100%}
+.billing-empty{padding:22px;grid-column:1/-1}
+.billing-empty p{margin-bottom:0}
+.billing-payment-note,.billing-history-panel{padding:20px;margin-top:22px}
+.billing-payment-note>strong{display:block;margin-bottom:12px}
+.billing-method-list{display:flex;flex-wrap:wrap;gap:8px}
+.billing-method-list span{border:1px solid var(--border);background:var(--panel2);padding:7px 10px;border-radius:8px;font-size:11px}
+.billing-payment-note p{margin:12px 0 0;font-size:12px}
+.billing-order-status.pending{color:#d69b42}
+.billing-order-status.failed,.billing-order-status.cancelled,.billing-order-status.expired{color:var(--red)}
+@media(max-width:600px){.billing-heading{align-items:flex-start}.billing-status-panel{align-items:flex-start;flex-direction:column}.billing-plan-grid{grid-template-columns:1fr}.billing-history-panel,.billing-payment-note{padding:14px}}
