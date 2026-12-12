@@ -29,6 +29,16 @@ function fakeDatabase(initialVersions = []) {
                         };
                     }
 
+                    if (statement.includes("SELECT LOWER(email) AS email")) {
+                        return {
+                            rows: [
+                                { email: "nexhostsupport@gmail.com" },
+                                { email: "nkamngangprecious5@gmail.com" }
+                            ],
+                            rowCount: 2
+                        };
+                    }
+
                     if (statement.startsWith("INSERT INTO schema_migrations")) {
                         applied.add(Number(values[0]));
                         return { rows: [], rowCount: 1 };
