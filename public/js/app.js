@@ -2227,7 +2227,16 @@ async function createServer(event) {
         await loadServers();
         switchView("bots");
     } catch (error) {
-        notify(error.message);
+        const freePlanLimitReached = error.status === 403 &&
+            /Free plan servers are finished/i.test(error.message || "");
+
+        if (freePlanLimitReached) {
+            $("#server-modal").classList.add("hidden");
+            switchView("billing");
+            notify(error.message, "error");
+        } else {
+            notify(error.message, "error");
+        }
         await loadServers();
     } finally {
         button.disabled = false;
