@@ -21,8 +21,8 @@ const terminalCommands = new Set();
 
 fs.mkdirSync(LOGS_DIR, { recursive: true });
 
-function validateResourceConfig() {
-    const memoryMatch = MEMORY_LIMIT.match(/^(\d+)([bBkKmMgG])$/);
+function validateResourceConfig(memoryLimit = MEMORY_LIMIT, cpuLimit = CPU_LIMIT) {
+    const memoryMatch = memoryLimit.match(/^(\d+)([bBkKmMgG])$/);
     const memoryBytes = memoryMatch
         ? Number(memoryMatch[1]) * ({
             b: 1,
@@ -40,7 +40,7 @@ function validateResourceConfig() {
         throw new Error("Invalid DOCKER_BOT_MEMORY setting. Use 64m–64g.");
     }
 
-    const cpus = Number(CPU_LIMIT);
+    const cpus = Number(cpuLimit);
 
     if (!Number.isFinite(cpus) || cpus < 0.1 || cpus > 64) {
         throw new Error("Invalid DOCKER_BOT_CPUS setting. Use 0.1–64.");
@@ -346,9 +346,11 @@ async function finalizeContainer(botId, container) {
 }
 
 async function startBotInternal(botId, ownerId) {
-    validateResourceConfig();
-
     const bot = await getOwnedBot(botId, ownerId);
+    const planResources = await resourceQuotaService.getRuntimeResourceLimits(bot.owner_id);
+    const memoryLimit = planResources.memoryLimit || MEMORY_LIMIT;
+    const cpuLimit = planResources.cpuLimit || CPU_LIMIT;
+    validateResourceConfig(memoryLimit, cpuLimit);
 
     const existing = await inspectContainer(botId);
 
@@ -403,9 +405,9 @@ async function startBotInternal(botId, ownerId) {
             "--label", `com.nexhost.bot-id=${botId}`,
             "--restart=no",
             "--user", "10001:10001",
-            "--memory", MEMORY_LIMIT,
-            "--memory-swap", MEMORY_LIMIT,
-            "--cpus", CPU_LIMIT,
+            "--memory", memoryLimit,
+            "--memory-swap", memoryLimit,
+            "--cpus", cpuLimit,
             "--pids-limit", String(PID_LIMIT),
             "--read-only",
             "--cap-drop=ALL",
