@@ -192,6 +192,93 @@ async function listPaymentReconciliation({ status = "all", paymentMethod = "all"
     return result.rows;
 }
 
+const RECONCILIATION_RESULTS = Object.freeze([
+    "observed", "not_found", "pending",
+    "amount_mismatch", "reference_mismatch", "needs_follow_up"
+]);
+
+async function recordReconciliationObservation({
+    orderId, actorId, paymentMethod, result,
+    externalReference = null, observedAmountMinor = null,
+    observedCurrency = null, networkAsset = null, note
+}) {
+    const cleanReference = typeof externalReference === "string" ? externalReference.trim() : "";
+    const cleanCurrency = typeof observedCurrency === "string" ? observedCurrency.trim().toUpperCase() : "";
+    const cleanNetworkAsset = typeof networkAsset === "string" ? networkAsset.trim() : "";
+    const cleanNote = typeof note === "string" ? note.trim() : "";
+
+    if (typeof orderId !== "string" || !orderId ||
+        typeof actorId !== "string" || !actorId ||
+        !["bank", "crypto"].includes(paymentMethod) ||
+        !RECONCILIATION_RESULTS.includes(result) ||
+        !cleanNote || cleanNote.length < 5 || cleanNote.length > 500 ||
+        cleanReference.length > 180 ||
+        (cleanReference && !/^[A-Za-z0-9._:/+-]+$/.test(cleanReference)) ||
+        (observedAmountMinor !== null && (!Number.isSafeInteger(observedAmountMinor) || observedAmountMinor < 0)) ||
+        (cleanCurrency && !/^[A-Z]{3}$/.test(cleanCurrency)) ||
+        cleanNetworkAsset.length > 80 ||
+        (paymentMethod === "bank" && cleanNetworkAsset) ||
+        (result === "observed" && !cleanReference)) {
+        const error = new Error("Reconciliation observation details are invalid.");
+        error.statusCode = 400;
+        throw error;
+    }
+
+    return withTransaction(async client => {
+        const orderResult = await client.query(
+            `SELECT id, payment_method
+             FROM payment_orders
+             WHERE id = $1
+             FOR SHARE`,
+            [orderId]
+        );
+        const order = orderResult.rows[0];
+        if (!order) {
+            const error = new Error("Payment order not found.");
+            error.statusCode = 404;
+            throw error;
+        }
+        if (order.payment_method !== paymentMethod) {
+            const error = new Error("Observation method does not match the payment order.");
+            error.statusCode = 409;
+            throw error;
+        }
+
+        const inserted = await client.query(
+            `INSERT INTO payment_reconciliation_events
+                (id, order_id, actor_id, payment_method, result, external_reference,
+                 observed_amount_minor, observed_currency, network_asset, note)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             RETURNING id, order_id, actor_id, payment_method, result,
+                       external_reference, observed_amount_minor, observed_currency,
+                       network_asset, note, created_at`,
+            [crypto.randomUUID(), orderId, actorId, paymentMethod, result,
+                cleanReference || null, observedAmountMinor, cleanCurrency || null,
+                cleanNetworkAsset || null, cleanNote]
+        );
+        return inserted.rows[0];
+    });
+}
+
+async function listReconciliationObservations(orderId) {
+    if (typeof orderId !== "string" || !orderId) {
+        const error = new Error("A valid payment order is required.");
+        error.statusCode = 400;
+        throw error;
+    }
+    const result = await query(
+        `SELECT id, order_id, actor_id, payment_method, result,
+                external_reference, observed_amount_minor, observed_currency,
+                network_asset, note, created_at
+         FROM payment_reconciliation_events
+         WHERE order_id = $1
+         ORDER BY created_at DESC
+         LIMIT 100`,
+        [orderId]
+    );
+    return result.rows;
+}
+
 async function getCurrentSubscription(ownerId) {
     const result = await query(
         `SELECT s.id, s.status, s.starts_at, s.ends_at,
@@ -382,6 +469,8 @@ module.exports = {
     createOrder,
     listOrders,
     listPaymentReconciliation,
+    recordReconciliationObservation,
+    listReconciliationObservations,
     getCurrentSubscription,
     applyVerifiedProviderPayment
 };
