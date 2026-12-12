@@ -1210,16 +1210,14 @@ async function loadDashboardExtras() {
 let billingPlans = [];
 let billingOrders = [];
 let billingSubscription = null;
+let selectedBillingOrder = null;
 
 function billingMoney(amount, currency) {
     const value = Number(amount);
     if (!Number.isFinite(value)) return "Price unavailable";
     const code = String(currency || "XAF").trim().toUpperCase();
     try {
-        const formatter = new Intl.NumberFormat(undefined, {
-            style: "currency",
-            currency: code
-        });
+        const formatter = new Intl.NumberFormat(undefined, { style: "currency", currency: code });
         const fractionDigits = formatter.resolvedOptions().maximumFractionDigits;
         return formatter.format(value / (10 ** fractionDigits));
     } catch {
@@ -1231,9 +1229,32 @@ function billingMethodLabel(method) {
     return ({
         mtn_momo: "MTN Mobile Money",
         orange_money: "Orange Money",
-        bank: "Bank",
-        crypto: "Crypto"
+        bank: "Bank transfer",
+        crypto: "Cryptocurrency"
     })[method] || method || "—";
+}
+
+function renderBillingInstructions(order) {
+    const panel = $("#billing-payment-instructions");
+    const title = $("#billing-instructions-title");
+    const subtitle = $("#billing-instructions-subtitle");
+    const content = $("#billing-instructions-content");
+    if (!panel || !content) return;
+    if (!order || !["bank", "crypto"].includes(order.payment_method)) {
+        panel.classList.add("hidden");
+        return;
+    }
+
+    const reference = String(order.id || "");
+    const amount = billingMoney(order.amount_minor, order.currency);
+    const bank = order.payment_method === "bank";
+    title.textContent = bank ? "Bank transfer order" : "Cryptocurrency payment order";
+    subtitle.textContent = "Order " + reference + " · " + amount;
+    content.innerHTML = bank
+        ? '<div class="billing-instruction-callout"><strong>Bank transfer is not accepting deposits yet.</strong><p>NEXHOST has recorded your order, but verified business bank details and reconciliation are not configured. Do not transfer money to any account claiming to belong to NEXHOST.</p></div><ol><li>Keep this order reference: <strong>' + escapeHTML(reference) + '</strong>.</li><li>Wait until NEXHOST publishes verified bank details and confirms this order is payable.</li><li>After a future transfer, NEXHOST will reconcile the incoming deposit against the exact amount and reference. A receipt alone will not activate your plan.</li></ol>'
+        : '<div class="billing-instruction-callout"><strong>Crypto payments are not accepting transfers yet.</strong><p>No official NEXHOST wallet address, supported asset, or blockchain network has been configured. Do not send cryptocurrency to any address provided outside the verified NEXHOST dashboard.</p></div><ol><li>Keep this order reference: <strong>' + escapeHTML(reference) + '</strong>.</li><li>Wait for NEXHOST to publish the supported asset, exact network, and verified payment destination.</li><li>Future payments will require independent on-chain or processor verification and the required confirmations. A submitted transaction hash alone will not activate your plan.</li></ol>';
+    panel.classList.remove("hidden");
+    panel.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
 }
 
 function renderBilling() {
@@ -1261,10 +1282,7 @@ function renderBilling() {
         } else {
             plansTarget.innerHTML = billingPlans.map(plan => {
                 const isFree = plan.billing_interval === "free" || Number(plan.amount_minor) === 0;
-                const features = [
-                    Number(plan.server_limit) + " server slot(s)",
-                    Number(plan.running_server_limit) + " running slot(s)"
-                ];
+                const features = [Number(plan.server_limit) + " server slot(s)", Number(plan.running_server_limit) + " running slot(s)"];
                 if (Number(plan.storage_limit_bytes) > 0) features.push(formatUsageBytes(Number(plan.storage_limit_bytes)) + " storage allowance");
                 return `
                     <article class="panel billing-plan-card">
@@ -1298,6 +1316,7 @@ function renderBilling() {
             }).join("");
         }
     }
+    renderBillingInstructions(selectedBillingOrder);
 }
 
 async function loadBilling() {
@@ -1305,13 +1324,14 @@ async function loadBilling() {
     if (plansTarget) plansTarget.innerHTML = '<p class="muted">Loading billing information…</p>';
     try {
         const [plans, orders, subscription] = await Promise.all([
-            api("/billing/plans"),
-            api("/billing/orders"),
-            api("/billing/subscription")
+            api("/billing/plans"), api("/billing/orders"), api("/billing/subscription")
         ]);
         billingPlans = Array.isArray(plans.plans) ? plans.plans : [];
         billingOrders = Array.isArray(orders.orders) ? orders.orders : [];
         billingSubscription = subscription.subscription || null;
+        if (selectedBillingOrder) {
+            selectedBillingOrder = billingOrders.find(order => order.id === selectedBillingOrder.id) || selectedBillingOrder;
+        }
         renderBilling();
     } catch (error) {
         if (plansTarget) plansTarget.innerHTML = '<p class="muted">Unable to load billing information: ' + escapeHTML(error.message) + '</p>';
@@ -1329,7 +1349,7 @@ async function createBillingOrder(planId) {
         notify("No payment methods are enabled for this plan yet.", "error");
         return;
     }
-    const choice = prompt("Choose a payment method:\n" + methods.map((method, index) => (index + 1) + ". " + billingMethodLabel(method)).join("\n") + "\n\nEnter the number:");
+    const choice = prompt("Choose a payment method:\\n" + methods.map((method, index) => (index + 1) + ". " + billingMethodLabel(method)).join("\\n") + "\\n\\nEnter the number:");
     if (choice === null) return;
     const method = methods[Number(choice) - 1];
     if (!method) {
@@ -1339,14 +1359,12 @@ async function createBillingOrder(planId) {
     try {
         const result = await api("/billing/orders", {
             method: "POST",
-            body: {
-                planId,
-                paymentMethod: method,
-                idempotencyKey: crypto.randomUUID()
-            }
+            body: { planId, paymentMethod: method, idempotencyKey: crypto.randomUUID() }
         });
+        selectedBillingOrder = result.order || null;
         notify(result.checkout?.message || "Payment order created.");
         await loadBilling();
+        renderBillingInstructions(selectedBillingOrder);
     } catch (error) {
         notify(error.message || "Unable to create payment order.", "error");
     }
@@ -1357,11 +1375,23 @@ document.addEventListener("click", async event => {
         await loadBilling();
         return;
     }
-    const billingOrder = event.target.closest("[data-billing-order]");
-    if (billingOrder) {
-        await createBillingOrder(billingOrder.dataset.billingOrder);
+    if (event.target.closest("#copy-billing-order-reference")) {
+        if (selectedBillingOrder?.id && navigator.clipboard?.writeText) {
+            try {
+                await navigator.clipboard.writeText(selectedBillingOrder.id);
+                notify("Order reference copied.");
+            } catch {
+                notify("Could not copy the order reference.", "error");
+            }
+        } else {
+            notify("Order reference: " + (selectedBillingOrder?.id || "unavailable"));
+        }
+        return;
     }
+    const billingOrder = event.target.closest("[data-billing-order]");
+    if (billingOrder) await createBillingOrder(billingOrder.dataset.billingOrder);
 });
+
 
 function formatUptime(seconds) {
     if (seconds == null) return "--";
