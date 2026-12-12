@@ -1,7 +1,5 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const path = require("node:path");
-
 const databasePath = require.resolve("../database/postgres");
 const billingPath = require.resolve("../server/services/payment-billing.service");
 const controllerPath = require.resolve("../server/controllers/billing.controller");
