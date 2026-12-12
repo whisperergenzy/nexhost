@@ -12,6 +12,7 @@ const botRoutes = require("./routes/bot.routes");
 const supportRoutes = require("./routes/support.routes");
 const serverRoutes = require("./routes/server.routes");
 const resourceHistoryRoutes = require("./routes/resource-history.routes");
+const dashboardRoutes = require("./routes/dashboard.routes");
 
 app.disable("x-powered-by");
 app.use(helmet());
@@ -56,6 +57,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/bots", botRoutes);
 app.use("/api/servers", serverRoutes);
 app.use("/api/resource-history", resourceHistoryRoutes);
+app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/support", supportRoutes);
 
 module.exports = app;
