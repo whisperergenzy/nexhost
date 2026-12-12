@@ -34,7 +34,7 @@ async function createOrder(req, res) {
             reused: result.reused,
             checkout: {
                 available: false,
-                livePaymentsEnabled: billing.isPaymentsEnabled(),
+                livePaymentsEnabled: false,
                 message: "Your order is recorded. Online checkout will become available after NEXHOST payment providers are configured and verified."
             }
         });
