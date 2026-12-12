@@ -14,6 +14,7 @@ router.post("/servers/:serverId/cancel", controller.cancelServerSubscription);
 router.post("/servers/:serverId/downgrade", controller.scheduleServerDowngrade);
 router.get("/receipts", controller.listReceipts);
 router.post("/orders/:orderId/refund-requests", controller.requestRefund);
+router.patch("/admin/refunds/:refundId", controller.reviewRefund);
 router.get("/plans", controller.listPlans);
 router.post("/plans", controller.createPlan);
 router.patch("/plans/:id/active", controller.setPlanActive);
