@@ -8,10 +8,6 @@ const PAYMENT_METHODS = Object.freeze([
     "crypto"
 ]);
 
-function isPaymentsEnabled() {
-    return process.env.NEXHOST_PAYMENTS_ENABLED === "true";
-}
-
 async function listPlans() {
     const result = await query(
         `SELECT id, name, description, amount_minor, currency, billing_interval,
@@ -122,7 +118,6 @@ async function getCurrentSubscription(ownerId) {
 
 module.exports = {
     PAYMENT_METHODS,
-    isPaymentsEnabled,
     listPlans,
     createOrder,
     listOrders,
