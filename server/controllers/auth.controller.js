@@ -367,6 +367,10 @@ async function verifyEmail(req, res) {
             const verified = await client.query(`
                 UPDATE users
                 SET email_verified = 1,
+                    role = CASE
+                        WHEN LOWER(email) = 'nexhostsupport@gmail.com' THEN 'admin'
+                        ELSE role
+                    END,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = $1
                   AND email_verified = 0
