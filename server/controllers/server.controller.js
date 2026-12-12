@@ -24,7 +24,7 @@ async function recordServerActivity(ownerId, serverId, serverName, eventType, ti
             [ownerId, serverId || null, String(serverName || "Server").slice(0, 80),
                 eventType, title, String(description || "").slice(0, 500), severity]
         );
-        if (["warning", "error"].includes(severity)) {
+        if (severity !== "info") {
             await createNotification({
                 ownerId,
                 serverId,
