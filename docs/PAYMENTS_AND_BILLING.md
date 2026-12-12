@@ -102,3 +102,17 @@ No real bank or crypto payment is currently accepted or activated. Do not enable
 Administrators can review payment orders at `GET /api/billing/admin/reconciliation`. The endpoint requires an authenticated account with the `admin` role and supports `status` and `method` filters. Results are capped at 100 records and include order/account references, amount, method, current order state, the latest transaction's provider reference, and its verification timestamp. Provider safe metadata and customer-submitted proof are deliberately excluded.
 
 The Owner Dashboard displays this queue as a read-only view. It has no approve, reject, mark-paid, or subscription-activation controls. A provider reference or a non-null timestamp is informational and must not be treated as independent proof unless it came from the trusted settlement path. Bank transfers still require reconciliation against the receiving bank account; cryptocurrency requires independently verified chain/processor data and the configured finality policy. Never activate a subscription from a receipt, screenshot, or user-entered transaction hash.
+
+
+## Staff reconciliation observation audit (migration 27)
+
+The administrator-only endpoints below record and retrieve staff observations for bank and crypto orders:
+
+- `POST /api/billing/admin/reconciliation/:orderId/observations`
+- `GET /api/billing/admin/reconciliation/:orderId/observations`
+
+A POST requires `paymentMethod` (`bank` or `crypto`), a result (`observed`, `not_found`, `pending`, `amount_mismatch`, `reference_mismatch`, or `needs_follow_up`), and a 5–500 character staff note. Optional fields record an external statement/transaction reference, observed amount in minor units, observed currency, and (for crypto only) the observed asset/network label. The server checks that the observation method matches the order and records the authenticated administrator ID and timestamp.
+
+These are **audit observations only**. The endpoints do not create a payment transaction, change an order's status, set `verified_at`, or activate a subscription. An `observed` result means staff recorded seeing a matching-looking entry in an independent source; it is not cryptographic proof or an automated bank/provider confirmation. A crypto hash or bank reference remains informational until a future trusted integration independently validates it. Records are append-only through the application API; there is no edit/delete endpoint.
+
+Do not enter full bank account numbers, card data, private keys, wallet seed phrases, customer passwords, or identity documents in the note. Do not upload customer receipts as verification. Keep provider flags disabled until the trusted integration and end-to-end controls exist.
