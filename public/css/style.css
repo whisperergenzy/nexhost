@@ -4921,3 +4921,8 @@ html.reduce-motion *::after {
 .billing-instruction-callout p{margin:7px 0 0;color:var(--muted);font-size:12px;line-height:1.6}
 .billing-instructions .billing-section-heading{margin-top:0}
 @media(max-width:600px){.billing-instructions{padding:14px}}
+
+.owner-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.owner-actions select{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:9px;font:inherit;font-size:12px}
+#payment-reconciliation-list code{font-size:10px;overflow-wrap:anywhere}
+@media(max-width:700px){.owner-actions{width:100%}.owner-actions select{flex:1;min-width:110px}}
