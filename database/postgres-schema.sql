@@ -340,3 +340,16 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 );
 CREATE INDEX IF NOT EXISTS idx_subscriptions_owner_status
     ON subscriptions(owner_id, status, ends_at DESC);
+
+-- Initial free testing tier catalog entry. Provisioning remains disabled until
+-- plan-based quotas and trial lifecycle enforcement are implemented.
+INSERT INTO payment_plans
+    (id, name, description, amount_minor, currency, billing_interval,
+     server_limit, running_server_limit, storage_limit_bytes,
+     features, allowed_payment_methods, is_active, sort_order)
+VALUES
+    ('free-testing', 'Free Testing', 'A planned free tier for testing NEXHOST services. Provisioning is not enabled yet.',
+     0, 'XAF', 'free', 1, 1, 536870912,
+     '{"testing": true, "provisioning_enabled": false}'::jsonb,
+     '[]'::jsonb, TRUE, 0)
+ON CONFLICT (id) DO NOTHING;
