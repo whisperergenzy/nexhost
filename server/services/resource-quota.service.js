@@ -21,7 +21,7 @@ function quotaError(code, message) {
 }
 
 function resolveEntitlementLimits(entitlement, fallbackLimits) {
-    if (!entitlement) return { ...fallbackLimits, planId: null, planName: null, cpuLimit: 0.5, memoryLimitMb: 512 };
+    if (!entitlement) return { ...fallbackLimits, botsPerAccount: 2, runningPerAccount: 2, planId: null, planName: "Free", cpuLimit: 0.5, memoryLimitMb: 512 };
     if (entitlement.subscription_inactive) {
         return {
             botsPerAccount: 0,
