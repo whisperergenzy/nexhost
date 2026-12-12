@@ -114,6 +114,50 @@ async function listPaymentReconciliation(req, res) {
     }
 }
 
+async function listReconciliationObservations(req, res) {
+    if (req.user?.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Administrator access required." });
+    }
+    try {
+        const observations = await billing.listReconciliationObservations(req.params.orderId);
+        return res.json({ success: true, observations });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[BILLING RECONCILIATION AUDIT]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to retrieve reconciliation audit." : error.message });
+    }
+}
+
+async function recordReconciliationObservation(req, res) {
+    if (req.user?.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Administrator access required." });
+    }
+    try {
+        const body = req.body || {};
+        const observation = await billing.recordReconciliationObservation({
+            orderId: req.params.orderId,
+            actorId: req.user.id,
+            paymentMethod: body.paymentMethod,
+            result: body.result,
+            externalReference: body.externalReference,
+            observedAmountMinor: body.observedAmountMinor ?? null,
+            observedCurrency: body.observedCurrency ?? null,
+            networkAsset: body.networkAsset,
+            note: body.note
+        });
+        return res.status(201).json({
+            success: true,
+            observation,
+            paymentStatusChanged: false,
+            subscriptionActivated: false
+        });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[BILLING RECONCILIATION AUDIT]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to record reconciliation observation." : error.message });
+    }
+}
+
 async function getSubscription(req, res) {
     try {
         const subscription = await billing.getCurrentSubscription(req.user.id);
@@ -124,4 +168,4 @@ async function getSubscription(req, res) {
     }
 }
 
-module.exports = { listPlans, createPlan, setPlanActive, createOrder, listOrders, listPaymentReconciliation, getSubscription };
+module.exports = { listPlans, createPlan, setPlanActive, createOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription };
