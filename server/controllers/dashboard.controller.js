@@ -69,6 +69,10 @@ async function getUsage(req, res) {
 
 async function listNotifications(req, res) {
     try {
+        await query(
+            "DELETE FROM dashboard_notifications WHERE owner_id = $1 AND created_at < CURRENT_TIMESTAMP - INTERVAL '90 days'",
+            [req.user.id]
+        );
         const [items, unread] = await Promise.all([
             query(
                 `SELECT id, server_id, server_name, title, message, severity, read_at, created_at
