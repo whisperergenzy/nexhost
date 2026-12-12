@@ -810,6 +810,32 @@ const MIGRATIONS = [
             `);
         }
     },
+    {
+        version: 29,
+        name: "publish premium hosting plan catalogue",
+        async up(client) {
+            await client.query(`
+                INSERT INTO payment_plans
+                    (id, name, description, amount_minor, currency, billing_interval,
+                     server_limit, running_server_limit, storage_limit_bytes,
+                     features, allowed_payment_methods, is_active, sort_order)
+                VALUES
+                    ('premium-starter', 'Starter', 'For small bots and lightweight applications. Includes up to three servers with balanced resources.',
+                     2500, 'XAF', 'monthly', 3, 2, 10737418240,
+                     '{"provisioning_enabled": false, "payment_coming_soon": true, "cpu_limit": 1, "memory_limit_mb": 1024}'::jsonb,
+                     '[]'::jsonb, TRUE, 10),
+                    ('premium-growth', 'Growth', 'For growing projects and multiple applications that need more CPU, memory and storage.',
+                     5000, 'XAF', 'monthly', 10, 5, 26843545600,
+                     '{"provisioning_enabled": false, "payment_coming_soon": true, "cpu_limit": 2, "memory_limit_mb": 2048}'::jsonb,
+                     '[]'::jsonb, TRUE, 20),
+                    ('premium-professional', 'Professional', 'For resource-intensive applications and larger workloads with expanded server capacity.',
+                     10000, 'XAF', 'monthly', 25, 10, 53687091200,
+                     '{"provisioning_enabled": false, "payment_coming_soon": true, "cpu_limit": 4, "memory_limit_mb": 4096}'::jsonb,
+                     '[]'::jsonb, TRUE, 30)
+                ON CONFLICT (id) DO NOTHING;
+        `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {
