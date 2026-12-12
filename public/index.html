@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0b0f14">
     <title>NEXHOST — Application Hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261209-uptime-monitor1">
+    <link rel="stylesheet" href="/css/style.css?v=20261212-dashboard-usage-notifications">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -31,7 +31,7 @@
             }, 15000);
         });
     </script>
-    <script src="/js/app.js?v=20261209-uptime-monitor1" defer></script>
+    <script src="/js/app.js?v=20261212-dashboard-usage-notifications" defer></script>
 </head>
 <body>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -156,7 +156,13 @@
                     <h1 id="page-title">Overview</h1>
                     <p class="muted">Manage your servers, deployments and runtime settings.</p>
                 </div>
-                <button id="new-bot-btn" class="primary-btn">+ Create Server</button>
+                <div class="topbar-actions">
+                    <button id="notification-center-btn" class="notification-bell" type="button" aria-label="Open notifications" title="Notifications">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
+                        <span id="notification-unread-badge" class="notification-unread-badge hidden">0</span>
+                    </button>
+                    <button id="new-bot-btn" class="primary-btn">+ Create Server</button>
+                </div>
             </header>
 
             <section id="view-overview" class="view">
@@ -186,6 +192,21 @@
                         <small>Not currently running</small>
                     </div>
                 </div>
+
+                <section id="usage-limits-panel" class="usage-limits-panel panel" aria-labelledby="usage-limits-heading">
+                    <div class="usage-limits-header">
+                        <div>
+                            <span class="eyebrow">ACCOUNT CAPACITY</span>
+                            <h2 id="usage-limits-heading">Usage &amp; Limits</h2>
+                            <p class="muted">See your account allowances and measured application resource usage.</p>
+                        </div>
+                        <button type="button" class="text-btn" id="refresh-usage-btn">Refresh</button>
+                    </div>
+                    <div id="usage-limits-grid" class="usage-limits-grid" aria-live="polite">
+                        <p class="muted">Loading account usage…</p>
+                    </div>
+                    <p id="usage-limits-footnote" class="usage-limits-footnote">Account limits reflect the current NEXHOST per-account configuration. Storage is measured from managed application files; no storage quota is currently enforced.</p>
+                </section>
 
                 <section id="hosting-health-summary" class="hosting-health-panel panel" aria-labelledby="hosting-health-heading">
                     <div class="hosting-health-header">
@@ -268,6 +289,23 @@
                         </article>
                     </div>
                     <p class="resource-history-footnote">Samples are stored securely on the NEXHOST server once per minute and follow your account across devices. History starts when monitoring is enabled and is not backfilled.</p>
+                </section>
+
+                <section id="dashboard-notifications-panel" class="dashboard-notifications-panel panel" aria-labelledby="dashboard-notifications-heading">
+                    <div class="dashboard-notifications-header">
+                        <div>
+                            <span class="eyebrow">ACCOUNT UPDATES</span>
+                            <h2 id="dashboard-notifications-heading">Notification Center</h2>
+                            <p class="muted">Important server failures and lifecycle updates.</p>
+                        </div>
+                        <div class="notification-panel-actions">
+                            <span id="notification-panel-unread" class="notification-panel-count">0 unread</span>
+                            <button type="button" class="text-btn" id="mark-all-notifications-read">Mark all read</button>
+                        </div>
+                    </div>
+                    <div id="dashboard-notification-list" class="dashboard-notification-list" aria-live="polite">
+                        <p class="muted">Loading notifications…</p>
+                    </div>
                 </section>
 
                 <section class="activity-panel panel" aria-labelledby="activity-heading">
