@@ -11,5 +11,7 @@ router.post("/orders", controller.createOrder);
 router.get("/orders", controller.listOrders);
 router.get("/subscription", controller.getSubscription);
 router.get("/admin/reconciliation", controller.listPaymentReconciliation);
+router.get("/admin/reconciliation/:orderId/observations", controller.listReconciliationObservations);
+router.post("/admin/reconciliation/:orderId/observations", controller.recordReconciliationObservation);
 
 module.exports = router;
