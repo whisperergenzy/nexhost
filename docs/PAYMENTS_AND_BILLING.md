@@ -80,3 +80,18 @@ Before implementing either adapter, record the official Cameroon API product/ver
 A provider-neutral orchestration service now defines the secure sequence expected from future provider adapters: authenticate the raw webhook message, extract only the authenticated event references, independently fetch the transaction from the provider, require a normalized final-settled result, compare the order/event/reference identifiers, and only then call the internal billing settlement service. The provider adapter is responsible for mapping its official documented status and signature rules into this normalized contract.
 
 This orchestration layer has no HTTP route and does not itself receive public traffic. It is not a substitute for provider-specific signature verification, credential management, rate limiting, or end-to-end tests. MTN and Orange remain unimplemented and disabled. The added tests cover unauthenticated messages, unsettled transactions, mismatched references, and the successful normalized handoff.
+
+
+## Bank transfer and cryptocurrency adapter preparation
+
+Bank transfers and cryptocurrency now have explicit provider adapter identities:
+- `bank_transfer` maps to the existing `bank` payment method.
+- `crypto_gateway` maps to the existing `crypto` payment method.
+
+Their feature flags are disabled by default: `NEXHOST_BANK_TRANSFER_ENABLED=false` and `NEXHOST_CRYPTO_ENABLED=false`. The shared resolver requires a matching adapter, the exact flag value `true`, and complete provider configuration. These are readiness gates only; no bank account details, wallet address, checkout session, payment instructions, webhook route, or settlement capability is exposed to customers by this change.
+
+For bank transfers, a future implementation must use verified business account details, unique order references, independently reconciled incoming deposits, exact amount/currency checks, duplicate detection, and an auditable staff review process. A customer-uploaded receipt is supporting evidence only and must never activate a subscription.
+
+For cryptocurrency, a future implementation must select and document supported assets and networks, use a trusted payment processor or independently operated node/indexer, verify the destination address and exact asset/network, enforce a defined confirmation/finality policy, handle underpayments/overpayments/reorganizations, and protect against replay. A transaction hash supplied by the customer is not proof of settlement.
+
+No real bank or crypto payment is currently accepted or activated. Do not enable either flag until a concrete integration has been implemented, reviewed, and tested end to end.
