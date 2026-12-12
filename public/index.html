@@ -412,6 +412,15 @@
                     <p class="muted">Online checkout is not connected yet. Creating an order will not charge you or activate a paid plan.</p>
                 </div>
 
+                <div id="billing-payment-instructions" class="panel billing-instructions hidden" aria-live="polite">
+                    <div class="billing-section-heading">
+                        <div><h3 id="billing-instructions-title">Payment instructions</h3><p id="billing-instructions-subtitle" class="muted">Order details</p></div>
+                        <span class="billing-order-status pending">Pending</span>
+                    </div>
+                    <div id="billing-instructions-content"></div>
+                    <button type="button" class="text-btn" id="copy-billing-order-reference">Copy order reference</button>
+                </div>
+
                 <div class="panel billing-history-panel">
                     <div class="billing-section-heading"><div><h3>Payment history</h3><p class="muted">Your latest billing orders and their status.</p></div></div>
                     <div class="owner-table-wrap">
