@@ -746,6 +746,20 @@ const MIGRATIONS = [
             `);
         }
     },
+    {
+        version: 26,
+        name: "verified payment subscription linkage",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE payment_orders
+                    ADD COLUMN IF NOT EXISTS subscription_id TEXT
+                    REFERENCES subscriptions(id) ON DELETE SET NULL;
+                CREATE INDEX IF NOT EXISTS idx_payment_orders_subscription
+                    ON payment_orders(subscription_id)
+                    WHERE subscription_id IS NOT NULL;
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {
