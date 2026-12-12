@@ -4,6 +4,9 @@ const controller = require("../controllers/billing.controller");
 
 const router = express.Router();
 router.use(authenticate);
+router.post("/admin/server-products", controller.createServerProduct);
+router.patch("/admin/server-products/:productId/active", controller.setServerProductActive);
+router.put("/admin/server-products/:productId/regional-price", controller.setRegionalServerPrice);
 router.get("/server-products", controller.listServerProducts);
 router.get("/server-subscriptions", controller.listServerSubscriptions);
 router.patch("/servers/:serverId/auto-renew", controller.setServerAutoRenew);
