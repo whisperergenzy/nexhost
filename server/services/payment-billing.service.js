@@ -488,6 +488,68 @@ async function applyVerifiedProviderPayment(verification) {
 }
 
 
+
+async function createServerProduct({ id, name, description, cpuCores, memoryMb, includedStorageBytes, amountMinor, sortOrder = 0 }) {
+    const cleanId = String(id || "").trim().toLowerCase();
+    const cleanName = String(name || "").trim();
+    if (!/^[a-z0-9][a-z0-9-]{2,49}$/.test(cleanId) ||
+        !cleanName || cleanName.length > 80 ||
+        typeof cpuCores !== "number" || !Number.isFinite(cpuCores) || cpuCores <= 0 || cpuCores > 64 ||
+        !Number.isInteger(memoryMb) || memoryMb < 64 || memoryMb > 65536 ||
+        !Number.isSafeInteger(includedStorageBytes) || includedStorageBytes < 0 ||
+        !Number.isSafeInteger(amountMinor) || amountMinor < 0 ||
+        !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 100000) {
+        throw billingError(400, "Server product details are invalid.");
+    }
+    const result = await query(
+        `INSERT INTO server_products
+            (id, name, description, cpu_cores, memory_mb, included_storage_bytes,
+             base_amount_minor, base_currency, billing_interval, is_active, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'USD','monthly',FALSE,$8)
+         RETURNING id, name, description, cpu_cores, memory_mb,
+                   included_storage_bytes, base_amount_minor, base_currency,
+                   billing_interval, is_active, sort_order`,
+        [cleanId, cleanName, String(description || "").slice(0, 500), cpuCores,
+            memoryMb, includedStorageBytes, amountMinor, sortOrder]
+    );
+    return result.rows[0];
+}
+
+async function setRegionalServerPrice({ productId, countryCode, currency, amountMinor, isActive = true }) {
+    const country = String(countryCode || "").trim().toUpperCase();
+    const code = String(currency || "").trim().toUpperCase();
+    if (typeof productId !== "string" || !productId ||
+        !/^[A-Z]{2}$/.test(country) || !/^[A-Z]{3}$/.test(code) ||
+        !Number.isSafeInteger(amountMinor) || amountMinor < 0 ||
+        typeof isActive !== "boolean") {
+        throw billingError(400, "Regional price details are invalid.");
+    }
+    const result = await query(
+        `INSERT INTO regional_server_prices
+            (id, product_id, country_code, currency, amount_minor, is_active)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (product_id, country_code, currency)
+         DO UPDATE SET amount_minor = EXCLUDED.amount_minor,
+                       is_active = EXCLUDED.is_active,
+                       updated_at = CURRENT_TIMESTAMP
+         RETURNING id, product_id, country_code, currency, amount_minor, is_active`,
+        [crypto.randomUUID(), productId, country, code, amountMinor, isActive]
+    );
+    return result.rows[0];
+}
+
+async function setServerProductActive(productId, isActive) {
+    if (typeof isActive !== "boolean") throw billingError(400, "isActive must be true or false.");
+    const result = await query(
+        `UPDATE server_products SET is_active = $2, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $1
+         RETURNING id, name, is_active`,
+        [productId, isActive]
+    );
+    if (!result.rowCount) throw billingError(404, "Server product not found.");
+    return result.rows[0];
+}
+
 function billingError(statusCode, message) {
     const error = new Error(message);
     error.statusCode = statusCode;
@@ -708,5 +770,8 @@ module.exports = {
     cancelServerSubscription,
     scheduleServerDowngrade,
     listPaymentReceipts,
-    requestPaymentRefund
+    requestPaymentRefund,
+    createServerProduct,
+    setRegionalServerPrice,
+    setServerProductActive
 };
