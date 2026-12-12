@@ -788,6 +788,28 @@ const MIGRATIONS = [
             `);
         }
     },
+    {
+        version: 28,
+        name: "enable two-server free testing plan with resource caps",
+        async up(client) {
+            await client.query(`
+                UPDATE payment_plans
+                SET description = 'Free testing plan with two servers, capped CPU and memory resources.',
+                    server_limit = 2,
+                    running_server_limit = 2,
+                    features = COALESCE(features, '{}'::jsonb) || jsonb_build_object(
+                        'testing', TRUE,
+                        'provisioning_enabled', TRUE,
+                        'cpu_limit', 0.5,
+                        'memory_limit_mb', 512
+                    ),
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = 'free-testing'
+                  AND billing_interval = 'free'
+                  AND amount_minor = 0
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {
