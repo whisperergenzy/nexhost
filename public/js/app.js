@@ -1214,14 +1214,16 @@ let billingSubscription = null;
 function billingMoney(amount, currency) {
     const value = Number(amount);
     if (!Number.isFinite(value)) return "Price unavailable";
+    const code = String(currency || "XAF").trim().toUpperCase();
     try {
-        return new Intl.NumberFormat(undefined, {
+        const formatter = new Intl.NumberFormat(undefined, {
             style: "currency",
-            currency: String(currency || "XAF").trim(),
-            maximumFractionDigits: 2
-        }).format(value / 100);
+            currency: code
+        });
+        const fractionDigits = formatter.resolvedOptions().maximumFractionDigits;
+        return formatter.format(value / (10 ** fractionDigits));
     } catch {
-        return (value / 100).toFixed(2) + " " + String(currency || "XAF").trim();
+        return (value / 100).toFixed(2) + " " + code;
     }
 }
 
