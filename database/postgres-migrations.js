@@ -836,6 +836,508 @@ const MIGRATIONS = [
         `);
         }
     },
+
+    {
+        version: 30,
+        name: "per-server subscriptions, regional pricing, storage add-ons, receipts and refunds",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS server_products (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    cpu_cores NUMERIC(5,2) NOT NULL CHECK (cpu_cores > 0 AND cpu_cores <= 64),
+                    memory_mb INTEGER NOT NULL CHECK (memory_mb >= 64 AND memory_mb <= 65536),
+                    included_storage_bytes BIGINT NOT NULL CHECK (included_storage_bytes >= 0),
+                    base_amount_minor BIGINT NOT NULL CHECK (base_amount_minor >= 0),
+                    base_currency CHAR(3) NOT NULL DEFAULT 'USD' CHECK (base_currency = 'USD'),
+                    billing_interval TEXT NOT NULL DEFAULT 'monthly' CHECK (billing_interval = 'monthly'),
+                    is_active BOOLEAN NOT NULL DEFAULT FALSE,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE TABLE IF NOT EXISTS regional_server_prices (
+                    id TEXT PRIMARY KEY,
+                    product_id TEXT NOT NULL REFERENCES server_products(id) ON DELETE RESTRICT,
+                    country_code CHAR(2) NOT NULL CHECK (country_code ~ '^[A-Z]{2}(database) {
+    if (
+        !database ||
+        typeof database.query !== "function" ||
+        typeof database.withTransaction !== "function"
+    ) {
+        throw new TypeError("PostgreSQL query and transaction functions are required.");
+    }
+
+    await database.query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    const newlyApplied = [];
+
+    await database.withTransaction(async client => {
+        // A single transaction and advisory lock prevent two app instances
+        // from applying the same migration concurrently.
+        await client.query("SELECT pg_advisory_xact_lock(721, 13)");
+
+        const appliedResult = await client.query(
+            "SELECT version FROM schema_migrations ORDER BY version"
+        );
+        const applied = new Set(appliedResult.rows.map(row => Number(row.version)));
+        const supported = new Set(MIGRATIONS.map(migration => migration.version));
+
+        for (const version of applied) {
+            if (!supported.has(version)) {
+                throw new Error(
+                    `PostgreSQL database contains unsupported migration version ${version}.`
+                );
+            }
+        }
+
+        for (const migration of MIGRATIONS) {
+            if (applied.has(migration.version)) continue;
+
+            await migration.up(client);
+
+            await client.query(
+                "INSERT INTO schema_migrations (version) VALUES ($1)",
+                [migration.version]
+            );
+
+            newlyApplied.push(migration);
+        }
+    });
+
+    for (const migration of newlyApplied) {
+        console.log(
+            `[POSTGRES] Migration ${migration.version} applied: ${migration.name}.`
+        );
+    }
+}
+
+module.exports = { MIGRATIONS, runPostgresMigrations };
+),
+                    currency CHAR(3) NOT NULL CHECK (currency ~ '^[A-Z]{3}(database) {
+    if (
+        !database ||
+        typeof database.query !== "function" ||
+        typeof database.withTransaction !== "function"
+    ) {
+        throw new TypeError("PostgreSQL query and transaction functions are required.");
+    }
+
+    await database.query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    const newlyApplied = [];
+
+    await database.withTransaction(async client => {
+        // A single transaction and advisory lock prevent two app instances
+        // from applying the same migration concurrently.
+        await client.query("SELECT pg_advisory_xact_lock(721, 13)");
+
+        const appliedResult = await client.query(
+            "SELECT version FROM schema_migrations ORDER BY version"
+        );
+        const applied = new Set(appliedResult.rows.map(row => Number(row.version)));
+        const supported = new Set(MIGRATIONS.map(migration => migration.version));
+
+        for (const version of applied) {
+            if (!supported.has(version)) {
+                throw new Error(
+                    `PostgreSQL database contains unsupported migration version ${version}.`
+                );
+            }
+        }
+
+        for (const migration of MIGRATIONS) {
+            if (applied.has(migration.version)) continue;
+
+            await migration.up(client);
+
+            await client.query(
+                "INSERT INTO schema_migrations (version) VALUES ($1)",
+                [migration.version]
+            );
+
+            newlyApplied.push(migration);
+        }
+    });
+
+    for (const migration of newlyApplied) {
+        console.log(
+            `[POSTGRES] Migration ${migration.version} applied: ${migration.name}.`
+        );
+    }
+}
+
+module.exports = { MIGRATIONS, runPostgresMigrations };
+),
+                    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),
+                    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(product_id, country_code, currency)
+                );
+
+                ALTER TABLE payment_orders
+                    ALTER COLUMN plan_id DROP NOT NULL,
+                    ADD COLUMN IF NOT EXISTS order_type TEXT NOT NULL DEFAULT 'legacy_plan'
+                        CHECK (order_type IN ('legacy_plan', 'server_purchase', 'server_upgrade', 'storage_addon', 'renewal')),
+                    ADD COLUMN IF NOT EXISTS product_id TEXT REFERENCES server_products(id) ON DELETE RESTRICT,
+                    ADD COLUMN IF NOT EXISTS server_id TEXT REFERENCES servers(id) ON DELETE RESTRICT,
+                    ADD COLUMN IF NOT EXISTS country_code CHAR(2),
+                    ADD COLUMN IF NOT EXISTS auto_renew BOOLEAN NOT NULL DEFAULT FALSE;
+
+                CREATE INDEX IF NOT EXISTS idx_payment_orders_server
+                    ON payment_orders(server_id, created_at DESC)
+                    WHERE server_id IS NOT NULL;
+
+                CREATE TABLE IF NOT EXISTS server_subscriptions (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    server_id TEXT NOT NULL UNIQUE REFERENCES servers(id) ON DELETE RESTRICT,
+                    product_id TEXT NOT NULL REFERENCES server_products(id) ON DELETE RESTRICT,
+                    status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'past_due', 'suspended', 'cancelled', 'expired')),
+                    currency CHAR(3) NOT NULL CHECK (currency ~ '^[A-Z]{3}(database) {
+    if (
+        !database ||
+        typeof database.query !== "function" ||
+        typeof database.withTransaction !== "function"
+    ) {
+        throw new TypeError("PostgreSQL query and transaction functions are required.");
+    }
+
+    await database.query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    const newlyApplied = [];
+
+    await database.withTransaction(async client => {
+        // A single transaction and advisory lock prevent two app instances
+        // from applying the same migration concurrently.
+        await client.query("SELECT pg_advisory_xact_lock(721, 13)");
+
+        const appliedResult = await client.query(
+            "SELECT version FROM schema_migrations ORDER BY version"
+        );
+        const applied = new Set(appliedResult.rows.map(row => Number(row.version)));
+        const supported = new Set(MIGRATIONS.map(migration => migration.version));
+
+        for (const version of applied) {
+            if (!supported.has(version)) {
+                throw new Error(
+                    `PostgreSQL database contains unsupported migration version ${version}.`
+                );
+            }
+        }
+
+        for (const migration of MIGRATIONS) {
+            if (applied.has(migration.version)) continue;
+
+            await migration.up(client);
+
+            await client.query(
+                "INSERT INTO schema_migrations (version) VALUES ($1)",
+                [migration.version]
+            );
+
+            newlyApplied.push(migration);
+        }
+    });
+
+    for (const migration of newlyApplied) {
+        console.log(
+            `[POSTGRES] Migration ${migration.version} applied: ${migration.name}.`
+        );
+    }
+}
+
+module.exports = { MIGRATIONS, runPostgresMigrations };
+),
+                    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),
+                    auto_renew BOOLEAN NOT NULL DEFAULT FALSE,
+                    current_period_start TIMESTAMPTZ,
+                    current_period_end TIMESTAMPTZ,
+                    grace_period_end TIMESTAMPTZ,
+                    cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
+                    downgrade_product_id TEXT REFERENCES server_products(id) ON DELETE RESTRICT,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    CHECK (current_period_end IS NULL OR current_period_start IS NULL OR current_period_end > current_period_start)
+                );
+                CREATE INDEX IF NOT EXISTS idx_server_subscriptions_owner_status
+                    ON server_subscriptions(owner_id, status, current_period_end);
+                CREATE INDEX IF NOT EXISTS idx_server_subscriptions_renewal
+                    ON server_subscriptions(auto_renew, status, current_period_end)
+                    WHERE auto_renew = TRUE;
+
+                CREATE TABLE IF NOT EXISTS server_storage_addons (
+                    id TEXT PRIMARY KEY,
+                    server_subscription_id TEXT NOT NULL REFERENCES server_subscriptions(id) ON DELETE CASCADE,
+                    additional_gb INTEGER NOT NULL CHECK (additional_gb > 0 AND additional_gb % 10 = 0),
+                    currency CHAR(3) NOT NULL CHECK (currency ~ '^[A-Z]{3}(database) {
+    if (
+        !database ||
+        typeof database.query !== "function" ||
+        typeof database.withTransaction !== "function"
+    ) {
+        throw new TypeError("PostgreSQL query and transaction functions are required.");
+    }
+
+    await database.query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    const newlyApplied = [];
+
+    await database.withTransaction(async client => {
+        // A single transaction and advisory lock prevent two app instances
+        // from applying the same migration concurrently.
+        await client.query("SELECT pg_advisory_xact_lock(721, 13)");
+
+        const appliedResult = await client.query(
+            "SELECT version FROM schema_migrations ORDER BY version"
+        );
+        const applied = new Set(appliedResult.rows.map(row => Number(row.version)));
+        const supported = new Set(MIGRATIONS.map(migration => migration.version));
+
+        for (const version of applied) {
+            if (!supported.has(version)) {
+                throw new Error(
+                    `PostgreSQL database contains unsupported migration version ${version}.`
+                );
+            }
+        }
+
+        for (const migration of MIGRATIONS) {
+            if (applied.has(migration.version)) continue;
+
+            await migration.up(client);
+
+            await client.query(
+                "INSERT INTO schema_migrations (version) VALUES ($1)",
+                [migration.version]
+            );
+
+            newlyApplied.push(migration);
+        }
+    });
+
+    for (const migration of newlyApplied) {
+        console.log(
+            `[POSTGRES] Migration ${migration.version} applied: ${migration.name}.`
+        );
+    }
+}
+
+module.exports = { MIGRATIONS, runPostgresMigrations };
+),
+                    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),
+                    status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'cancelled', 'expired')),
+                    current_period_start TIMESTAMPTZ,
+                    current_period_end TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_server_storage_addons_subscription
+                    ON server_storage_addons(server_subscription_id, status);
+
+                CREATE TABLE IF NOT EXISTS payment_receipts (
+                    id TEXT PRIMARY KEY,
+                    receipt_number TEXT NOT NULL UNIQUE,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+                    order_id TEXT NOT NULL UNIQUE REFERENCES payment_orders(id) ON DELETE RESTRICT,
+                    transaction_id TEXT NOT NULL REFERENCES payment_transactions(id) ON DELETE RESTRICT,
+                    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),
+                    currency CHAR(3) NOT NULL CHECK (currency ~ '^[A-Z]{3}(database) {
+    if (
+        !database ||
+        typeof database.query !== "function" ||
+        typeof database.withTransaction !== "function"
+    ) {
+        throw new TypeError("PostgreSQL query and transaction functions are required.");
+    }
+
+    await database.query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    const newlyApplied = [];
+
+    await database.withTransaction(async client => {
+        // A single transaction and advisory lock prevent two app instances
+        // from applying the same migration concurrently.
+        await client.query("SELECT pg_advisory_xact_lock(721, 13)");
+
+        const appliedResult = await client.query(
+            "SELECT version FROM schema_migrations ORDER BY version"
+        );
+        const applied = new Set(appliedResult.rows.map(row => Number(row.version)));
+        const supported = new Set(MIGRATIONS.map(migration => migration.version));
+
+        for (const version of applied) {
+            if (!supported.has(version)) {
+                throw new Error(
+                    `PostgreSQL database contains unsupported migration version ${version}.`
+                );
+            }
+        }
+
+        for (const migration of MIGRATIONS) {
+            if (applied.has(migration.version)) continue;
+
+            await migration.up(client);
+
+            await client.query(
+                "INSERT INTO schema_migrations (version) VALUES ($1)",
+                [migration.version]
+            );
+
+            newlyApplied.push(migration);
+        }
+    });
+
+    for (const migration of newlyApplied) {
+        console.log(
+            `[POSTGRES] Migration ${migration.version} applied: ${migration.name}.`
+        );
+    }
+}
+
+module.exports = { MIGRATIONS, runPostgresMigrations };
+),
+                    receipt_data JSONB NOT NULL,
+                    issued_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_payment_receipts_owner_date
+                    ON payment_receipts(owner_id, issued_at DESC);
+
+                CREATE TABLE IF NOT EXISTS payment_refund_requests (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+                    order_id TEXT NOT NULL REFERENCES payment_orders(id) ON DELETE RESTRICT,
+                    transaction_id TEXT NOT NULL REFERENCES payment_transactions(id) ON DELETE RESTRICT,
+                    reason TEXT NOT NULL CHECK (char_length(reason) BETWEEN 10 AND 1000),
+                    status TEXT NOT NULL DEFAULT 'requested'
+                        CHECK (status IN ('requested', 'under_review', 'approved', 'rejected', 'processing', 'refunded', 'failed')),
+                    requested_amount_minor BIGINT NOT NULL CHECK (requested_amount_minor > 0),
+                    approved_amount_minor BIGINT CHECK (approved_amount_minor IS NULL OR approved_amount_minor > 0),
+                    reviewed_by TEXT REFERENCES users(id) ON DELETE RESTRICT,
+                    review_note TEXT,
+                    provider_refund_reference TEXT,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_payment_refunds_owner_date
+                    ON payment_refund_requests(owner_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_payment_refunds_status
+                    ON payment_refund_requests(status, created_at);
+
+                CREATE TABLE IF NOT EXISTS billing_audit_events (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT REFERENCES users(id) ON DELETE RESTRICT,
+                    actor_id TEXT REFERENCES users(id) ON DELETE RESTRICT,
+                    server_id TEXT REFERENCES servers(id) ON DELETE RESTRICT,
+                    order_id TEXT REFERENCES payment_orders(id) ON DELETE RESTRICT,
+                    event_type TEXT NOT NULL,
+                    details JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_billing_audit_owner_date
+                    ON billing_audit_events(owner_id, created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS payment_webhook_events (
+                    id TEXT PRIMARY KEY,
+                    provider TEXT NOT NULL,
+                    provider_event_id TEXT NOT NULL,
+                    payload_digest CHAR(64) NOT NULL CHECK (payload_digest ~ '^[a-f0-9]{64}(database) {
+    if (
+        !database ||
+        typeof database.query !== "function" ||
+        typeof database.withTransaction !== "function"
+    ) {
+        throw new TypeError("PostgreSQL query and transaction functions are required.");
+    }
+
+    await database.query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    const newlyApplied = [];
+
+    await database.withTransaction(async client => {
+        // A single transaction and advisory lock prevent two app instances
+        // from applying the same migration concurrently.
+        await client.query("SELECT pg_advisory_xact_lock(721, 13)");
+
+        const appliedResult = await client.query(
+            "SELECT version FROM schema_migrations ORDER BY version"
+        );
+        const applied = new Set(appliedResult.rows.map(row => Number(row.version)));
+        const supported = new Set(MIGRATIONS.map(migration => migration.version));
+
+        for (const version of applied) {
+            if (!supported.has(version)) {
+                throw new Error(
+                    `PostgreSQL database contains unsupported migration version ${version}.`
+                );
+            }
+        }
+
+        for (const migration of MIGRATIONS) {
+            if (applied.has(migration.version)) continue;
+
+            await migration.up(client);
+
+            await client.query(
+                "INSERT INTO schema_migrations (version) VALUES ($1)",
+                [migration.version]
+            );
+
+            newlyApplied.push(migration);
+        }
+    });
+
+    for (const migration of newlyApplied) {
+        console.log(
+            `[POSTGRES] Migration ${migration.version} applied: ${migration.name}.`
+        );
+    }
+}
+
+module.exports = { MIGRATIONS, runPostgresMigrations };
+),
+                    processing_status TEXT NOT NULL DEFAULT 'received'
+                        CHECK (processing_status IN ('received', 'verified', 'processed', 'rejected', 'failed')),
+                    received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    processed_at TIMESTAMPTZ,
+                    UNIQUE(provider, provider_event_id)
+                );
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {
