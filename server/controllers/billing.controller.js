@@ -169,6 +169,54 @@ async function getSubscription(req, res) {
 }
 
 
+
+async function createServerProduct(req, res) {
+    if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
+    try {
+        const body = req.body || {};
+        const product = await billing.createServerProduct({
+            id: body.id, name: body.name, description: body.description,
+            cpuCores: body.cpuCores, memoryMb: body.memoryMb,
+            includedStorageBytes: body.includedStorageBytes,
+            amountMinor: body.amountMinor, sortOrder: body.sortOrder
+        });
+        return res.status(201).json({ success: true, product });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[SERVER PRODUCT CREATE]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to create server product." : error.message });
+    }
+}
+
+async function setRegionalServerPrice(req, res) {
+    if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
+    try {
+        const body = req.body || {};
+        const price = await billing.setRegionalServerPrice({
+            productId: req.params.productId, countryCode: body.countryCode,
+            currency: body.currency, amountMinor: body.amountMinor,
+            isActive: body.isActive !== false
+        });
+        return res.status(201).json({ success: true, price });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[REGIONAL SERVER PRICE]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to save regional price." : error.message });
+    }
+}
+
+async function setServerProductActive(req, res) {
+    if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
+    try {
+        const product = await billing.setServerProductActive(req.params.productId, req.body?.isActive);
+        return res.json({ success: true, product });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[SERVER PRODUCT STATUS]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to update server product." : error.message });
+    }
+}
+
 async function listServerProducts(req, res) {
     try {
         const products = await billing.listServerProducts({
@@ -264,4 +312,4 @@ async function requestRefund(req, res) {
     }
 }
 
-module.exports = { listPlans, createPlan, setPlanActive, createOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund };
+module.exports = { listPlans, createPlan, setPlanActive, createOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };
