@@ -373,11 +373,33 @@ CREATE TABLE IF NOT EXISTS payment_reconciliation_events (
         'observed', 'not_found', 'pending',
         'amount_mismatch', 'reference_mismatch', 'needs_follow_up'
     )),
-    external_reference TEXT,
+    external_reference TEXT CHECK (external_reference IS NULL OR char_length(external_reference) <= 180),
     observed_amount_minor BIGINT CHECK (observed_amount_minor IS NULL OR observed_amount_minor >= 0),
-    observed_currency CHAR(3),
-    network_asset TEXT,
+    observed_currency CHAR(3) CHECK (observed_currency IS NULL OR observed_currency ~ '^[A-Z]{3}
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_events_order
+    ON payment_reconciliation_events(order_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_events_actor
+    ON payment_reconciliation_events(actor_id, created_at DESC);
+CREATE OR REPLACE FUNCTION nexhost_reconciliation_event_immutable()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $
+BEGIN
+    RAISE EXCEPTION 'Payment reconciliation audit events are immutable.';
+END;
+$;
+DROP TRIGGER IF EXISTS trg_payment_reconciliation_events_immutable
+    ON payment_reconciliation_events;
+CREATE TRIGGER trg_payment_reconciliation_events_immutable
+    BEFORE UPDATE OR DELETE ON payment_reconciliation_events
+    FOR EACH ROW EXECUTE FUNCTION nexhost_reconciliation_event_immutable();
+),
+    network_asset TEXT CHECK (network_asset IS NULL OR char_length(network_asset) <= 80),
     note TEXT NOT NULL CHECK (char_length(note) BETWEEN 5 AND 500),
+    CHECK (payment_method = 'crypto' OR network_asset IS NULL),
+    CHECK (result <> 'observed' OR external_reference IS NOT NULL),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_events_order
