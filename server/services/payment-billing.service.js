@@ -456,6 +456,29 @@ async function applyVerifiedProviderPayment(verification) {
             [orderId, subscriptionId]
         );
 
+        const receiptNumber = `NEX-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+        const receiptData = {
+            receiptNumber,
+            orderId,
+            transactionId,
+            ownerId: order.owner_id,
+            planName: order.plan_name,
+            amountMinor,
+            currency,
+            paymentMethod,
+            providerReference: providerReference.trim().slice(0, 180),
+            paidAt: new Date().toISOString()
+        };
+        await client.query(
+            `INSERT INTO payment_receipts
+                (id, receipt_number, owner_id, order_id, transaction_id,
+                 amount_minor, currency, receipt_data)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)
+             ON CONFLICT (order_id) DO NOTHING`,
+            [crypto.randomUUID(), receiptNumber, order.owner_id, orderId,
+                transactionId, amountMinor, currency, JSON.stringify(receiptData)]
+        );
+
         return {
             duplicate: false,
             transactionId,
