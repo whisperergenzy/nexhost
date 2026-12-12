@@ -842,6 +842,10 @@ const MIGRATIONS = [
         name: "per-server subscriptions, regional pricing, storage add-ons, receipts and refunds",
         async up(client) {
             await client.query(`
+                UPDATE payment_plans
+                SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP
+                WHERE id IN ('premium-starter', 'premium-growth', 'premium-professional');
+
                 CREATE TABLE IF NOT EXISTS server_products (
                     id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
