@@ -10,6 +10,7 @@ const botDeletionService = require("../services/bot-deletion.service");
 const botConfigService = require("../services/bot-config.service");
 const { getGitHubBranchCommit } = require("../services/github-import.service");
 const dependencyInstaller = require("../services/dependency-installer.service");
+const { createNotification } = require("../services/notification.service");
 
 const APPLICATION_TYPES = new Set(["bot", "web", "api", "other"]);
 const RUNTIMES = new Set(["node", "python"]);
@@ -23,6 +24,16 @@ async function recordServerActivity(ownerId, serverId, serverName, eventType, ti
             [ownerId, serverId || null, String(serverName || "Server").slice(0, 80),
                 eventType, title, String(description || "").slice(0, 500), severity]
         );
+        if (["warning", "error"].includes(severity)) {
+            await createNotification({
+                ownerId,
+                serverId,
+                serverName,
+                title,
+                message: description,
+                severity
+            });
+        }
     } catch (error) {
         // Activity history must never cause an otherwise successful server
         // operation to fail if the event store is temporarily unavailable.
