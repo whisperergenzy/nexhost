@@ -159,6 +159,39 @@ async function listOrders(ownerId) {
     return result.rows;
 }
 
+async function listPaymentReconciliation({ status = "all", paymentMethod = "all", limit = 100 } = {}) {
+    const allowedStatuses = new Set(["all", "pending", "paid", "failed", "expired", "cancelled"]);
+    const allowedMethods = new Set(["all", "bank", "crypto", "mtn_momo", "orange_money"]);
+    if (!allowedStatuses.has(status) || !allowedMethods.has(paymentMethod)) {
+        const error = new Error("Invalid reconciliation filter.");
+        error.statusCode = 400;
+        throw error;
+    }
+    const safeLimit = Number.isInteger(limit) ? Math.min(Math.max(limit, 1), 200) : 100;
+    const result = await query(
+        `SELECT o.id, o.owner_id, o.plan_name, o.amount_minor, o.currency,
+                o.payment_method, o.status, o.expires_at, o.paid_at, o.created_at,
+                t.id AS transaction_id, t.provider, t.provider_reference,
+                t.status AS transaction_status, t.verified_at
+         FROM payment_orders o
+         LEFT JOIN LATERAL (
+             SELECT id, provider, provider_reference, status, verified_at
+             FROM payment_transactions
+             WHERE order_id = o.id
+             ORDER BY created_at DESC
+             LIMIT 1
+         ) t ON TRUE
+         WHERE ($1 = 'all' OR o.status = $1)
+           AND ($2 = 'all' OR o.payment_method = $2)
+         ORDER BY
+             CASE WHEN o.status = 'pending' THEN 0 ELSE 1 END,
+             o.created_at DESC
+         LIMIT $3`,
+        [status, paymentMethod, safeLimit]
+    );
+    return result.rows;
+}
+
 async function getCurrentSubscription(ownerId) {
     const result = await query(
         `SELECT s.id, s.status, s.starts_at, s.ends_at,
@@ -348,6 +381,7 @@ module.exports = {
     setPlanActive,
     createOrder,
     listOrders,
+    listPaymentReconciliation,
     getCurrentSubscription,
     applyVerifiedProviderPayment
 };
