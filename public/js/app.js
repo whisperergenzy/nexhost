@@ -1349,7 +1349,7 @@ async function createBillingOrder(planId) {
         notify("No payment methods are enabled for this plan yet.", "error");
         return;
     }
-    const choice = prompt("Choose a payment method:\\n" + methods.map((method, index) => (index + 1) + ". " + billingMethodLabel(method)).join("\\n") + "\\n\\nEnter the number:");
+    const choice = prompt("Choose a payment method:\n" + methods.map((method, index) => (index + 1) + ". " + billingMethodLabel(method)).join("\n") + "\n\nEnter the number:");
     if (choice === null) return;
     const method = methods[Number(choice) - 1];
     if (!method) {
@@ -2972,7 +2972,7 @@ async function submitBotTerminalCommand(event) {
     const input = $("#bot-terminal-command");
     if (!activeBotId) return;
     if (!terminalSocket || terminalSocket.readyState !== WebSocket.OPEN) {
-        appendTerminalOutput("[error] Terminal is not connected.\\n");
+        appendTerminalOutput("[error] Terminal is not connected.\n");
         return;
     }
     terminalSocket.send(JSON.stringify({ type: "input", data: String.fromCharCode(13) }));
