@@ -146,10 +146,10 @@ test("reconciliation observation migration creates a durable audit table", async
     const ctx = fakeDatabase();
     await runPostgresMigrations(ctx.database);
     assert.ok(ctx.applied.has(27));
-    const sql = ctx.statements.join("\\n");
+    const sql = ctx.statements.join("\n");
     assert.match(sql, /CREATE TABLE IF NOT EXISTS payment_reconciliation_events/);
-    assert.match(sql, /REFERENCES payment_orders\\(id\\) ON DELETE RESTRICT/);
-    assert.match(sql, /REFERENCES users\\(id\\) ON DELETE RESTRICT/);
+    assert.match(sql, /REFERENCES payment_orders\(id\) ON DELETE RESTRICT/);
+    assert.match(sql, /REFERENCES users\(id\) ON DELETE RESTRICT/);
     assert.match(sql, /amount_mismatch/);
     assert.match(sql, /idx_payment_reconciliation_events_order/);
 });
