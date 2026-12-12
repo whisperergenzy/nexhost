@@ -590,33 +590,17 @@ const MIGRATIONS = [
     },
     {
         version: 23,
-        name: "set NEXHOST support and legacy account roles",
+        name: "set verified NEXHOST support account role",
         async up(client) {
-            const accounts = await client.query(
-                `SELECT LOWER(email) AS email
-                 FROM users
-                 WHERE LOWER(email) IN ($1, $2)
-                 FOR UPDATE`,
-                ["nexhostsupport@gmail.com", "nkamngangprecious5@gmail.com"]
-            );
-            const present = new Set(accounts.rows.map(row => row.email));
-            if (!present.has("nexhostsupport@gmail.com") ||
-                !present.has("nkamngangprecious5@gmail.com")) {
-                throw new Error(
-                    "Role migration requires both nexhostsupport@gmail.com and nkamngangprecious5@gmail.com accounts to exist."
-                );
-            }
-
+            // Fresh installations may not have a support account yet.
+            // If it already exists, promote only the verified support address.
             await client.query(
                 `UPDATE users
-                 SET role = CASE
-                     WHEN LOWER(email) = $1 THEN 'admin'
-                     WHEN LOWER(email) = $2 THEN 'user'
-                     ELSE role
-                 END,
-                 updated_at = CURRENT_TIMESTAMP
-                 WHERE LOWER(email) IN ($1, $2)`,
-                ["nexhostsupport@gmail.com", "nkamngangprecious5@gmail.com"]
+                 SET role = 'admin',
+                     updated_at = CURRENT_TIMESTAMP
+                 WHERE LOWER(email) = $1
+                   AND email_verified = 1`,
+                ["nexhostsupport@gmail.com"]
             );
         }
     },
