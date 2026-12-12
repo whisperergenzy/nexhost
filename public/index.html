@@ -721,6 +721,34 @@
                 <div class="panel owner-section">
                     <div class="owner-heading">
                         <div>
+                            <h3>Payment Reconciliation</h3>
+                            <p class="muted">Read-only review of bank, crypto and mobile-money orders. This screen cannot approve payments or activate subscriptions.</p>
+                        </div>
+                        <div class="owner-actions">
+                            <select id="payment-reconciliation-method" aria-label="Filter by payment method">
+                                <option value="all">All methods</option><option value="bank">Bank</option><option value="crypto">Crypto</option><option value="mtn_momo">MTN MoMo</option><option value="orange_money">Orange Money</option>
+                            </select>
+                            <select id="payment-reconciliation-status" aria-label="Filter by payment status">
+                                <option value="all">All statuses</option><option value="pending">Pending</option><option value="paid">Paid</option><option value="failed">Failed</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option>
+                            </select>
+                            <button class="secondary-btn" id="payment-reconciliation-refresh" type="button">Refresh</button>
+                        </div>
+                    </div>
+                    <div id="payment-reconciliation-notice" class="billing-instruction-callout">
+                        <strong>Manual verification is not enabled.</strong>
+                        <p>Never mark an order paid based on a screenshot, receipt or customer-supplied transaction hash. Reconcile against the bank or independently verified blockchain/provider records.</p>
+                    </div>
+                    <div class="owner-table-wrap">
+                        <table class="owner-table">
+                            <thead><tr><th>Order reference</th><th>Account ID</th><th>Plan</th><th>Amount</th><th>Method</th><th>Order status</th><th>Provider reference</th><th>Verified</th></tr></thead>
+                            <tbody id="payment-reconciliation-list"><tr><td colspan="8">Open this dashboard to load payment orders.</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="panel owner-section">
+                    <div class="owner-heading">
+                        <div>
                             <h3>Registered Users</h3>
                             <p class="muted">All registered accounts, including administrators, with registration dates and support activity.</p>
                         </div>
