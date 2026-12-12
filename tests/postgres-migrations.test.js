@@ -118,3 +118,16 @@ test("unknown future migration versions block startup migration", async () => {
 
     assert.deepEqual([...ctx.applied], [99]);
 });
+
+
+test("billing migration creates plans, idempotent orders, transactions, and subscriptions", async () => {
+    const ctx = fakeDatabase();
+    await runPostgresMigrations(ctx.database);
+    assert.ok(ctx.applied.has(25));
+    const sql = ctx.statements.join("\\n");
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS payment_plans/);
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS payment_orders/);
+    assert.match(sql, /UNIQUE\\(owner_id, idempotency_key\\)/);
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS payment_transactions/);
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS subscriptions/);
+});
