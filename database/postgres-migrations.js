@@ -864,66 +864,7 @@ const MIGRATIONS = [
                 "CREATE TABLE IF NOT EXISTS regional_server_prices (",
                 "    id TEXT PRIMARY KEY,",
                 "    product_id TEXT NOT NULL REFERENCES server_products(id) ON DELETE RESTRICT,",
-                "    country_code CHAR(2) NOT NULL CHECK (country_code ~ '^[A-Z]{2}
-    if (
-        !database ||
-        typeof database.query !== "function" ||
-        typeof database.withTransaction !== "function"
-    ) {
-        throw new TypeError("PostgreSQL query and transaction functions are required.");
-    }
-
-    await database.query(`
-        CREATE TABLE IF NOT EXISTS schema_migrations (
-            version INTEGER PRIMARY KEY,
-            applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )
-    `);
-
-    const newlyApplied = [];
-
-    await database.withTransaction(async client => {
-        // A single transaction and advisory lock prevent two app instances
-        // from applying the same migration concurrently.
-        await client.query("SELECT pg_advisory_xact_lock(721, 13)");
-
-        const appliedResult = await client.query(
-            "SELECT version FROM schema_migrations ORDER BY version"
-        );
-        const applied = new Set(appliedResult.rows.map(row => Number(row.version)));
-        const supported = new Set(MIGRATIONS.map(migration => migration.version));
-
-        for (const version of applied) {
-            if (!supported.has(version)) {
-                throw new Error(
-                    `PostgreSQL database contains unsupported migration version ${version}.`
-                );
-            }
-        }
-
-        for (const migration of MIGRATIONS) {
-            if (applied.has(migration.version)) continue;
-
-            await migration.up(client);
-
-            await client.query(
-                "INSERT INTO schema_migrations (version) VALUES ($1)",
-                [migration.version]
-            );
-
-            newlyApplied.push(migration);
-        }
-    });
-
-    for (const migration of newlyApplied) {
-        console.log(
-            `[POSTGRES] Migration ${migration.version} applied: ${migration.name}.`
-        );
-    }
-}
-
-module.exports = { MIGRATIONS, runPostgresMigrations };
-),",
+                "    country_code CHAR(2) NOT NULL CHECK (country_code ~ '^[A-Z]{2}$'),",
                 "    currency CHAR(3) NOT NULL,",
                 "    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),",
                 "    payment_method TEXT NOT NULL,",
