@@ -620,7 +620,32 @@ const MIGRATIONS = [
             );
         }
     },
-];
+    {
+        version: 24,
+        name: "persistent dashboard notifications",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS dashboard_notifications (
+                    id BIGSERIAL PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    server_id TEXT,
+                    server_name TEXT NOT NULL DEFAULT 'Server',
+                    title TEXT NOT NULL,
+                    message TEXT NOT NULL DEFAULT '',
+                    severity TEXT NOT NULL DEFAULT 'info'
+                        CHECK (severity IN ('info', 'success', 'warning', 'error')),
+                    read_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_dashboard_notifications_owner_created
+                    ON dashboard_notifications(owner_id, created_at DESC, id DESC);
+                CREATE INDEX IF NOT EXISTS idx_dashboard_notifications_unread
+                    ON dashboard_notifications(owner_id, created_at DESC)
+                    WHERE read_at IS NULL;
+            `);
+        }
+    },
+ ];
 
 async function runPostgresMigrations(database) {
     if (
