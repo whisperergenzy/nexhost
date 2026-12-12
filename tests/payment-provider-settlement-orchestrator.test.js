@@ -40,8 +40,7 @@ test("unsettled provider transaction cannot activate a subscription", async () =
     const f = fixture({ adapter: { fetchTransaction: async () => ({ settled: false }) } });
     await assert.rejects(processProviderWebhook({ adapter: f.adapter, rawBody: Buffer.from("raw"),
         headers: {}, settlementService: f.settlementService }), error => error.statusCode === 409);
-    assert.equal(f.calls.length, 1);
-    assert.equal(f.calls[0][0], "fetch");
+    assert.equal(f.calls.length, 0); // no settlement call was made
 });
 
 test("provider lookup must match authenticated event references", async () => {
