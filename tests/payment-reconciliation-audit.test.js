@@ -35,7 +35,7 @@ require.cache[databasePath] = {
             return callback({
                 async query(sql, values) {
                     calls.push({ scope: "transaction", sql, values });
-                    if (/SELECT id, payment_method FROM payment_orders/.test(sql)) {
+                    if (/SELECT\s+id,\s*payment_method\s+FROM\s+payment_orders/i.test(sql)) {
                         return { rows: nextOrder ? [nextOrder] : [], rowCount: nextOrder ? 1 : 0 };
                     }
                     if (/INSERT INTO payment_reconciliation_events/.test(sql)) {
