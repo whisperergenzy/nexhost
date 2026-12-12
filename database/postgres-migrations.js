@@ -836,6 +836,90 @@ const MIGRATIONS = [
         `);
         }
     },
+,
+    {
+        version: 30,
+        name: "per-server subscriptions, regional pricing, storage add-ons, receipts and refunds",
+        async up(client) {
+            const statements = [
+                "UPDATE payment_plans SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP WHERE id IN ('premium-starter', 'premium-growth', 'premium-professional')",
+                "CREATE TABLE IF NOT EXISTS server_products (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', cpu_cores NUMERIC(5,2) NOT NULL CHECK (cpu_cores > 0 AND cpu_cores <= 64), memory_mb INTEGER NOT NULL CHECK (memory_mb >= 64 AND memory_mb <= 65536), included_storage_bytes BIGINT NOT NULL CHECK (included_storage_bytes >= 0), base_amount_minor BIGINT NOT NULL CHECK (base_amount_minor >= 0), base_currency CHAR(3) NOT NULL DEFAULT 'USD' CHECK (base_currency = 'USD'), billing_interval TEXT NOT NULL DEFAULT 'monthly' CHECK (billing_interval = 'monthly'), is_active BOOLEAN NOT NULL DEFAULT FALSE, sort_order INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+                "CREATE TABLE IF NOT EXISTS regional_server_prices (id TEXT PRIMARY KEY, product_id TEXT NOT NULL REFERENCES server_products(id) ON DELETE RESTRICT, country_code CHAR(2) NOT NULL CHECK (country_code ~ '^[A-Z]{2} {
+    if (
+        !database ||
+        typeof database.query !== "function" ||
+        typeof database.withTransaction !== "function"
+    ) {
+        throw new TypeError("PostgreSQL query and transaction functions are required.");
+    }
+
+    await database.query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    const newlyApplied = [];
+
+    await database.withTransaction(async client => {
+        // A single transaction and advisory lock prevent two app instances
+        // from applying the same migration concurrently.
+        await client.query("SELECT pg_advisory_xact_lock(721, 13)");
+
+        const appliedResult = await client.query(
+            "SELECT version FROM schema_migrations ORDER BY version"
+        );
+        const applied = new Set(appliedResult.rows.map(row => Number(row.version)));
+        const supported = new Set(MIGRATIONS.map(migration => migration.version));
+
+        for (const version of applied) {
+            if (!supported.has(version)) {
+                throw new Error(
+                    `PostgreSQL database contains unsupported migration version ${version}.`
+                );
+            }
+        }
+
+        for (const migration of MIGRATIONS) {
+            if (applied.has(migration.version)) continue;
+
+            await migration.up(client);
+
+            await client.query(
+                "INSERT INTO schema_migrations (version) VALUES ($1)",
+                [migration.version]
+            );
+
+            newlyApplied.push(migration);
+        }
+    });
+
+    for (const migration of newlyApplied) {
+        console.log(
+            `[POSTGRES] Migration ${migration.version} applied: ${migration.name}.`
+        );
+    }
+}
+
+module.exports = { MIGRATIONS, runPostgresMigrations };
+), currency CHAR(3) NOT NULL, amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0), payment_method TEXT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE (product_id, country_code, currency, payment_method))",
+                "ALTER TABLE payment_orders ALTER COLUMN plan_id DROP NOT NULL",
+                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS order_type TEXT NOT NULL DEFAULT 'legacy_plan' CHECK (order_type IN ('legacy_plan','server_purchase','server_upgrade','storage_addon','renewal'))",
+                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS product_id TEXT REFERENCES server_products(id) ON DELETE RESTRICT",
+                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS server_id TEXT",
+                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS country_code CHAR(2)",
+                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS auto_renew BOOLEAN NOT NULL DEFAULT TRUE",
+                "CREATE TABLE IF NOT EXISTS server_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT, server_id TEXT NOT NULL, product_id TEXT NOT NULL REFERENCES server_products(id) ON DELETE RESTRICT, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','past_due','grace_period','cancelled','expired','suspended')), currency CHAR(3) NOT NULL, amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0), auto_renew BOOLEAN NOT NULL DEFAULT TRUE, current_period_start TIMESTAMPTZ, current_period_end TIMESTAMPTZ, grace_period_end TIMESTAMPTZ, cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE, downgrade_product_id TEXT REFERENCES server_products(id) ON DELETE RESTRICT, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE (server_id))",
+                "CREATE TABLE IF NOT EXISTS server_storage_addons (id TEXT PRIMARY KEY, subscription_id TEXT NOT NULL REFERENCES server_subscriptions(id) ON DELETE RESTRICT, storage_gb INTEGER NOT NULL CHECK (storage_gb > 0 AND storage_gb % 10 = 0), currency CHAR(3) NOT NULL, amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0), status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled','expired')), current_period_start TIMESTAMPTZ, current_period_end TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+                "CREATE TABLE IF NOT EXISTS payment_receipts (id TEXT PRIMARY KEY, order_id TEXT NOT NULL UNIQUE REFERENCES payment_orders(id) ON DELETE RESTRICT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT, receipt_number TEXT NOT NULL UNIQUE, amount_minor BIGINT NOT NULL, currency CHAR(3) NOT NULL, receipt_data JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+                "CREATE TABLE IF NOT EXISTS payment_refund_requests (id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES payment_orders(id) ON DELETE RESTRICT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT, amount_minor BIGINT NOT NULL CHECK (amount_minor > 0), reason TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','under_review','approved','rejected','processed')), reviewed_by TEXT REFERENCES users(id) ON DELETE SET NULL, review_note TEXT, provider_refund_reference TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+                "CREATE TABLE IF NOT EXISTS billing_audit_events (id BIGSERIAL PRIMARY KEY, actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL, event_type TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, details JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+                "CREATE TABLE IF NOT EXISTS payment_webhook_events (id BIGSERIAL PRIMARY KEY, provider TEXT NOT NULL, provider_event_id TEXT NOT NULL, payload_digest TEXT NOT NULL, processed_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE (provider, provider_event_id))",
+            ];
+            for (const statement of statements) await client.query(statement);
+        }
+    }
 ];
 
 async function runPostgresMigrations(database) {
@@ -854,34 +938,7 @@ async function runPostgresMigrations(database) {
         )
     `);
 
-    const newlyApplied = [,
-    {
-        version: 30,
-        name: "per-server subscriptions, regional pricing, storage add-ons, receipts and refunds",
-        async up(client) {
-            const statements = [
-                "UPDATE payment_plans SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP WHERE id IN ('premium-starter', 'premium-growth', 'premium-professional')",
-                "CREATE TABLE IF NOT EXISTS server_products (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', cpu_cores NUMERIC(5,2) NOT NULL CHECK (cpu_cores > 0 AND cpu_cores <= 64), memory_mb INTEGER NOT NULL CHECK (memory_mb >= 64 AND memory_mb <= 65536), included_storage_bytes BIGINT NOT NULL CHECK (included_storage_bytes >= 0), base_amount_minor BIGINT NOT NULL CHECK (base_amount_minor >= 0), base_currency CHAR(3) NOT NULL DEFAULT 'USD' CHECK (base_currency = 'USD'), billing_interval TEXT NOT NULL DEFAULT 'monthly' CHECK (billing_interval = 'monthly'), is_active BOOLEAN NOT NULL DEFAULT FALSE, sort_order INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-                "CREATE TABLE IF NOT EXISTS regional_server_prices (id TEXT PRIMARY KEY, product_id TEXT NOT NULL REFERENCES server_products(id) ON DELETE RESTRICT, country_code CHAR(2) NOT NULL CHECK (country_code ~ '^[A-Z]{2}$'), currency CHAR(3) NOT NULL, amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0), payment_method TEXT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE (product_id, country_code, currency, payment_method))",
-                "ALTER TABLE payment_orders ALTER COLUMN plan_id DROP NOT NULL",
-                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS order_type TEXT NOT NULL DEFAULT 'legacy_plan' CHECK (order_type IN ('legacy_plan','server_purchase','server_upgrade','storage_addon','renewal'))",
-                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS product_id TEXT REFERENCES server_products(id) ON DELETE RESTRICT",
-                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS server_id TEXT",
-                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS country_code CHAR(2)",
-                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS auto_renew BOOLEAN NOT NULL DEFAULT TRUE",
-                "CREATE TABLE IF NOT EXISTS server_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT, server_id TEXT NOT NULL, product_id TEXT NOT NULL REFERENCES server_products(id) ON DELETE RESTRICT, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','past_due','grace_period','cancelled','expired','suspended')), currency CHAR(3) NOT NULL, amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0), auto_renew BOOLEAN NOT NULL DEFAULT TRUE, current_period_start TIMESTAMPTZ, current_period_end TIMESTAMPTZ, grace_period_end TIMESTAMPTZ, cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE, downgrade_product_id TEXT REFERENCES server_products(id) ON DELETE RESTRICT, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE (server_id))",
-                "CREATE TABLE IF NOT EXISTS server_storage_addons (id TEXT PRIMARY KEY, subscription_id TEXT NOT NULL REFERENCES server_subscriptions(id) ON DELETE RESTRICT, storage_gb INTEGER NOT NULL CHECK (storage_gb > 0 AND storage_gb % 10 = 0), currency CHAR(3) NOT NULL, amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0), status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled','expired')), current_period_start TIMESTAMPTZ, current_period_end TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-                "CREATE TABLE IF NOT EXISTS payment_receipts (id TEXT PRIMARY KEY, order_id TEXT NOT NULL UNIQUE REFERENCES payment_orders(id) ON DELETE RESTRICT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT, receipt_number TEXT NOT NULL UNIQUE, amount_minor BIGINT NOT NULL, currency CHAR(3) NOT NULL, receipt_data JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-                "CREATE TABLE IF NOT EXISTS payment_refund_requests (id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES payment_orders(id) ON DELETE RESTRICT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT, amount_minor BIGINT NOT NULL CHECK (amount_minor > 0), reason TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','under_review','approved','rejected','processed')), reviewed_by TEXT REFERENCES users(id) ON DELETE SET NULL, review_note TEXT, provider_refund_reference TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-                "CREATE TABLE IF NOT EXISTS billing_audit_events (id BIGSERIAL PRIMARY KEY, actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL, event_type TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, details JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-                "CREATE TABLE IF NOT EXISTS payment_webhook_events (id BIGSERIAL PRIMARY KEY, provider TEXT NOT NULL, provider_event_id TEXT NOT NULL, payload_digest TEXT NOT NULL, processed_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE (provider, provider_event_id))",
-            ];
-            for (const statement of statements) {
-                await client.query(statement);
-            }
-        }
-    }
-];
+    const newlyApplied = [];
 
     await database.withTransaction(async client => {
         // A single transaction and advisory lock prevent two app instances
