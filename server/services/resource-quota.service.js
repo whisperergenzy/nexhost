@@ -8,8 +8,8 @@ function readLimit(name, fallback) {
 
 function getLimits() {
     return {
-        botsPerAccount: readLimit("NEXHOST_MAX_BOTS_PER_ACCOUNT", 5),
-        runningPerAccount: readLimit("NEXHOST_MAX_RUNNING_BOTS_PER_ACCOUNT", 3),
+        botsPerAccount: readLimit("NEXHOST_MAX_BOTS_PER_ACCOUNT", 2),
+        runningPerAccount: readLimit("NEXHOST_MAX_RUNNING_BOTS_PER_ACCOUNT", 2),
         runningPlatform: readLimit("NEXHOST_MAX_RUNNING_BOTS_PLATFORM", 100)
     };
 }
@@ -21,7 +21,7 @@ function quotaError(code, message) {
 }
 
 function resolveEntitlementLimits(entitlement, fallbackLimits) {
-    if (!entitlement) return { ...fallbackLimits, planId: null, planName: null };
+    if (!entitlement) return { ...fallbackLimits, planId: null, planName: null, cpuLimit: 0.5, memoryLimitMb: 512 };
     if (entitlement.subscription_inactive) {
         return {
             botsPerAccount: 0,
@@ -30,7 +30,9 @@ function resolveEntitlementLimits(entitlement, fallbackLimits) {
             planId: entitlement.plan_id || null,
             planName: entitlement.plan_name || null,
             provisioningEnabled: false,
-            subscriptionInactive: true
+            subscriptionInactive: true,
+            cpuLimit: 0,
+            memoryLimitMb: 0
         };
     }
     const features = entitlement.features && typeof entitlement.features === "object"
@@ -42,7 +44,9 @@ function resolveEntitlementLimits(entitlement, fallbackLimits) {
         runningPlatform: fallbackLimits.runningPlatform,
         planId: entitlement.plan_id,
         planName: entitlement.plan_name,
-        provisioningEnabled: features.provisioning_enabled !== false
+        provisioningEnabled: features.provisioning_enabled !== false,
+        cpuLimit: Number.isFinite(Number(features.cpu_limit)) ? Number(features.cpu_limit) : null,
+        memoryLimitMb: Number.isFinite(Number(features.memory_limit_mb)) ? Number(features.memory_limit_mb) : null
     };
 }
 
@@ -118,7 +122,9 @@ async function createBotRecord({ id, ownerId, name, runtime, entryFile }) {
         if (countResult.rows[0].total >= limits.botsPerAccount) {
             throw quotaError(
                 "BOT_ACCOUNT_LIMIT",
-                `Your ${limits.planName ? `${limits.planName} plan` : "account"} can create up to ${limits.botsPerAccount} servers.`
+                (!limits.planId || limits.planId === "free-testing")
+                    ? "Free plan servers are finished. Upgrade to a Premium server to enjoy higher CPU, memory, and more server capacity."
+                    : `Your ${limits.planName ? `${limits.planName} plan` : "account"} can create up to ${limits.botsPerAccount} servers.`
             );
         }
 
@@ -128,6 +134,28 @@ async function createBotRecord({ id, ownerId, name, runtime, entryFile }) {
             [id, ownerId, name, runtime, entryFile]
         );
     });
+}
+
+async function getRuntimeResourceLimits(ownerId) {
+    const { query } = require("../../database/postgres");
+    const result = await query(`
+        SELECT p.features
+        FROM subscriptions s
+        JOIN payment_plans p ON p.id = s.plan_id
+        WHERE s.owner_id = $1
+          AND s.status IN ('trialing', 'active')
+          AND s.starts_at <= CURRENT_TIMESTAMP
+          AND (s.ends_at IS NULL OR s.ends_at > CURRENT_TIMESTAMP)
+        ORDER BY s.starts_at DESC, s.created_at DESC
+        LIMIT 1
+    `, [ownerId]);
+    const features = result.rows[0]?.features || {};
+    const cpu = Number(features.cpu_limit);
+    const memory = Number(features.memory_limit_mb);
+    return {
+        cpuLimit: Number.isFinite(cpu) && cpu >= 0.1 && cpu <= 64 ? String(cpu) : (result.rowCount ? null : "0.5"),
+        memoryLimit: Number.isSafeInteger(memory) && memory >= 64 && memory <= 65536 ? `${memory}m` : (result.rowCount ? null : "512m")
+    };
 }
 
 async function reserveBotStart(botId, ownerId) {
@@ -227,6 +255,7 @@ module.exports = {
     getLimits,
     resolveEntitlementLimits,
     getAccountEntitlement,
+    getRuntimeResourceLimits,
     createBotRecord,
     reserveBotStart,
     markBotRunning,
