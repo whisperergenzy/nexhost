@@ -902,7 +902,7 @@ function switchView(view) {
     if (view === "deployments") loadAllDeployments();
     if (view === "billing") loadBilling();
     if (view === "help") loadSupportTickets();
-    if (view === "owner") loadOwnerDashboard();
+    if (view === "owner") { loadOwnerDashboard(); loadPaymentReconciliation(); }
 
     if (view === "settings") {
         renderSettings();
@@ -4443,6 +4443,39 @@ setInterval(() => {
 
 
 /* NEXHOST PRIVATE OWNER DASHBOARD */
+
+function paymentReconciliationMethodLabel(method) {
+    return ({ bank: "Bank", crypto: "Crypto", mtn_momo: "MTN MoMo", orange_money: "Orange Money" })[method] || method || "—";
+}
+
+async function loadPaymentReconciliation() {
+    const target = $("#payment-reconciliation-list");
+    if (!target) return;
+    target.innerHTML = '<tr><td colspan="8">Loading payment orders…</td></tr>';
+    const method = $("#payment-reconciliation-method")?.value || "all";
+    const status = $("#payment-reconciliation-status")?.value || "all";
+    try {
+        const result = await api("/billing/admin/reconciliation?method=" + encodeURIComponent(method) + "&status=" + encodeURIComponent(status));
+        const orders = Array.isArray(result.orders) ? result.orders : [];
+        if (!orders.length) {
+            target.innerHTML = '<tr><td colspan="8">No payment orders match these filters.</td></tr>';
+            return;
+        }
+        target.innerHTML = orders.map(order => {
+            const verified = order.verified_at ? new Date(order.verified_at).toLocaleString() : "Not verified";
+            return "<tr><td><code>" + escapeHTML(order.id) + "</code></td><td><code>" + escapeHTML(order.owner_id) + "</code></td><td>" + escapeHTML(order.plan_name) + "</td><td>" + escapeHTML(billingMoney(order.amount_minor, order.currency)) + "</td><td>" + escapeHTML(paymentReconciliationMethodLabel(order.payment_method)) + "</td><td><span class=\"billing-order-status " + escapeHTML(order.status) + "\">" + escapeHTML(order.status) + "</span></td><td>" + escapeHTML(order.provider_reference || "—") + "</td><td>" + escapeHTML(verified) + "</td></tr>";
+        }).join("");
+    } catch (error) {
+        target.innerHTML = '<tr><td colspan="8">Unable to load payment orders: ' + escapeHTML(error.message) + '</td></tr>';
+    }
+}
+
+document.addEventListener("click", event => {
+    if (event.target.closest("#payment-reconciliation-refresh")) loadPaymentReconciliation();
+});
+document.addEventListener("change", event => {
+    if (event.target.matches("#payment-reconciliation-method, #payment-reconciliation-status")) loadPaymentReconciliation();
+});
 
 async function loadOwnerDashboard() {
     if (!currentUser || currentUser.role !== "admin") {
