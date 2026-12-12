@@ -501,8 +501,10 @@ async function listServerProducts({ countryCode = "US", currency = "USD", paymen
         !PAYMENT_METHODS.includes(paymentMethod)) {
         throw billingError(400, "Country, currency or payment method is invalid.");
     }
-    if (selectedCurrency === "XAF" && !(country === "CM" && ["mtn_momo", "orange_money"].includes(paymentMethod))) {
-        throw billingError(400, "XAF pricing is only available for MTN Mobile Money Cameroon or Orange Money Cameroon.");
+    const cameroonMobileMoney = country === "CM" && ["mtn_momo", "orange_money"].includes(paymentMethod);
+    if ((selectedCurrency === "XAF" && !cameroonMobileMoney) ||
+        (cameroonMobileMoney && selectedCurrency !== "XAF")) {
+        throw billingError(400, "XAF is displayed only when MTN Mobile Money Cameroon or Orange Money Cameroon is selected.");
     }
     const result = await query(
         `SELECT p.id, p.name, p.description, p.cpu_cores, p.memory_mb,
