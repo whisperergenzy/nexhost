@@ -1,10 +1,8 @@
 function readLimit(name, fallback) {
     const value = Number(process.env[name] || fallback);
-
     if (!Number.isSafeInteger(value) || value < 1 || value > 1000000) {
         throw new Error(`${name} must be a positive integer no greater than 1000000.`);
     }
-
     return value;
 }
 
@@ -22,44 +20,82 @@ function quotaError(code, message) {
     return error;
 }
 
+function resolveEntitlementLimits(entitlement, fallbackLimits) {
+    if (!entitlement) return { ...fallbackLimits, planId: null, planName: null };
+    const features = entitlement.features && typeof entitlement.features === "object"
+        ? entitlement.features
+        : {};
+    return {
+        botsPerAccount: Number(entitlement.server_limit),
+        runningPerAccount: Number(entitlement.running_server_limit),
+        runningPlatform: fallbackLimits.runningPlatform,
+        planId: entitlement.plan_id,
+        planName: entitlement.plan_name,
+        provisioningEnabled: features.provisioning_enabled !== false
+    };
+}
+
+async function getAccountEntitlement(client, ownerId) {
+    const result = await client.query(`
+        SELECT p.id AS plan_id, p.name AS plan_name,
+               p.server_limit, p.running_server_limit, p.features
+        FROM subscriptions s
+        JOIN payment_plans p ON p.id = s.plan_id
+        WHERE s.owner_id = $1
+          AND s.status IN ('trialing', 'active')
+          AND s.starts_at <= CURRENT_TIMESTAMP
+          AND (s.ends_at IS NULL OR s.ends_at > CURRENT_TIMESTAMP)
+        ORDER BY s.starts_at DESC, s.created_at DESC
+        LIMIT 1
+        FOR SHARE OF s, p
+    `, [ownerId]);
+    return result.rows[0] || null;
+}
+
 async function assertAccountActive(client, ownerId) {
     const result = await client.query(
         "SELECT deletion_pending, banned_at FROM users WHERE id = $1 FOR UPDATE",
         [ownerId]
     );
-
     const account = result.rows[0];
-
     if (!account || account.deletion_pending) {
-        throw quotaError(
-            "ACCOUNT_DELETION_PENDING",
-            "This account is being deleted and cannot start or create bots."
-        );
+        throw quotaError("ACCOUNT_DELETION_PENDING", "This account is being deleted and cannot start or create bots.");
     }
     if (account.banned_at) {
+        throw quotaError("ACCOUNT_BANNED", "This account is suspended and cannot start or create bots.");
+    }
+}
+
+async function assertProvisioningEnabled(limits) {
+    if (limits.provisioningEnabled === false) {
         throw quotaError(
-            "ACCOUNT_BANNED",
-            "This account is suspended and cannot start or create bots."
+            "PLAN_PROVISIONING_DISABLED",
+            "Server provisioning is not enabled for this plan yet. Your existing data has not been changed."
         );
     }
 }
 
 async function createBotRecord({ id, ownerId, name, runtime, entryFile }) {
     const { withTransaction } = require("../../database/postgres");
-    const limits = getLimits();
+    const fallbackLimits = getLimits();
 
     return withTransaction(async client => {
+        // Serialize server creation for this account to prevent concurrent requests
+        // from exceeding either the legacy quota or the subscribed plan limit.
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1), 722)", [String(ownerId)]);
         await assertAccountActive(client, ownerId);
+        const entitlement = await getAccountEntitlement(client, ownerId);
+        const limits = resolveEntitlementLimits(entitlement, fallbackLimits);
+        await assertProvisioningEnabled(limits);
 
         const countResult = await client.query(
             "SELECT COUNT(*)::integer AS total FROM bots WHERE owner_id = $1",
             [ownerId]
         );
-
         if (countResult.rows[0].total >= limits.botsPerAccount) {
             throw quotaError(
                 "BOT_ACCOUNT_LIMIT",
-                `Your account can create up to ${limits.botsPerAccount} bots.`
+                `Your ${limits.planName ? `${limits.planName} plan` : "account"} can create up to ${limits.botsPerAccount} servers.`
             );
         }
 
@@ -73,55 +109,49 @@ async function createBotRecord({ id, ownerId, name, runtime, entryFile }) {
 
 async function reserveBotStart(botId, ownerId) {
     const { withTransaction } = require("../../database/postgres");
-    const limits = getLimits();
+    const fallbackLimits = getLimits();
 
     return withTransaction(async client => {
         // Serialize starts platform-wide so account and global counts cannot
         // both pass concurrently and exceed their configured limits.
         await client.query("SELECT pg_advisory_xact_lock(721, 1)");
         await assertAccountActive(client, ownerId);
+        const entitlement = await getAccountEntitlement(client, ownerId);
+        const limits = resolveEntitlementLimits(entitlement, fallbackLimits);
+        await assertProvisioningEnabled(limits);
 
         const botResult = await client.query(
             "SELECT id FROM bots WHERE id = $1 AND owner_id = $2 FOR UPDATE",
             [botId, ownerId]
         );
-
-        if (!botResult.rows[0]) {
-            throw new Error("Bot not found.");
-        }
+        if (!botResult.rows[0]) throw new Error("Bot not found.");
 
         const existing = await client.query(
             "SELECT state FROM bot_runtime_reservations WHERE bot_id = $1",
             [botId]
         );
-
         if (existing.rows[0]) {
-            throw quotaError(
-                "BOT_ALREADY_RESERVED",
-                "Bot is already starting or running."
-            );
+            throw quotaError("BOT_ALREADY_RESERVED", "Bot is already starting or running.");
         }
 
         const accountCount = await client.query(
             "SELECT COUNT(*)::integer AS total FROM bot_runtime_reservations WHERE owner_id = $1",
             [ownerId]
         );
-
         if (accountCount.rows[0].total >= limits.runningPerAccount) {
             throw quotaError(
                 "BOT_RUNNING_ACCOUNT_LIMIT",
-                `Your account can run up to ${limits.runningPerAccount} bots at once.`
+                `Your ${limits.planName ? `${limits.planName} plan` : "account"} can run up to ${limits.runningPerAccount} servers at once.`
             );
         }
 
         const platformCount = await client.query(
             "SELECT COUNT(*)::integer AS total FROM bot_runtime_reservations"
         );
-
         if (platformCount.rows[0].total >= limits.runningPlatform) {
             throw quotaError(
                 "BOT_RUNNING_PLATFORM_LIMIT",
-                "The platform has reached its running-bot capacity. Please try again later."
+                "The platform has reached its running-server capacity. Please try again later."
             );
         }
 
@@ -135,26 +165,18 @@ async function reserveBotStart(botId, ownerId) {
 
 async function markBotRunning(botId) {
     const { query } = require("../../database/postgres");
-    await query(
-        "UPDATE bot_runtime_reservations SET state = 'running' WHERE bot_id = $1",
-        [botId]
-    );
+    await query("UPDATE bot_runtime_reservations SET state = 'running' WHERE bot_id = $1", [botId]);
 }
 
 async function releaseBotReservation(botId) {
     const { query } = require("../../database/postgres");
-    await query(
-        "DELETE FROM bot_runtime_reservations WHERE bot_id = $1",
-        [botId]
-    );
+    await query("DELETE FROM bot_runtime_reservations WHERE bot_id = $1", [botId]);
 }
 
 async function reconcileBotReservations() {
     const { withTransaction } = require("../../database/postgres");
-
     return withTransaction(async client => {
         await client.query("SELECT pg_advisory_xact_lock(721, 1)");
-
         await client.query(`
             DELETE FROM bot_runtime_reservations r
             WHERE NOT EXISTS (
@@ -162,14 +184,12 @@ async function reconcileBotReservations() {
                 WHERE b.id = r.bot_id AND b.status = 'running'
             )
         `);
-
         await client.query(`
             UPDATE bot_runtime_reservations r
             SET state = 'running'
             FROM bots b
             WHERE b.id = r.bot_id AND b.status = 'running'
         `);
-
         await client.query(`
             INSERT INTO bot_runtime_reservations (bot_id, owner_id, state)
             SELECT id, owner_id, 'running'
@@ -182,6 +202,8 @@ async function reconcileBotReservations() {
 
 module.exports = {
     getLimits,
+    resolveEntitlementLimits,
+    getAccountEntitlement,
     createBotRecord,
     reserveBotStart,
     markBotRunning,
