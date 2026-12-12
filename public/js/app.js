@@ -1267,7 +1267,7 @@ function renderBilling() {
             const end = billingSubscription.ends_at ? new Date(billingSubscription.ends_at).toLocaleDateString() : "No expiry date";
             subscriptionDetail.textContent = "Plan period: " + end;
         } else {
-            subscriptionDetail.textContent = "Choose a plan when paid plans become available. Free testing access is not provisioned yet.";
+            subscriptionDetail.textContent = "You are on the Free Testing tier: up to 2 servers, 2 running servers, 0.5 vCPU and 512 MB RAM per server.";
         }
     }
     if (subscriptionStatus) {
@@ -1282,19 +1282,29 @@ function renderBilling() {
         } else {
             plansTarget.innerHTML = billingPlans.map(plan => {
                 const isFree = plan.billing_interval === "free" || Number(plan.amount_minor) === 0;
-                const features = [Number(plan.server_limit) + " server slot(s)", Number(plan.running_server_limit) + " running slot(s)"];
-                if (Number(plan.storage_limit_bytes) > 0) features.push(formatUsageBytes(Number(plan.storage_limit_bytes)) + " storage allowance");
+                const cpuLimit = Number(plan.features?.cpu_limit);
+                const memoryLimit = Number(plan.features?.memory_limit_mb);
+                const features = [
+                    Number(plan.server_limit) + " total server(s)",
+                    Number(plan.running_server_limit) + " running server(s)"
+                ];
+                if (Number.isFinite(cpuLimit) && cpuLimit > 0) features.push(cpuLimit + " vCPU per server");
+                if (Number.isFinite(memoryLimit) && memoryLimit > 0) features.push(formatUsageBytes(memoryLimit * 1024 * 1024) + " RAM per server");
+                if (Number(plan.storage_limit_bytes) > 0) features.push(formatUsageBytes(Number(plan.storage_limit_bytes)) + " account storage");
+                const paymentComingSoon = !isFree && plan.features?.payment_coming_soon === true;
                 return `
                     <article class="panel billing-plan-card">
-                        <span class="eyebrow">${isFree ? "TESTING TIER" : "HOSTING PLAN"}</span>
+                        <span class="eyebrow">${isFree ? "TESTING TIER" : "PREMIUM HOSTING"}</span>
                         <h3>${escapeHTML(plan.name)}</h3>
                         <p class="muted">${escapeHTML(plan.description || "")}</p>
                         <strong class="billing-plan-price">${isFree ? "Free" : escapeHTML(billingMoney(plan.amount_minor, plan.currency))}</strong>
                         <span class="billing-plan-interval">${escapeHTML(plan.billing_interval === "one_time" ? "one-time" : plan.billing_interval)}</span>
                         <ul>${features.map(feature => "<li>" + escapeHTML(feature) + "</li>").join("")}</ul>
                         ${isFree
-                            ? '<button class="secondary-btn" type="button" disabled>Testing access not enabled yet</button>'
-                            : '<button class="primary-btn" type="button" data-billing-order="' + escapeHTML(plan.id) + '">Create payment order</button>'}
+                            ? '<button class="secondary-btn" type="button" disabled>Free testing tier</button>'
+                            : paymentComingSoon
+                                ? '<button class="secondary-btn" type="button" disabled>Payments and provisioning coming soon</button>'
+                                : '<button class="primary-btn" type="button" data-billing-order="' + escapeHTML(plan.id) + '">Create payment order</button>'}
                     </article>
                 `;
             }).join("");
