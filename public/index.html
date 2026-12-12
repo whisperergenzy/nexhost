@@ -109,6 +109,10 @@
                 <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 3v12M7 8l5-5 5 5M5 14v6h14v-6"/></svg></span> Deployments
             </button>
 
+            <button class="nav-item" data-view="billing">
+                <span class="nav-icon" aria-hidden="true">＄</span> Billing
+            </button>
+
             <button class="nav-item" data-view="account">
                 <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span> Account
             </button>
@@ -370,6 +374,52 @@
                 </div>
                 <div id="deployment-list" class="panel">
                     <p class="muted">Loading deployments...</p>
+                </div>
+            </section>
+
+
+            <section id="view-billing" class="view hidden">
+                <div class="section-heading billing-heading">
+                    <div>
+                        <span class="eyebrow">PLANS &amp; PAYMENTS</span>
+                        <h2>Billing</h2>
+                        <p class="muted">Review available plans, your current subscription and payment history.</p>
+                    </div>
+                    <button type="button" class="text-btn" id="refresh-billing-btn">Refresh</button>
+                </div>
+
+                <div class="panel billing-status-panel">
+                    <div>
+                        <span class="eyebrow">CURRENT SUBSCRIPTION</span>
+                        <h3 id="billing-subscription-name">Loading subscription…</h3>
+                        <p id="billing-subscription-detail" class="muted">Checking your account status.</p>
+                    </div>
+                    <span id="billing-subscription-status" class="billing-status-pill">Loading</span>
+                </div>
+
+                <div class="billing-section-heading">
+                    <div><h3>Available plans</h3><p class="muted">Prices and limits are controlled by NEXHOST administrators.</p></div>
+                </div>
+                <div id="billing-plan-list" class="billing-plan-grid" aria-live="polite">
+                    <p class="muted">Loading plans…</p>
+                </div>
+
+                <div class="panel billing-payment-note">
+                    <strong>Payment methods planned for NEXHOST</strong>
+                    <div class="billing-method-list">
+                        <span>MTN Mobile Money</span><span>Orange Money</span><span>Bank</span><span>Crypto</span>
+                    </div>
+                    <p class="muted">Online checkout is not connected yet. Creating an order will not charge you or activate a paid plan.</p>
+                </div>
+
+                <div class="panel billing-history-panel">
+                    <div class="billing-section-heading"><div><h3>Payment history</h3><p class="muted">Your latest billing orders and their status.</p></div></div>
+                    <div class="owner-table-wrap">
+                        <table class="owner-table">
+                            <thead><tr><th>Plan</th><th>Amount</th><th>Method</th><th>Status</th><th>Created</th></tr></thead>
+                            <tbody id="billing-order-list"><tr><td colspan="5">Loading payment history…</td></tr></tbody>
+                        </table>
+                    </div>
                 </div>
             </section>
 
