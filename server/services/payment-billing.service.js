@@ -175,6 +175,151 @@ async function getCurrentSubscription(ownerId) {
     return result.rows[0] || null;
 }
 
+/**
+ * Apply a provider payment only after a trusted provider adapter has verified
+ * its signature/authenticity and fetched the final settled transaction directly
+ * from the provider. This function is intentionally not exposed as an HTTP
+ * controller or client-callable route.
+ */
+async function applyVerifiedProviderPayment(verification) {
+    if (!verification || verification.verified !== true) {
+        const error = new Error("A verified provider settlement is required.");
+        error.statusCode = 403;
+        throw error;
+    }
+
+    const {
+        orderId, provider, providerEventId, providerReference,
+        amountMinor, currency, paymentMethod, safeMetadata = {}
+    } = verification;
+
+    if (typeof orderId !== "string" || !orderId ||
+        typeof provider !== "string" || !/^[a-z0-9_-]{2,40}$/.test(provider) ||
+        typeof providerEventId !== "string" || !/^[A-Za-z0-9._:-]{1,180}$/.test(providerEventId) ||
+        typeof providerReference !== "string" || !providerReference.trim() ||
+        !Number.isSafeInteger(amountMinor) || amountMinor < 0 ||
+        typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency) ||
+        !PAYMENT_METHODS.includes(paymentMethod) ||
+        !safeMetadata || typeof safeMetadata !== "object" || Array.isArray(safeMetadata)) {
+        const error = new Error("Verified settlement details are invalid.");
+        error.statusCode = 400;
+        throw error;
+    }
+
+    const safeJson = JSON.stringify(safeMetadata);
+    if (safeJson.length > 4000) {
+        const error = new Error("Payment metadata exceeds the allowed size.");
+        error.statusCode = 400;
+        throw error;
+    }
+
+    return withTransaction(async client => {
+        const orderResult = await client.query(
+            `SELECT o.*, p.billing_interval
+             FROM payment_orders o
+             JOIN payment_plans p ON p.id = o.plan_id
+             WHERE o.id = $1
+             FOR UPDATE OF o`,
+            [orderId]
+        );
+        const order = orderResult.rows[0];
+        if (!order) {
+            const error = new Error("Payment order not found.");
+            error.statusCode = 404;
+            throw error;
+        }
+
+        if (String(order.amount_minor) !== String(amountMinor) ||
+            String(order.currency).trim() !== currency ||
+            order.payment_method !== paymentMethod) {
+            const error = new Error("Verified payment does not match the order amount, currency or payment method.");
+            error.statusCode = 409;
+            throw error;
+        }
+
+        const existingEvent = await client.query(
+            `SELECT order_id, amount_minor, currency
+             FROM payment_transactions
+             WHERE provider = $1 AND provider_event_id = $2
+             LIMIT 1`,
+            [provider, providerEventId]
+        );
+        if (existingEvent.rowCount) {
+            const event = existingEvent.rows[0];
+            if (event.order_id !== orderId ||
+                String(event.amount_minor) !== String(amountMinor) ||
+                String(event.currency).trim() !== currency) {
+                const error = new Error("Provider event has already been used for a different payment.");
+                error.statusCode = 409;
+                throw error;
+            }
+            return { duplicate: true, subscriptionId: order.subscription_id || null };
+        }
+
+        if (order.status !== "pending" || (order.expires_at && new Date(order.expires_at) <= new Date())) {
+            const error = new Error("This order is no longer payable.");
+            error.statusCode = 409;
+            throw error;
+        }
+        if (order.billing_interval === "free") {
+            const error = new Error("Free plans cannot be activated through payment settlement.");
+            error.statusCode = 409;
+            throw error;
+        }
+
+        const transactionId = crypto.randomUUID();
+        await client.query(
+            `INSERT INTO payment_transactions
+                (id, order_id, provider, payment_method, amount_minor, currency,
+                 status, provider_reference, provider_event_id, safe_metadata, verified_at)
+             VALUES ($1,$2,$3,$4,$5,$6,'succeeded',$7,$8,$9::jsonb,CURRENT_TIMESTAMP)`,
+            [transactionId, orderId, provider, paymentMethod, amountMinor, currency,
+                providerReference.trim().slice(0, 180), providerEventId, safeJson]
+        );
+
+        // Keep subscription history, but end the previous entitlement at the
+        // exact transition point before inserting the new active subscription.
+        await client.query(
+            `UPDATE subscriptions
+             SET status = 'expired', ends_at = CURRENT_TIMESTAMP,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE owner_id = $1 AND status IN ('trialing', 'active', 'past_due')
+               AND (ends_at IS NULL OR ends_at > CURRENT_TIMESTAMP)`,
+            [order.owner_id]
+        );
+
+        const subscriptionId = crypto.randomUUID();
+        const subscriptionResult = await client.query(
+            `INSERT INTO subscriptions
+                (id, owner_id, plan_id, order_id, status, starts_at, ends_at)
+             VALUES (
+                $1, $2, $3, $4, 'active', CURRENT_TIMESTAMP,
+                CASE
+                    WHEN $5 = 'monthly' THEN CURRENT_TIMESTAMP + INTERVAL '1 month'
+                    WHEN $5 = 'yearly' THEN CURRENT_TIMESTAMP + INTERVAL '1 year'
+                    ELSE NULL
+                END
+             )
+             RETURNING id, status, starts_at, ends_at`,
+            [subscriptionId, order.owner_id, order.plan_id, order.id, order.billing_interval]
+        );
+
+        await client.query(
+            `UPDATE payment_orders
+             SET status = 'paid', paid_at = CURRENT_TIMESTAMP,
+                 subscription_id = $2, updated_at = CURRENT_TIMESTAMP
+             WHERE id = $1`,
+            [orderId, subscriptionId]
+        );
+
+        return {
+            duplicate: false,
+            transactionId,
+            subscription: subscriptionResult.rows[0]
+        };
+    }, { isolationLevel: "SERIALIZABLE" });
+}
+
 module.exports = {
     PAYMENT_METHODS,
     listPlans,
@@ -182,5 +327,6 @@ module.exports = {
     setPlanActive,
     createOrder,
     listOrders,
-    getCurrentSubscription
+    getCurrentSubscription,
+    applyVerifiedProviderPayment
 };
