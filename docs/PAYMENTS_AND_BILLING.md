@@ -62,3 +62,15 @@ This phase does not yet activate free trials, accept provider payments, or provi
 A server-side service function, `applyVerifiedProviderPayment`, now performs the final order-to-subscription transition atomically. It checks that the settlement was marked verified by its trusted caller, matches the exact order amount/currency/payment method, rejects expired or non-pending orders, records a provider event with replay protection, ends any previous active entitlement, creates the new subscription, and links it back to the paid order. Monthly and yearly terms receive their corresponding end dates; one-time purchases have no automatic end date.
 
 This is an internal service function only. There is deliberately no public endpoint or admin button that accepts a browser-supplied `verified: true` value. It must only be called by a provider adapter after validating the provider's signature/authenticity and independently confirming the final settled payment with that provider. No provider adapters, credentials, or webhook routes are connected yet, so customers still cannot pay or activate a subscription. Provider settlement tests currently cover the fail-closed validation boundary; end-to-end settlement tests require a provider adapter and PostgreSQL test fixture.
+
+## Mobile-money adapter preparation
+
+NEXHOST now defines an internal adapter contract for MTN Mobile Money and Orange Money. Each provider implementation must expose its own configuration check, checkout creation, webhook verification, and independent transaction lookup.
+
+The shared contract intentionally does not prescribe endpoint paths, authentication headers, signature algorithms, callback formats, or provider status names. Those details must come from the provider's current official Cameroon API documentation rather than assumptions.
+
+Both provider feature flags are false by default: `NEXHOST_MTN_MOMO_ENABLED=false` and `NEXHOST_ORANGE_MONEY_ENABLED=false`. The resolver requires the corresponding flag to be exactly `true`, a matching adapter implementation, and a successful configuration check. This is only a safety gate; it does not mean a provider is integrated or production-ready.
+
+No checkout or webhook routes are mounted by this preparation step, and this code cannot charge customers.
+
+Before implementing either adapter, record the official Cameroon API product/version, sandbox base URL, authentication/token lifecycle, request-signing rules, callback signature rules, transaction-status lookup behavior, supported currency, and reversal/refund behavior. Add provider-specific fixtures and integration tests. Never put provider secrets in source control or browser code.
