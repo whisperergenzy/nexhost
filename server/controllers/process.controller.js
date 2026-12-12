@@ -3,6 +3,7 @@ const dependencyInstaller = require("../services/dependency-installer.service");
 const path = require("node:path");
 const storage = require("../../storage/paths");
 const { query } = require("../../database/postgres");
+const { createNotification } = require("../services/notification.service");
 
 function handleError(res, error) {
     const status = error.message === "Bot not found."
@@ -33,6 +34,24 @@ async function recordConsoleEvent(botId, phase, message, level = "info") {
             "INSERT INTO server_installation_events (server_id, job_id, phase, message, level) VALUES ($1, NULL, $2, $3, $4)",
             [botId, phase, String(message || "").slice(0, 2000), level]
         );
+
+        if (level === "error" || (phase === "running" && level === "success")) {
+            const owner = await query(
+                "SELECT owner_id, name FROM bots WHERE id = $1",
+                [botId]
+            );
+            const bot = owner.rows[0];
+            if (bot) {
+                await createNotification({
+                    ownerId: bot.owner_id,
+                    serverId: botId,
+                    serverName: bot.name,
+                    title: level === "error" ? "Server operation failed" : "Server is running",
+                    message,
+                    severity: level
+                });
+            }
+        }
     } catch (error) {
         console.error("[CONSOLE EVENT]", error.message);
     }
