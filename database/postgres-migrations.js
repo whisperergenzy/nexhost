@@ -645,7 +645,7 @@ const MIGRATIONS = [
             `);
         }
     },
- ];
+];
 
 async function runPostgresMigrations(database) {
     if (
