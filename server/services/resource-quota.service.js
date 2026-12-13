@@ -55,7 +55,7 @@ function resolveEntitlementLimits(entitlement, fallbackLimits) {
 async function getAccountEntitlement(client, ownerId) {
     const result = await client.query(`
         SELECT p.id AS plan_id, p.name AS plan_name,
-               p.server_limit, p.running_server_limit, p.features
+               p.server_limit, p.running_server_limit, p.storage_limit_bytes, p.features
         FROM subscriptions s
         JOIN payment_plans p ON p.id = s.plan_id
         WHERE s.owner_id = $1
