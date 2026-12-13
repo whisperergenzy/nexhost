@@ -960,9 +960,30 @@ const MIGRATIONS = [
             await client.query(statements.join("\n"));
         }
     },
-];
 
-async function runPostgresMigrations(database) {
+    {
+        version: 31,
+        name: "server purchase configuration and workspace source state",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE payment_orders
+                    ADD COLUMN IF NOT EXISTS server_config JSONB;
+
+                ALTER TABLE servers
+                    DROP CONSTRAINT IF EXISTS servers_source_type_check;
+                ALTER TABLE servers
+                    ADD CONSTRAINT servers_source_type_check
+                    CHECK (source_type IN ('none', 'github', 'zip'));
+
+                ALTER TABLE regional_server_prices
+                    DROP CONSTRAINT IF EXISTS regional_server_prices_payment_method_check;
+                ALTER TABLE regional_server_prices
+                    ADD CONSTRAINT regional_server_prices_payment_method_check
+                    CHECK (payment_method IN ('mtn_momo', 'orange_money', 'bank', 'crypto'));
+            `);
+        }
+    },
+];\n\nasync function runPostgresMigrations(database) {
     if (
         !database ||
         typeof database.query !== "function" ||

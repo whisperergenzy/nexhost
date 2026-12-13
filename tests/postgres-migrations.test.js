@@ -196,3 +196,13 @@ test("per-server billing migration adds regional prices, independent subscriptio
     assert.match(sql, /CREATE TABLE IF NOT EXISTS payment_refund_requests/);
     assert.match(sql, /CREATE TABLE IF NOT EXISTS payment_webhook_events/);
 });
+
+test("server purchase migration stores validated configuration and permits unconfigured workspaces", async () => {
+    const ctx = fakeDatabase();
+    await runPostgresMigrations(ctx.database);
+    assert.ok(ctx.applied.has(31));
+    const sql = ctx.statements.join("\\n");
+    assert.match(sql, /ADD COLUMN IF NOT EXISTS server_config JSONB/);
+    assert.match(sql, /source_type IN \\('none', 'github', 'zip'\\)/);
+    assert.match(sql, /regional_server_prices_payment_method_check/);
+});
