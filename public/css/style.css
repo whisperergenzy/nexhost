@@ -5199,3 +5199,31 @@ html.reduce-motion *::after {
     grid-column: 1 / -1;
     min-width: 0;
 }
+
+
+/* Contextual Premium server configuration: reveal only after plan selection */
+.server-purchase-config {
+    margin-top: 18px;
+    padding: clamp(15px, 2.5vw, 22px);
+    border: 1px solid color-mix(in srgb,var(--accent) 35%,var(--border));
+    border-radius: 13px;
+    background: var(--panel2);
+}
+.server-purchase-config-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.server-purchase-config-heading h4 { margin: 5px 0 0; font-size: 17px; }
+.server-purchase-config .billing-purchase-fields { margin-top: 16px; }
+.server-purchase-config #server-purchase-confirm { width: 100%; min-height: 44px; }
+.server-purchase-config #billing-server-order-result { margin-top: 14px; }
+.billing-plan-card.server-plan-selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px color-mix(in srgb,var(--accent) 25%,transparent);
+}
+@media(max-width:560px) {
+    .server-purchase-config-heading { align-items: flex-start; }
+    .server-purchase-config-heading .text-btn { white-space: nowrap; }
+}
