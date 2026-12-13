@@ -543,6 +543,73 @@ async function applyVerifiedProviderPayment(verification) {
 }
 
 
+async function createServerProduct({ id, name, description, cpuCores, memoryMb, includedStorageBytes, amountMinor, sortOrder = 0 }) {
+    const cleanId = String(id || "").trim().toLowerCase();
+    const cleanName = String(name || "").trim();
+    if (!/^[a-z0-9][a-z0-9-]{2,49}$/.test(cleanId) ||
+        !cleanName || cleanName.length > 80 ||
+        typeof cpuCores !== "number" || !Number.isFinite(cpuCores) || cpuCores <= 0 || cpuCores > 64 ||
+        !Number.isInteger(memoryMb) || memoryMb < 64 || memoryMb > 65536 ||
+        !Number.isSafeInteger(includedStorageBytes) || includedStorageBytes < 0 ||
+        !Number.isSafeInteger(amountMinor) || amountMinor < 0 ||
+        !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 100000) {
+        throw billingError(400, "Server product details are invalid.");
+    }
+    const result = await query(
+        `INSERT INTO server_products
+            (id, name, description, cpu_cores, memory_mb, included_storage_bytes,
+             base_amount_minor, base_currency, billing_interval, is_active, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'USD','monthly',FALSE,$8)
+         RETURNING id, name, description, cpu_cores, memory_mb,
+                   included_storage_bytes, base_amount_minor, base_currency,
+                   billing_interval, is_active, sort_order`,
+        [cleanId, cleanName, String(description || "").slice(0, 500), cpuCores,
+            memoryMb, includedStorageBytes, amountMinor, sortOrder]
+    );
+    return result.rows[0];
+}
+
+async function setRegionalServerPrice({ productId, countryCode, currency, paymentMethod, amountMinor, isActive = true }) {
+    const country = String(countryCode || "").trim().toUpperCase();
+    const code = String(currency || "").trim().toUpperCase();
+    const cameroonMobileMoney = country === "CM" && ["mtn_momo", "orange_money"].includes(paymentMethod);
+    if (typeof productId !== "string" || !productId || !/^[A-Z]{2}$/.test(country) ||
+        !["USD", "XAF"].includes(code) || !PAYMENT_METHODS.includes(paymentMethod) ||
+        (code === "XAF" && !cameroonMobileMoney) || (cameroonMobileMoney && code !== "XAF") ||
+        !Number.isSafeInteger(amountMinor) || amountMinor < 0 || typeof isActive !== "boolean") {
+        throw billingError(400, "Regional price details are invalid. XAF is reserved for MTN or Orange Money in Cameroon.");
+    }
+    const result = await query(
+        \`INSERT INTO regional_server_prices
+            (id, product_id, country_code, currency, payment_method, amount_minor, is_active)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (product_id, country_code, currency, payment_method)
+         DO UPDATE SET amount_minor=EXCLUDED.amount_minor, is_active=EXCLUDED.is_active,
+                       updated_at=CURRENT_TIMESTAMP
+         RETURNING id, product_id, country_code, currency, payment_method, amount_minor, is_active\`,
+        [crypto.randomUUID(), productId, country, code, paymentMethod, amountMinor, isActive]
+    );
+    return result.rows[0];
+}
+
+async function setServerProductActive(productId, isActive) {
+    if (typeof isActive !== "boolean") throw billingError(400, "isActive must be true or false.");
+    const result = await query(
+        `UPDATE server_products SET is_active = $2, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $1
+         RETURNING id, name, is_active`,
+        [productId, isActive]
+    );
+    if (!result.rowCount) throw billingError(404, "Server product not found.");
+    return result.rows[0];
+}
+
+function billingError(statusCode, message) {
+    const error = new Error(message);
+    error.statusCode = statusCode;
+    return error;
+}
+
 async function listServerProducts({ countryCode = "US", currency = "USD", paymentMethod = "bank" } = {}) {
     const country = String(countryCode).trim().toUpperCase();
     const selectedCurrency = String(currency).trim().toUpperCase();
@@ -567,29 +634,27 @@ async function listServerProducts({ countryCode = "US", currency = "USD", paymen
            ON r.product_id = p.id
           AND r.country_code = $1
           AND r.currency = $2
+          AND r.payment_method = $3
           AND r.is_active = TRUE
          WHERE p.is_active = TRUE
            AND ($2 = p.base_currency OR r.id IS NOT NULL)
          ORDER BY p.sort_order, p.base_amount_minor, p.name`,
-        [country, selectedCurrency]
+        [country, selectedCurrency, paymentMethod]
     );
     return result.rows;
 }
 
 async function listServerSubscriptions(ownerId) {
     const result = await query(
-        `SELECT ss.id, ss.server_id, s.name AS server_name, ss.product_id,
-                p.name AS product_name, p.cpu_cores, p.memory_mb,
-                p.included_storage_bytes, ss.status, ss.currency,
-                ss.amount_minor, ss.auto_renew, ss.current_period_start,
-                ss.current_period_end, ss.grace_period_end,
-                ss.cancel_at_period_end, ss.downgrade_product_id,
-                ss.created_at
+        \`SELECT ss.id,ss.server_id,s.name AS server_name,ss.product_id,p.name AS product_name,
+                p.cpu_cores,p.memory_mb,p.included_storage_bytes,ss.status,ss.currency,ss.amount_minor,
+                ss.auto_renew,ss.current_period_start,ss.current_period_end,ss.grace_period_end,
+                ss.cancel_at_period_end,ss.downgrade_product_id,ss.created_at
          FROM server_subscriptions ss
-         JOIN servers s ON s.id = ss.server_id
-         JOIN server_products p ON p.id = ss.product_id
-         WHERE ss.owner_id = $1
-         ORDER BY ss.created_at DESC`,
+         JOIN servers s ON s.id=ss.server_id AND s.owner_id=ss.user_id
+         JOIN server_products p ON p.id=ss.product_id
+         WHERE ss.user_id=$1 AND s.owner_id=$1
+         ORDER BY ss.created_at DESC\`,
         [ownerId]
     );
     return result.rows;
@@ -597,173 +662,152 @@ async function listServerSubscriptions(ownerId) {
 
 async function setServerAutoRenew({ ownerId, serverId, enabled }) {
     if (typeof enabled !== "boolean") throw billingError(400, "enabled must be true or false.");
-    const result = await withTransaction(async client => {
+    return withTransaction(async client => {
         const updated = await client.query(
-            `UPDATE server_subscriptions
-             SET auto_renew = $3,
-                 cancel_at_period_end = CASE WHEN $3 THEN FALSE ELSE cancel_at_period_end END,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE owner_id = $1 AND server_id = $2
-               AND status IN ('active', 'past_due')
-             RETURNING id, server_id, auto_renew, status, current_period_end`,
-            [ownerId, serverId, enabled]
+            \`UPDATE server_subscriptions SET auto_renew=$3,
+                cancel_at_period_end=CASE WHEN $3 THEN FALSE ELSE cancel_at_period_end END,
+                updated_at=CURRENT_TIMESTAMP
+             WHERE user_id=$1 AND server_id=$2 AND status IN ('active','past_due')
+             RETURNING id,server_id,auto_renew,status,current_period_end\`,
+            [ownerId,serverId,enabled]
         );
-        if (!updated.rowCount) throw billingError(404, "An active server subscription was not found.");
+        if (!updated.rowCount) throw billingError(404,"An active server subscription was not found.");
         await client.query(
-            `INSERT INTO billing_audit_events (id, owner_id, server_id, event_type, details)
-             VALUES ($1,$2,$3,$4,$5::jsonb)`,
-            [crypto.randomUUID(), ownerId, serverId, enabled ? "auto_renew_enabled" : "auto_renew_disabled",
-                JSON.stringify({ autoRenew: enabled })]
+            \`INSERT INTO billing_audit_events (actor_user_id,event_type,entity_type,entity_id,details)
+             VALUES ($1,$2,'server_subscription',$3,$4::jsonb)\`,
+            [ownerId,enabled?"auto_renew_enabled":"auto_renew_disabled",updated.rows[0].id,
+                JSON.stringify({serverId,autoRenew:enabled})]
         );
         return updated.rows[0];
     });
-    return result;
 }
 
 async function cancelServerSubscription({ ownerId, serverId }) {
     return withTransaction(async client => {
-        const result = await client.query(
-            `SELECT id, status, current_period_end
-             FROM server_subscriptions
-             WHERE owner_id = $1 AND server_id = $2
-             FOR UPDATE`,
-            [ownerId, serverId]
+        const result=await client.query(
+            \`SELECT id,status,current_period_end FROM server_subscriptions
+             WHERE user_id=$1 AND server_id=$2 FOR UPDATE\`,
+            [ownerId,serverId]
         );
-        const subscription = result.rows[0];
-        if (!subscription || !["active", "past_due", "suspended"].includes(subscription.status)) {
-            throw billingError(404, "A cancellable server subscription was not found.");
+        const subscription=result.rows[0];
+        if (!subscription || !["active","past_due","suspended"].includes(subscription.status)) {
+            throw billingError(404,"A cancellable server subscription was not found.");
         }
-        const updated = await client.query(
-            `UPDATE server_subscriptions
-             SET auto_renew = FALSE,
-                 cancel_at_period_end = TRUE,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE id = $1
-             RETURNING id, server_id, status, auto_renew, cancel_at_period_end,
-                       current_period_end`,
+        const updated=await client.query(
+            \`UPDATE server_subscriptions SET auto_renew=FALSE,cancel_at_period_end=TRUE,
+                updated_at=CURRENT_TIMESTAMP WHERE id=$1
+             RETURNING id,server_id,status,auto_renew,cancel_at_period_end,current_period_end\`,
             [subscription.id]
         );
         await client.query(
-            `INSERT INTO billing_audit_events (id, owner_id, server_id, event_type, details)
-             VALUES ($1,$2,$3,$4,$5::jsonb)`,
-            [crypto.randomUUID(), ownerId, serverId, "subscription_cancelled_at_period_end",
-                JSON.stringify({ currentPeriodEnd: subscription.current_period_end })]
+            \`INSERT INTO billing_audit_events (actor_user_id,event_type,entity_type,entity_id,details)
+             VALUES ($1,'subscription_cancelled_at_period_end','server_subscription',$2,$3::jsonb)\`,
+            [ownerId,subscription.id,JSON.stringify({serverId,currentPeriodEnd:subscription.current_period_end})]
         );
         return updated.rows[0];
     });
 }
 
 async function scheduleServerDowngrade({ ownerId, serverId, productId }) {
-    if (typeof productId !== "string" || !productId) throw billingError(400, "A valid target product is required.");
+    if (typeof productId!=="string" || !productId) throw billingError(400,"A valid target product is required.");
     return withTransaction(async client => {
-        const subscription = await client.query(
-            `SELECT ss.id, ss.product_id, p.cpu_cores, p.memory_mb, p.included_storage_bytes
-             FROM server_subscriptions ss
-             JOIN server_products p ON p.id = ss.product_id
-             WHERE ss.owner_id = $1 AND ss.server_id = $2 AND ss.status = 'active'
-             FOR UPDATE OF ss`,
-            [ownerId, serverId]
+        const subscription=await client.query(
+            \`SELECT ss.id,ss.product_id,p.cpu_cores,p.memory_mb,p.included_storage_bytes
+             FROM server_subscriptions ss JOIN server_products p ON p.id=ss.product_id
+             WHERE ss.user_id=$1 AND ss.server_id=$2 AND ss.status='active'
+             FOR UPDATE OF ss\`,
+            [ownerId,serverId]
         );
-        if (!subscription.rowCount) throw billingError(404, "An active server subscription was not found.");
-        const target = await client.query(
-            `SELECT id, cpu_cores, memory_mb, included_storage_bytes
-             FROM server_products WHERE id = $1 AND is_active = TRUE`,
+        if (!subscription.rowCount) throw billingError(404,"An active server subscription was not found.");
+        const target=await client.query(
+            "SELECT id,cpu_cores,memory_mb,included_storage_bytes FROM server_products WHERE id=$1 AND is_active=TRUE",
             [productId]
         );
-        if (!target.rowCount) throw billingError(404, "The selected target plan is unavailable.");
-        const current = subscription.rows[0], next = target.rows[0];
-        if (Number(next.cpu_cores) > Number(current.cpu_cores) ||
-            next.memory_mb > current.memory_mb ||
-            Number(next.included_storage_bytes) > Number(current.included_storage_bytes)) {
-            throw billingError(400, "This change increases resources. Use the upgrade process instead.");
+        if (!target.rowCount) throw billingError(404,"The selected target product is unavailable.");
+        const current=subscription.rows[0],next=target.rows[0];
+        if (Number(next.cpu_cores)>Number(current.cpu_cores) || next.memory_mb>current.memory_mb ||
+            Number(next.included_storage_bytes)>Number(current.included_storage_bytes)) {
+            throw billingError(400,"This change increases resources. Use the upgrade process instead.");
         }
-        if (BigInt(String(next.included_storage_bytes)) < BigInt(String(current.included_storage_bytes))) {
-            throw billingError(409, "Storage usage metering is not yet available, so a lower storage allowance cannot safely be scheduled.");
+        if (BigInt(String(next.included_storage_bytes))<BigInt(String(current.included_storage_bytes))) {
+            throw billingError(409,"Storage usage metering is not yet available, so a lower storage allowance cannot safely be scheduled.");
         }
-        const updated = await client.query(
-            `UPDATE server_subscriptions
-             SET downgrade_product_id = $2, updated_at = CURRENT_TIMESTAMP
-             WHERE id = $1
-             RETURNING id, server_id, downgrade_product_id, current_period_end`,
-            [subscription.rows[0].id, productId]
+        const updated=await client.query(
+            \`UPDATE server_subscriptions SET downgrade_product_id=$2,updated_at=CURRENT_TIMESTAMP
+             WHERE id=$1 RETURNING id,server_id,downgrade_product_id,current_period_end\`,
+            [current.id,productId]
         );
         await client.query(
-            `INSERT INTO billing_audit_events (id, owner_id, server_id, event_type, details)
-             VALUES ($1,$2,$3,'downgrade_scheduled',$4::jsonb)`,
-            [crypto.randomUUID(), ownerId, serverId, JSON.stringify({ productId })]
+            \`INSERT INTO billing_audit_events (actor_user_id,event_type,entity_type,entity_id,details)
+             VALUES ($1,'downgrade_scheduled','server_subscription',$2,$3::jsonb)\`,
+            [ownerId,current.id,JSON.stringify({serverId,productId})]
         );
         return updated.rows[0];
     });
 }
 
-
 async function reviewPaymentRefund({ refundId, actorId, status, note }) {
-    if (!["under_review", "approved", "rejected"].includes(status)) {
-        throw billingError(400, "Refund review status is invalid.");
-    }
-    const cleanNote = typeof note === "string" ? note.trim() : "";
-    if (cleanNote.length > 1000 || (status !== "under_review" && cleanNote.length < 5)) {
-        throw billingError(400, "A review note of 5 to 1000 characters is required for approval or rejection.");
+    if (!["under_review","approved","rejected"].includes(status)) throw billingError(400,"Refund review status is invalid.");
+    const cleanNote=typeof note==="string"?note.trim():"";
+    if (cleanNote.length>1000 || (status!=="under_review" && cleanNote.length<5)) {
+        throw billingError(400,"A review note of 5 to 1000 characters is required for approval or rejection.");
     }
     return withTransaction(async client => {
-        const updated = await client.query(
-            `UPDATE payment_refund_requests
-             SET status = $2, reviewed_by = $3, review_note = $4,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE id = $1 AND status IN ('requested', 'under_review')
-             RETURNING id, owner_id, order_id, transaction_id, status,
-                       requested_amount_minor, approved_amount_minor, review_note`,
-            [refundId, status, actorId, cleanNote || null]
+        const updated=await client.query(
+            \`UPDATE payment_refund_requests SET status=$2,reviewed_by=$3,review_note=$4,updated_at=CURRENT_TIMESTAMP
+             WHERE id=$1 AND status IN ('requested','under_review')
+             RETURNING id,user_id,order_id,amount_minor,status,review_note\`,
+            [refundId,status,actorId,cleanNote||null]
         );
-        if (!updated.rowCount) throw billingError(404, "An open refund request was not found.");
+        if (!updated.rowCount) throw billingError(404,"An open refund request was not found.");
         await client.query(
-            `INSERT INTO billing_audit_events (id, owner_id, actor_id, order_id, event_type, details)
-             VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
-            [crypto.randomUUID(), updated.rows[0].owner_id, actorId, updated.rows[0].order_id,
-                "refund_" + status, JSON.stringify({ refundRequestId: refundId, note: cleanNote })]
+            \`INSERT INTO billing_audit_events (actor_user_id,event_type,entity_type,entity_id,details)
+             VALUES ($1,$2,'refund_request',$3,$4::jsonb)\`,
+            [actorId,"refund_"+status,refundId,JSON.stringify({orderId:updated.rows[0].order_id,note:cleanNote})]
         );
         return updated.rows[0];
     });
 }
 
 async function listPaymentReceipts(ownerId) {
-    const result = await query(
-        `SELECT id, receipt_number, order_id, amount_minor, currency, receipt_data, issued_at
-         FROM payment_receipts WHERE owner_id = $1
-         ORDER BY issued_at DESC LIMIT 100`,
+    const result=await query(
+        \`SELECT id,receipt_number,order_id,amount_minor,currency,receipt_data,created_at
+         FROM payment_receipts WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100\`,
         [ownerId]
     );
     return result.rows;
 }
 
 async function requestPaymentRefund({ ownerId, orderId, reason }) {
-    const cleanReason = typeof reason === "string" ? reason.trim() : "";
-    if (!cleanReason || cleanReason.length < 10 || cleanReason.length > 1000) {
-        throw billingError(400, "Please provide a refund reason between 10 and 1000 characters.");
+    const cleanReason=typeof reason==="string"?reason.trim():"";
+    if (!cleanReason || cleanReason.length<10 || cleanReason.length>1000) {
+        throw billingError(400,"Please provide a refund reason between 10 and 1000 characters.");
     }
     return withTransaction(async client => {
-        const payment = await client.query(
-            `SELECT o.id, o.status, t.id AS transaction_id, t.amount_minor
-             FROM payment_orders o
-             JOIN payment_transactions t ON t.order_id = o.id AND t.status = 'succeeded'
-             WHERE o.id = $1 AND o.owner_id = $2
-             ORDER BY t.verified_at DESC NULLS LAST LIMIT 1
-             FOR SHARE OF o, t`,
-            [orderId, ownerId]
+        const payment=await client.query(
+            \`SELECT o.id,o.status,t.amount_minor FROM payment_orders o
+             JOIN payment_transactions t ON t.order_id=o.id AND t.status='succeeded'
+             WHERE o.id=$1 AND o.owner_id=$2
+             ORDER BY t.verified_at DESC NULLS LAST LIMIT 1 FOR UPDATE OF o\`,
+            [orderId,ownerId]
         );
-        if (!payment.rowCount) throw billingError(404, "A successful payment for this order was not found.");
-        const inserted = await client.query(
-            `INSERT INTO payment_refund_requests
-                (id, owner_id, order_id, transaction_id, reason, requested_amount_minor)
-             VALUES ($1,$2,$3,$4,$5,$6)
-             RETURNING id, order_id, reason, status, requested_amount_minor, created_at`,
-            [crypto.randomUUID(), ownerId, orderId, payment.rows[0].transaction_id,
-                cleanReason, payment.rows[0].amount_minor]
+        if (!payment.rowCount) throw billingError(404,"A successful payment for this order was not found.");
+        const existing=await client.query(
+            \`SELECT id FROM payment_refund_requests
+             WHERE order_id=$1 AND status IN ('requested','under_review','approved','processed')
+             LIMIT 1 FOR UPDATE\`,
+            [orderId]
+        );
+        if (existing.rowCount) throw billingError(409,"A refund request for this payment is already open or has been processed.");
+        const inserted=await client.query(
+            \`INSERT INTO payment_refund_requests (id,user_id,order_id,amount_minor,reason)
+             VALUES ($1,$2,$3,$4,$5) RETURNING id,order_id,amount_minor,reason,status,created_at\`,
+            [crypto.randomUUID(),ownerId,orderId,payment.rows[0].amount_minor,cleanReason]
         );
         await client.query(
-            `INSERT INTO billing_audit_events (id, owner_id, order_id, event_type, details)
-             VALUES ($1,$2,$3,'refund_requested',$4::jsonb)`,
-            [crypto.randomUUID(), ownerId, orderId, JSON.stringify({ refundRequestId: inserted.rows[0].id })]
+            \`INSERT INTO billing_audit_events (actor_user_id,event_type,entity_type,entity_id,details)
+             VALUES ($1,'refund_requested','refund_request',$2,$3::jsonb)\`,
+            [ownerId,inserted.rows[0].id,JSON.stringify({orderId})]
         );
         return inserted.rows[0];
     });
