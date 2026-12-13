@@ -205,7 +205,7 @@ test("Premium Starter product is published at USD 1 per server with explicit res
     assert.match(sql, /premium-server-starter/);
     assert.match(sql, /1 vCPU, 1 GB RAM and 10 GB storage/);
     assert.match(sql, /10737418240, 100, 'USD', 'monthly', TRUE/);
-    assert.match(sql, /ON CONFLICT \\(id\\) DO NOTHING/);
+    assert.match(sql, /ON CONFLICT \(id\) DO NOTHING/);
 });
 
 test("server purchase migration stores validated configuration and permits unconfigured workspaces", async () => {
