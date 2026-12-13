@@ -1220,11 +1220,13 @@
                 <h2 id="details-title">Server details</h2>
                 <button class="close-btn" data-close="details-modal">×</button>
             </div>
-            <div class="details-tabs">
-                <button class="detail-tab active" data-detail="logs">Console</button>
-                <button class="detail-tab" data-detail="deployments">Deployments</button>
-                <button class="detail-tab" data-detail="config">Configuration</button>
-                <button class="detail-tab" data-detail="files">Files</button>
+            <div class="details-tabs" role="tablist" aria-label="Server management">
+                <button class="detail-tab active" data-detail="overview" role="tab" aria-selected="true">Overview</button>
+                <button class="detail-tab" data-detail="logs" role="tab" aria-selected="false">Console</button>
+                <button class="detail-tab" data-detail="terminal" role="tab" aria-selected="false">Terminal</button>
+                <button class="detail-tab" data-detail="files" role="tab" aria-selected="false">Files</button>
+                <button class="detail-tab" data-detail="deployments" role="tab" aria-selected="false">Deployments</button>
+                <button class="detail-tab" data-detail="config" role="tab" aria-selected="false">Configuration</button>
             </div>
             <div id="details-content" class="details-content"></div>
         </div>
