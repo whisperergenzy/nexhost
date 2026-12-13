@@ -1025,7 +1025,8 @@ function botCard(bot) {
             ${gitDetails}
 
             <div class="bot-actions">
-                ${isGitHub ? `<button class="small-btn primary" data-redeploy-latest="${id}" ${canRedeploy ? "" : "disabled"} title="${canRedeploy ? "Fetch and deploy the latest commit from the connected GitHub branch" : redeployBusy ? "A server operation is in progress" : "Stop the server before redeploying"}>${redeployBusy ? "Redeploy queued…" : "↻ Redeploy latest"}</button>` : ""}
+                <button class="small-btn primary" data-server-overview="${id}">Manage Server</button>
+                ${isGitHub ? `<button class="small-btn" data-redeploy-latest="${id}" ${canRedeploy ? "" : "disabled"} title="${canRedeploy ? "Fetch and deploy the latest commit from the connected GitHub branch" : redeployBusy ? "A server operation is in progress" : "Stop the server before redeploying"}>${redeployBusy ? "Redeploy queued…" : "↻ Redeploy latest"}</button>` : ""}
                 <button class="small-btn" data-action="deployments" data-id="${id}">History</button>
             </div>
         </article>
@@ -2824,7 +2825,9 @@ async function openDetails(id, mode = "logs") {
     $("#details-modal").classList.remove("hidden");
 
     document.querySelectorAll(".detail-tab").forEach(button => {
-        button.classList.toggle("active", button.dataset.detail === mode);
+        const active = button.dataset.detail === mode;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-selected", String(active));
     });
 
     await loadDetails();
