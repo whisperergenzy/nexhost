@@ -143,7 +143,7 @@ async function showDashboard() {
         renderAccount();
 
         const savedView = localStorage.getItem("nexhost_current_view");
-        const allowedViews = ["overview", "bots", "deployments", "billing", "account", "settings", "help", "owner"];
+        const allowedViews = ["overview", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
         const initialView =
             allowedViews.includes(savedView) &&
             (savedView !== "owner" || currentUser.role === "admin")
@@ -887,10 +887,15 @@ function switchView(view) {
     });
 
     const titles = {
-        overview: "Overview",
+        overview: "Dashboard",
         bots: "My Servers",
         deployments: "Deployments",
-        billing: "Billing",
+        "server-hosting": "Server Hosting",
+        vps: "VPS Hosting",
+        databases: "Managed Databases",
+        storage: "Cloud Storage",
+        domains: "Domains",
+        billing: "Billing & Payments",
         account: "Account",
         settings: "Settings",
         help: "Help & Support",
@@ -4464,6 +4469,15 @@ $("#support-ticket-form").addEventListener("submit", submitSupportTicket);
 $("#refresh-support-tickets").addEventListener("click", loadSupportTickets);
 
 $("#new-bot-btn").addEventListener("click", () => {
+    $("#server-modal").classList.remove("hidden");
+});
+
+document.querySelector("[data-open-server-catalogue]")?.addEventListener("click", () => {
+    switchView("server-hosting");
+    closeMobileNav();
+});
+
+$("#server-hosting-create-free")?.addEventListener("click", () => {
     $("#server-modal").classList.remove("hidden");
 });
 
