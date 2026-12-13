@@ -347,7 +347,7 @@ async function finalizeContainer(botId, container) {
 
 async function startBotInternal(botId, ownerId) {
     const bot = await getOwnedBot(botId, ownerId);
-    const planResources = await resourceQuotaService.getRuntimeResourceLimits(bot.owner_id);
+    const planResources = await resourceQuotaService.getRuntimeResourceLimits(bot.owner_id, bot.id);
     const memoryLimit = planResources.memoryLimit || MEMORY_LIMIT;
     const cpuLimit = planResources.cpuLimit || CPU_LIMIT;
     validateResourceConfig(memoryLimit, cpuLimit);
