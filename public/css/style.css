@@ -5051,3 +5051,146 @@ html.reduce-motion *::after {
     .product-coming-soon { padding: 20px 16px; }
     .product-info-panel { padding: 15px; }
 }
+
+
+/* Phase 2: full server workspace and overview */
+#details-modal {
+    align-items: stretch;
+    padding: 16px;
+}
+#details-modal .details-card {
+    display: flex;
+    flex-direction: column;
+    width: min(1180px, 100%);
+    max-width: 1180px;
+    min-height: min(88vh, 960px);
+    max-height: calc(100vh - 32px);
+    overflow: hidden;
+    padding: clamp(18px, 2.5vw, 30px);
+}
+#details-modal .modal-heading { flex: 0 0 auto; }
+#details-modal .details-tabs {
+    flex: 0 0 auto;
+    overflow-x: auto;
+    padding-bottom: 8px;
+    scrollbar-width: thin;
+}
+#details-modal .detail-tab { white-space: nowrap; cursor: pointer; }
+#details-modal .details-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.server-overview { display: grid; gap: 22px; padding-bottom: 8px; }
+.server-overview-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+.server-overview-heading h2 { margin: 7px 0 5px; font-size: clamp(22px, 3vw, 30px); }
+.server-overview-heading p { margin: 0; }
+.server-overview-status { padding-top: 22px; }
+.server-overview-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+.server-overview-metric {
+    min-width: 0;
+    padding: 17px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--panel2);
+}
+.server-overview-metric > span,
+.server-overview-info-grid > div > span {
+    display: block;
+    color: var(--muted);
+    font-size: 11px;
+}
+.server-overview-metric > strong {
+    display: block;
+    margin: 9px 0;
+    font-size: clamp(18px, 2.5vw, 24px);
+    overflow-wrap: anywhere;
+}
+.server-overview-metric small { color: var(--muted); font-size: 10px; line-height: 1.5; }
+.server-overview-track {
+    height: 6px;
+    overflow: hidden;
+    border-radius: 99px;
+    background: var(--border);
+}
+.server-overview-track span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+}
+.server-overview-section {
+    padding: 19px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--panel);
+}
+.server-overview-section-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+.server-overview-section-heading h3 { margin: 0; font-size: 15px; }
+.server-overview-section-heading .muted { font-size: 11px; }
+.server-overview-info-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+}
+.server-overview-info-grid > div { min-width: 0; }
+.server-overview-info-grid strong {
+    display: block;
+    margin-top: 5px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+.server-overview-deployment {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--panel2);
+}
+.server-overview-deployment > div { display: grid; gap: 5px; min-width: 0; }
+.server-overview-deployment .muted { font-size: 11px; }
+.server-overview-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.server-overview-actions button { min-height: 40px; }
+.server-card-actions .primary,
+.bot-actions .primary { font-weight: 650; }
+@media (max-width: 700px) {
+    #details-modal { padding: 0; }
+    #details-modal .details-card {
+        width: 100%;
+        max-width: none;
+        min-height: 100vh;
+        min-height: 100dvh;
+        max-height: 100vh;
+        max-height: 100dvh;
+        border-radius: 0;
+        border: 0;
+        padding: 18px 14px;
+    }
+    .server-overview-metrics { grid-template-columns: 1fr; }
+    .server-overview-info-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .server-overview-section { padding: 15px; }
+    .server-overview-section-heading { align-items: flex-start; }
+    .server-overview-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .server-overview-actions button { width: 100%; padding-inline: 8px; }
+}
