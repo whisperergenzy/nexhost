@@ -906,7 +906,10 @@ function switchView(view) {
 
     if (view === "deployments") loadAllDeployments();
     if (view === "billing") loadBilling();
-    if (view === "server-hosting") loadServerBilling();
+    if (view === "server-hosting") loadServerBilling().catch(error => {
+        const target = $("#billing-server-product-list");
+        if (target) target.innerHTML = '<p class="muted">Unable to load premium server products: ' + escapeHTML(error.message) + '</p>';
+    });
     if (view === "help") loadSupportTickets();
     if (view === "owner") { loadOwnerDashboard(); loadPaymentReconciliation(); }
 
