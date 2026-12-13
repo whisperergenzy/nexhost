@@ -4,6 +4,7 @@ const crypto = require("node:crypto");
 
 const storage = require("../../storage/paths");
 const BOTS_DIR = storage.bots;
+const storageQuota = require("./server-storage-quota.service");
 const MAX_READ_SIZE = 1024 * 1024;
 const MAX_DOWNLOAD_SIZE = 20 * 1024 * 1024;
 
@@ -210,6 +211,7 @@ async function writeFile(botId, relative, content, createOnly = false) {
 
     if (createOnly) {
         const target = await newTarget(root, relative);
+        await storageQuota.assertProjectedStorage(botId, root, Buffer.byteLength(content, "utf8"));
         await fs.promises.writeFile(target, content, {
             encoding: "utf8",
             flag: "wx",
@@ -224,6 +226,13 @@ async function writeFile(botId, relative, content, createOnly = false) {
     if (!stat.isFile() || stat.isSymbolicLink()) {
         throw new Error("Not a regular file.");
     }
+
+    await storageQuota.assertProjectedStorage(
+        botId,
+        root,
+        Buffer.byteLength(content, "utf8"),
+        stat.size
+    );
 
     const temporary = path.join(
         path.dirname(target),
@@ -268,6 +277,8 @@ async function uploadFile(botId, directory, name, buffer) {
 
     const relative = path.posix.join(directory || "", name);
     const target = await newTarget(root, relative);
+
+    await storageQuota.assertProjectedStorage(botId, root, buffer.length);
 
     const handle = await fs.promises.open(target, "wx", 0o600);
     try {
