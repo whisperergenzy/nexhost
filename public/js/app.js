@@ -2393,8 +2393,8 @@ async function createServer(event) {
 
         if (freePlanLimitReached) {
             $("#server-modal").classList.add("hidden");
-            switchView("billing");
-            notify(error.message, "error");
+            switchView("server-hosting");
+            notify("Your Free Testing server allowance is used. Choose Premium Starter below to create another server. " + error.message, "error");
         } else {
             notify(error.message, "error");
         }
