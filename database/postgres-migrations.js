@@ -999,6 +999,38 @@ const MIGRATIONS = [
                 ON CONFLICT (id) DO NOTHING;
             `);
         }
+    },,
+
+    {
+        version: 33,
+        name: "publish Premium Server Levels 2 and 3",
+        async up(client) {
+            await client.query(`
+                INSERT INTO server_products
+                    (id, name, description, cpu_cores, memory_mb,
+                     included_storage_bytes, base_amount_minor, base_currency,
+                     billing_interval, is_active, sort_order)
+                VALUES
+                    ('premium-server-level-2', 'Premium Server Level 2',
+                     'For growing applications that need more processing power. Includes 2 vCPU, 2 GB RAM and 20 GB storage.',
+                     2, 2048, 21474836480, 200, 'USD', 'monthly', TRUE, 20),
+                    ('premium-server-level-3', 'Premium Server Level 3',
+                     'For demanding applications that need higher capacity. Includes 4 vCPU, 4 GB RAM and 40 GB storage.',
+                     4, 4096, 42949672960, 400, 'USD', 'monthly', TRUE, 30)
+                ON CONFLICT (id) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    description = EXCLUDED.description,
+                    cpu_cores = EXCLUDED.cpu_cores,
+                    memory_mb = EXCLUDED.memory_mb,
+                    included_storage_bytes = EXCLUDED.included_storage_bytes,
+                    base_amount_minor = EXCLUDED.base_amount_minor,
+                    base_currency = EXCLUDED.base_currency,
+                    billing_interval = EXCLUDED.billing_interval,
+                    is_active = TRUE,
+                    sort_order = EXCLUDED.sort_order,
+                    updated_at = CURRENT_TIMESTAMP;
+            `);
+        }
     },
 ];
 
