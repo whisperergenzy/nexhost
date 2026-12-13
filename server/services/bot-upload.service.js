@@ -8,6 +8,7 @@ const storage = require("../../storage/paths");
 const BOTS_DIR = storage.bots;
 const SNAPSHOTS_DIR = storage.snapshots;
 const { installDependencies } = require("./dependency-installer.service");
+const storageQuota = require("./server-storage-quota.service");
 
 const MAX_FILES = 500;
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
@@ -308,6 +309,7 @@ async function uploadBotArchive(bot, buffer, deployment, options = {}) {
 
     try {
         const result = await extractZip(buffer, staging, options);
+        await storageQuota.assertDirectoryWithinLimit(bot.id, staging);
 
         let selectedEntryFile = bot.entry_file;
         let entryPath = path.resolve(staging, selectedEntryFile);
@@ -391,6 +393,7 @@ async function uploadBotArchive(bot, buffer, deployment, options = {}) {
         const dependencyResult = options.installDependencies === false
             ? { installed: false, deferred: true, reason: "Dependency installation is deferred until the server is started." }
             : await installDependencies(target);
+        await storageQuota.assertDirectoryWithinLimit(bot.id, target);
 
         // The new deployment is ready. The old backup is no longer needed.
         if (backupCreated) {
@@ -473,6 +476,7 @@ async function restoreBotArchive(bot, buffer, options = {}) {
 
     try {
         const result = await extractZip(buffer, staging, options);
+        await storageQuota.assertDirectoryWithinLimit(bot.id, staging);
 
         const entryPath = path.resolve(staging, bot.entry_file);
         const entryRelative = path.relative(staging, entryPath);
@@ -504,6 +508,7 @@ async function restoreBotArchive(bot, buffer, options = {}) {
 
         // Reinstall dependencies at the permanent restored path.
         const dependencyResult = await installDependencies(target);
+        await storageQuota.assertDirectoryWithinLimit(bot.id, target);
 
         if (backupCreated) {
             await fs.promises.rm(backup, {
