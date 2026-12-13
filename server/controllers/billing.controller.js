@@ -88,6 +88,42 @@ async function createOrder(req, res) {
     }
 }
 
+
+async function createServerOrder(req, res) {
+    try {
+        const body = req.body || {};
+        const result = await billing.createServerOrder({
+            ownerId: req.user.id,
+            productId: body.productId,
+            serverName: body.serverName,
+            applicationType: body.applicationType,
+            runtime: body.runtime,
+            paymentMethod: body.paymentMethod,
+            countryCode: body.countryCode,
+            currency: body.currency,
+            idempotencyKey: body.idempotencyKey,
+            autoRenew: body.autoRenew === true
+        });
+        return res.status(202).json({
+            success: true,
+            order: result.order,
+            reused: result.reused,
+            checkout: {
+                available: false,
+                livePaymentsEnabled: false,
+                message: "Your server order is recorded. The server will be provisioned only after a payment provider verifies settlement."
+            }
+        });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[SERVER PURCHASE ORDER]", error.message);
+        return res.status(status).json({
+            success: false,
+            message: status >= 500 ? "Unable to create your server order." : error.message
+        });
+    }
+}
+
 async function listOrders(req, res) {
     try {
         const orders = await billing.listOrders(req.user.id);
@@ -194,8 +230,8 @@ async function setRegionalServerPrice(req, res) {
         const body = req.body || {};
         const price = await billing.setRegionalServerPrice({
             productId: req.params.productId, countryCode: body.countryCode,
-            currency: body.currency, amountMinor: body.amountMinor,
-            isActive: body.isActive !== false
+            currency: body.currency, paymentMethod: body.paymentMethod,
+            amountMinor: body.amountMinor, isActive: body.isActive !== false
         });
         return res.status(201).json({ success: true, price });
     } catch (error) {
@@ -261,8 +297,7 @@ async function cancelServerSubscription(req, res) {
     try {
         const subscription = await billing.cancelServerSubscription({
             ownerId: req.user.id,
-            serverId: req.params.serverId,
-            immediate: req.body?.immediate === true
+            serverId: req.params.serverId
         });
         return res.json({ success: true, subscription });
     } catch (error) {
@@ -330,4 +365,4 @@ async function requestRefund(req, res) {
     }
 }
 
-module.exports = { listPlans, createPlan, setPlanActive, createOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };
+module.exports = { listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };
