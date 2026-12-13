@@ -21,7 +21,7 @@ function quotaError(code, message) {
 }
 
 function resolveEntitlementLimits(entitlement, fallbackLimits) {
-    if (!entitlement) return { ...fallbackLimits, botsPerAccount: 2, runningPerAccount: 2, planId: null, planName: "Free", cpuLimit: 0.5, memoryLimitMb: 512 };
+    if (!entitlement) return { ...fallbackLimits, botsPerAccount: 2, runningPerAccount: 2, storageLimitBytes: 536870912, planId: null, planName: "Free", cpuLimit: 0.5, memoryLimitMb: 512 };
     if (entitlement.subscription_inactive) {
         return {
             botsPerAccount: 0,
@@ -32,7 +32,8 @@ function resolveEntitlementLimits(entitlement, fallbackLimits) {
             provisioningEnabled: false,
             subscriptionInactive: true,
             cpuLimit: 0,
-            memoryLimitMb: 0
+            memoryLimitMb: 0,
+            storageLimitBytes: 0
         };
     }
     const features = entitlement.features && typeof entitlement.features === "object"
@@ -46,7 +47,8 @@ function resolveEntitlementLimits(entitlement, fallbackLimits) {
         planName: entitlement.plan_name,
         provisioningEnabled: features.provisioning_enabled !== false,
         cpuLimit: Number.isFinite(Number(features.cpu_limit)) ? Number(features.cpu_limit) : null,
-        memoryLimitMb: Number.isFinite(Number(features.memory_limit_mb)) ? Number(features.memory_limit_mb) : null
+        memoryLimitMb: Number.isFinite(Number(features.memory_limit_mb)) ? Number(features.memory_limit_mb) : null,
+        storageLimitBytes: Number.isFinite(Number(entitlement.storage_limit_bytes)) ? Number(entitlement.storage_limit_bytes) : 0
     };
 }
 
