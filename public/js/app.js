@@ -1347,10 +1347,13 @@ async function createServerPurchase(productId) {
         const order = result.order || {};
         const panel = $("#billing-server-order-result");
         if (panel) {
-            panel.innerHTML = '<strong>Server order recorded — payment is not available yet.</strong><p>Order reference: <code>' + escapeHTML(order.id || "unavailable") + '</code></p><p>Server: ' + escapeHTML(order.plan_name || product.name) + ' · ' + escapeHTML(billingMoney(order.amount_minor, order.currency)) + '</p><p>' + escapeHTML(result.checkout?.message || "The server will be provisioned only after verified payment settlement.") + '</p>';
+            panel.innerHTML = '<strong>Server order recorded — payment is not available yet.</strong><p>Order reference: <code>' + escapeHTML(order.id || "unavailable") + '</code></p><p>Server: ' + escapeHTML(order.plan_name || product.name) + ' · ' + escapeHTML(billingMoney(order.amount_minor, order.currency)) + '</p><p>Payment status: Pending — no payment was taken.</p><p>' + escapeHTML(result.checkout?.message || "The server will be provisioned only after verified payment settlement.") + '</p><button id="server-purchase-another" class="primary-btn" type="button">Choose another server</button>';
             panel.classList.remove("hidden");
-            panel.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
         }
+        $("#server-purchase-config")?.classList.add("hidden");
+        selectedServerProductId = null;
+        renderServerProducts();
+        panel?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
         serverPurchaseIdempotency = null;
         serverPurchaseSignature = "";
         notify("Server order recorded. No payment was taken and no server has been provisioned.");
@@ -1575,6 +1578,16 @@ document.addEventListener("click", async event => {
         return;
     }
     if (event.target.closest("#server-purchase-cancel")) { clearServerProductSelection(); return; }
+    if (event.target.closest("#server-purchase-another")) {
+        $("#billing-server-order-result")?.classList.add("hidden");
+        $("#billing-server-order-result").innerHTML = "";
+        $("#server-purchase-name").value = "";
+        $("#server-purchase-config")?.classList.add("hidden");
+        selectedServerProductId = null;
+        renderServerProducts();
+        $("#server-catalogue-heading")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+        return;
+    }
     const renewToggle = event.target.closest("[data-server-auto-renew]");
     if (renewToggle) await updateServerAutoRenew(renewToggle.dataset.serverAutoRenew, renewToggle.checked, renewToggle);
 });
