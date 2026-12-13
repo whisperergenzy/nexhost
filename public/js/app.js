@@ -864,7 +864,7 @@ $("#command-palette")?.addEventListener("click", event => {
 
 
 function switchView(view) {
-    const allowedViews = ["overview", "bots", "deployments", "billing", "account", "settings", "help", "owner"];
+    const allowedViews = ["overview", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
 
     if (!allowedViews.includes(view)) view = "overview";
     if (view === "owner" && currentUser?.role !== "admin") view = "overview";
