@@ -906,6 +906,7 @@ function switchView(view) {
 
     if (view === "deployments") loadAllDeployments();
     if (view === "billing") loadBilling();
+    if (view === "server-hosting") loadServerBilling();
     if (view === "help") loadSupportTickets();
     if (view === "owner") { loadOwnerDashboard(); loadPaymentReconciliation(); }
 
@@ -4579,10 +4580,6 @@ $("#create-server-form").addEventListener("submit", createServer);
 $("#connect-github-form").addEventListener("submit", connectGitHubSource);
 $("#support-ticket-form").addEventListener("submit", submitSupportTicket);
 $("#refresh-support-tickets").addEventListener("click", loadSupportTickets);
-
-$("#new-bot-btn").addEventListener("click", () => {
-    $("#server-modal").classList.remove("hidden");
-});
 
 document.querySelector("[data-open-server-catalogue]")?.addEventListener("click", () => {
     switchView("server-hosting");
