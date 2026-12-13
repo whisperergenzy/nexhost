@@ -145,7 +145,7 @@ async function getRuntimeResourceLimits(ownerId, botId = null) {
              JOIN server_subscriptions ss ON ss.server_id=s.id AND ss.user_id=s.owner_id
              JOIN server_products p ON p.id=ss.product_id
              WHERE s.bot_id=$1 AND s.owner_id=$2
-               AND ss.status IN ('active','grace_period')
+               AND ss.status IN ('active','past_due','grace_period')
                AND (ss.current_period_end IS NULL OR ss.current_period_end>CURRENT_TIMESTAMP
                     OR ss.grace_period_end>CURRENT_TIMESTAMP)
              ORDER BY ss.created_at DESC LIMIT 1\`,
