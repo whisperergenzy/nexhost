@@ -397,8 +397,29 @@
                     <span id="billing-subscription-status" class="billing-status-pill">Loading</span>
                 </div>
 
+                <div class="panel billing-server-purchase">
+                    <div class="billing-section-heading">
+                        <div><h3>Premium servers</h3><p class="muted">Each premium server has its own monthly subscription, resources and renewal setting.</p></div>
+                    </div>
+                    <div class="billing-purchase-fields">
+                        <label>Server name<input id="server-purchase-name" type="text" minlength="3" maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9 _-]{2,47}" placeholder="My application server" required></label>
+                        <label>Application type<select id="server-purchase-app"><option value="bot">Bot</option><option value="web">Website</option><option value="api">API</option><option value="other">Other</option></select></label>
+                        <label>Runtime<select id="server-purchase-runtime"><option value="node">Node.js</option><option value="python">Python</option></select></label>
+                        <label>Country code<input id="server-purchase-country" type="text" value="CM" maxlength="2" pattern="[A-Za-z]{2}" autocomplete="country" required></label>
+                        <label>Payment method<select id="server-purchase-method"><option value="mtn_momo">MTN Mobile Money</option><option value="orange_money">Orange Money</option><option value="bank" selected>Bank transfer</option><option value="crypto">Cryptocurrency</option></select></label>
+                        <label class="billing-auto-renew-choice"><input id="server-purchase-auto-renew" type="checkbox"> Enable automatic renewal (optional)</label>
+                    </div>
+                    <p id="server-purchase-currency-note" class="muted">Prices are shown in USD for the selected payment method. XAF appears only for MTN or Orange Money in Cameroon.</p>
+                    <div id="billing-server-product-list" class="billing-plan-grid" aria-live="polite"><p class="muted">Loading premium server products…</p></div>
+                    <div id="billing-server-order-result" class="billing-instruction-callout hidden" role="status" aria-live="polite"></div>
+                </div>
+                <div class="panel billing-server-subscriptions">
+                    <div class="billing-section-heading"><div><h3>Your server subscriptions</h3><p class="muted">Manage automatic renewal separately for each server.</p></div></div>
+                    <div id="billing-server-subscription-list" aria-live="polite"><p class="muted">Loading server subscriptions…</p></div>
+                </div>
+
                 <div class="billing-section-heading">
-                    <div><h3>Available plans</h3><p class="muted">Prices and limits are controlled by NEXHOST administrators.</p></div>
+                    <div><h3>Account plans</h3><p class="muted">Legacy account-level plans and Free Testing information.</p></div>
                 </div>
                 <div id="billing-plan-list" class="billing-plan-grid" aria-live="polite">
                     <p class="muted">Loading plans…</p>

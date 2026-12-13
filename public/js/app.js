@@ -1211,6 +1211,132 @@ let billingPlans = [];
 let billingOrders = [];
 let billingSubscription = null;
 let selectedBillingOrder = null;
+let billingServerProducts = [];
+let billingServerSubscriptions = [];
+let serverPurchaseIdempotency = null;
+let serverPurchaseSignature = "";
+let serverPurchaseBusy = false;
+
+function serverPurchaseSelection() {
+    const country = ($("#server-purchase-country")?.value || "CM").trim().toUpperCase();
+    const method = $("#server-purchase-method")?.value || "bank";
+    const currency = country === "CM" && ["mtn_momo", "orange_money"].includes(method) ? "XAF" : "USD";
+    return { country, method, currency };
+}
+
+function serverPurchaseKey(signature) {
+    if (serverPurchaseSignature !== signature || !serverPurchaseIdempotency) {
+        serverPurchaseSignature = signature;
+        serverPurchaseIdempotency = (globalThis.crypto?.randomUUID?.() || ("nexhost-" + Date.now() + "-" + Math.random().toString(36).slice(2))).replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 128);
+    }
+    return serverPurchaseIdempotency;
+}
+
+function renderServerProducts() {
+    const target = $("#billing-server-product-list");
+    if (!target) return;
+    if (!billingServerProducts.length) {
+        target.innerHTML = '<div class="panel billing-empty"><strong>No premium server products are available for this payment selection.</strong><p class="muted">NEXHOST administrators must publish a product and configure a matching regional price before it can be ordered.</p></div>';
+        return;
+    }
+    target.innerHTML = billingServerProducts.map(product => {
+        const cpu = Number(product.cpu_cores);
+        const memory = Number(product.memory_mb);
+        const storage = Number(product.included_storage_bytes);
+        const features = [];
+        if (Number.isFinite(cpu)) features.push(cpu + " vCPU");
+        if (Number.isFinite(memory)) features.push(formatUsageBytes(memory * 1024 * 1024) + " RAM");
+        if (Number.isFinite(storage)) features.push(formatUsageBytes(storage) + " included storage");
+        return '<article class="panel billing-plan-card"><span class="eyebrow">PER-SERVER · MONTHLY</span><h3>' + escapeHTML(product.name) + '</h3><p class="muted">' + escapeHTML(product.description || "") + '</p><strong class="billing-plan-price">' + escapeHTML(billingMoney(product.amount_minor, product.currency)) + '</strong><span class="billing-plan-interval">per server / month</span><ul>' + features.map(x => '<li>' + escapeHTML(x) + '</li>').join("") + '</ul><button class="primary-btn" type="button" data-server-product="' + escapeHTML(product.id) + '"' + (serverPurchaseBusy ? ' disabled' : '') + '>Create server order</button></article>';
+    }).join("");
+}
+
+function renderServerSubscriptions() {
+    const target = $("#billing-server-subscription-list");
+    if (!target) return;
+    if (!billingServerSubscriptions.length) {
+        target.innerHTML = '<p class="muted">No paid server subscriptions yet. Your Free Testing servers remain separate from premium server billing.</p>';
+        return;
+    }
+    target.innerHTML = billingServerSubscriptions.map(subscription => {
+        const end = subscription.current_period_end ? new Date(subscription.current_period_end).toLocaleDateString() : "—";
+        const renewal = subscription.auto_renew ? "Automatic renewal on" : "Automatic renewal off";
+        return '<article class="billing-server-subscription-row"><div><strong>' + escapeHTML(subscription.server_name || "Server") + '</strong><p class="muted">' + escapeHTML(subscription.product_name || subscription.product_id) + ' · ' + escapeHTML(billingMoney(subscription.amount_minor, subscription.currency)) + ' · ' + escapeHTML(subscription.status) + '</p><p class="muted">Paid through ' + escapeHTML(end) + ' · ' + renewal + (subscription.cancel_at_period_end ? ' · Cancels at period end' : '') + '</p></div><label class="billing-renew-toggle"><input type="checkbox" data-server-auto-renew="' + escapeHTML(subscription.server_id) + '"' + (subscription.auto_renew ? ' checked' : '') + '> Auto-renew</label></article>';
+    }).join("");
+}
+
+async function loadServerBilling() {
+    const selection = serverPurchaseSelection();
+    const note = $("#server-purchase-currency-note");
+    if (note) note.textContent = "Prices are shown in " + selection.currency + ". XAF is available only for MTN or Orange Money in Cameroon.";
+    const params = new URLSearchParams({ country: selection.country, currency: selection.currency, method: selection.method });
+    const [products, subscriptions] = await Promise.all([
+        api("/billing/server-products?" + params.toString()),
+        api("/billing/server-subscriptions")
+    ]);
+    billingServerProducts = Array.isArray(products.products) ? products.products : [];
+    billingServerSubscriptions = Array.isArray(subscriptions.subscriptions) ? subscriptions.subscriptions : [];
+    renderServerProducts();
+    renderServerSubscriptions();
+}
+
+async function createServerPurchase(productId) {
+    if (serverPurchaseBusy) return;
+    const product = billingServerProducts.find(item => item.id === productId);
+    const name = ($("#server-purchase-name")?.value || "").trim();
+    const applicationType = $("#server-purchase-app")?.value || "bot";
+    const runtime = $("#server-purchase-runtime")?.value || "node";
+    const selection = serverPurchaseSelection();
+    const autoRenew = $("#server-purchase-auto-renew")?.checked === true;
+    if (!product) return;
+    if (!/^[A-Za-z0-9][A-Za-z0-9 _-]{2,47}$/.test(name)) {
+        notify("Enter a server name between 3 and 48 characters. Use letters, numbers, spaces, underscores or hyphens.", "error");
+        $("#server-purchase-name")?.focus();
+        return;
+    }
+    if (!/^[A-Z]{2}$/.test(selection.country)) {
+        notify("Enter a valid two-letter country code.", "error");
+        return;
+    }
+    const payload = { productId, serverName: name, applicationType, runtime, paymentMethod: selection.method, countryCode: selection.country, currency: selection.currency, autoRenew };
+    const signature = JSON.stringify(payload);
+    const idempotencyKey = serverPurchaseKey(signature);
+    serverPurchaseBusy = true;
+    renderServerProducts();
+    try {
+        const result = await api("/billing/server-orders", { method: "POST", body: { ...payload, idempotencyKey } });
+        const order = result.order || {};
+        const panel = $("#billing-server-order-result");
+        if (panel) {
+            panel.innerHTML = '<strong>Server order recorded — payment is not available yet.</strong><p>Order reference: <code>' + escapeHTML(order.id || "unavailable") + '</code></p><p>Server: ' + escapeHTML(order.plan_name || product.name) + ' · ' + escapeHTML(billingMoney(order.amount_minor, order.currency)) + '</p><p>' + escapeHTML(result.checkout?.message || "The server will be provisioned only after verified payment settlement.") + '</p>';
+            panel.classList.remove("hidden");
+            panel.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+        }
+        serverPurchaseIdempotency = null;
+        serverPurchaseSignature = "";
+        notify("Server order recorded. No payment was taken and no server has been provisioned.");
+    } catch (error) {
+        notify(error.message || "Unable to create server order.", "error");
+    } finally {
+        serverPurchaseBusy = false;
+        renderServerProducts();
+    }
+}
+
+async function updateServerAutoRenew(serverId, enabled, checkbox) {
+    if (!serverId) return;
+    checkbox.disabled = true;
+    try {
+        await api("/billing/servers/" + encodeURIComponent(serverId) + "/auto-renew", { method: "PATCH", body: { enabled } });
+        notify(enabled ? "Automatic renewal enabled for this server." : "Automatic renewal disabled for this server.");
+        await loadServerBilling();
+    } catch (error) {
+        checkbox.checked = !enabled;
+        notify(error.message || "Unable to update automatic renewal.", "error");
+        checkbox.disabled = false;
+    }
+}
+
 
 function billingMoney(amount, currency) {
     const value = Number(amount);
@@ -1336,6 +1462,7 @@ async function loadBilling() {
         const [plans, orders, subscription] = await Promise.all([
             api("/billing/plans"), api("/billing/orders"), api("/billing/subscription")
         ]);
+        await loadServerBilling();
         billingPlans = Array.isArray(plans.plans) ? plans.plans : [];
         billingOrders = Array.isArray(orders.orders) ? orders.orders : [];
         billingSubscription = subscription.subscription || null;
@@ -1399,7 +1526,20 @@ document.addEventListener("click", async event => {
         return;
     }
     const billingOrder = event.target.closest("[data-billing-order]");
-    if (billingOrder) await createBillingOrder(billingOrder.dataset.billingOrder);
+    if (billingOrder) { await createBillingOrder(billingOrder.dataset.billingOrder); return; }
+    const serverProduct = event.target.closest("[data-server-product]");
+    if (serverProduct) { await createServerPurchase(serverProduct.dataset.serverProduct); return; }
+    const renewToggle = event.target.closest("[data-server-auto-renew]");
+    if (renewToggle) await updateServerAutoRenew(renewToggle.dataset.serverAutoRenew, renewToggle.checked, renewToggle);
+});
+
+document.addEventListener("change", async event => {
+    if (event.target.matches("#server-purchase-method, #server-purchase-country")) {
+        serverPurchaseIdempotency = null;
+        serverPurchaseSignature = "";
+        try { await loadServerBilling(); }
+        catch (error) { const target = $("#billing-server-product-list"); if (target) target.innerHTML = '<p class="muted">Unable to load server products: ' + escapeHTML(error.message) + '</p>'; }
+    }
 });
 
 

@@ -4926,3 +4926,16 @@ html.reduce-motion *::after {
 .owner-actions select{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:9px;font:inherit;font-size:12px}
 #payment-reconciliation-list code{font-size:10px;overflow-wrap:anywhere}
 @media(max-width:700px){.owner-actions{width:100%}.owner-actions select{flex:1;min-width:110px}}
+
+
+/* Per-server billing and purchase controls */
+.billing-purchase-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:18px 0}
+.billing-purchase-fields>label{display:flex;flex-direction:column;gap:7px;color:var(--text,#e8edf7);font-size:.9rem}
+.billing-purchase-fields input:not([type=checkbox]),.billing-purchase-fields select{width:100%;min-height:42px;padding:10px 12px;border:1px solid var(--border,#293449);border-radius:10px;background:var(--panel2,#151e30);color:inherit}
+.billing-purchase-fields .billing-auto-renew-choice{flex-direction:row;align-items:center;grid-column:1/-1}
+.billing-server-subscriptions{margin-top:18px}
+.billing-server-subscription-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--border,#293449)}
+.billing-server-subscription-row:last-child{border-bottom:0}
+.billing-server-subscription-row p{margin:5px 0}
+.billing-renew-toggle{display:flex;align-items:center;gap:8px;white-space:nowrap}
+@media(max-width:560px){.billing-server-subscription-row{align-items:flex-start;flex-direction:column}.billing-renew-toggle{white-space:normal}}
