@@ -999,8 +999,7 @@ const MIGRATIONS = [
                 ON CONFLICT (id) DO NOTHING;
             `);
         }
-    },,
-
+    },
     {
         version: 33,
         name: "publish Premium Server Levels 2 and 3",
