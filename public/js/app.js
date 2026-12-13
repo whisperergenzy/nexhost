@@ -51,6 +51,17 @@ function notify(message, type = "success", category = "general") {
     toastTimer = setTimeout(() => toast.classList.remove("show"), 3200);
 }
 
+function notifyPersistent(message) {
+    const toast = $("#toast");
+    toast.className = "toast toast-error toast-persistent";
+    toast.innerHTML = '<span class="toast-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 7v6m0 4h.01"/><circle cx="12" cy="12" r="9"/></svg></span><span class="toast-message"></span><button class="toast-dismiss" id="toast-dismiss" type="button" aria-label="Dismiss notification" title="Dismiss">×</button>';
+    toast.querySelector(".toast-message").textContent = message;
+    toast.setAttribute("role", "alert");
+    toast.setAttribute("aria-live", "assertive");
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+}
+
 async function api(path, options = {}) {
     const headers = new Headers(options.headers || {});
 
@@ -1552,6 +1563,12 @@ async function createBillingOrder(planId) {
 }
 
 document.addEventListener("click", async event => {
+    if (event.target.closest("#toast-dismiss")) {
+        const toast = $("#toast");
+        toast?.classList.remove("show", "toast-persistent");
+        toast?.removeAttribute("role");
+        return;
+    }
     if (event.target.closest("#refresh-billing-btn")) {
         await loadBilling();
         return;
@@ -2443,7 +2460,7 @@ async function createServer(event) {
         if (freePlanLimitReached) {
             $("#server-modal").classList.add("hidden");
             switchView("server-hosting");
-            notify("Your Free Testing server allowance is used. Choose Premium Starter below to create another server. " + error.message, "error");
+            notifyPersistent("Your Free Testing server allowance is used. Choose Premium Starter below to create another server. " + error.message);
         } else {
             notify(error.message, "error");
         }
