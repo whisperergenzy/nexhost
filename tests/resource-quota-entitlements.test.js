@@ -16,7 +16,8 @@ test("accounts without an active subscription retain local development quotas", 
         planId: null,
         planName: "Free",
         cpuLimit: 0.5,
-        memoryLimitMb: 512
+        memoryLimitMb: 512,
+        storageLimitBytes: 536870912
     });
 });
 
@@ -26,6 +27,7 @@ test("active subscription limits replace account defaults but preserve platform 
         plan_name: "Starter",
         server_limit: 4,
         running_server_limit: 2,
+        storage_limit_bytes: 10737418240,
         features: { provisioning_enabled: true }
     }, fallback), {
         botsPerAccount: 4,
@@ -35,7 +37,8 @@ test("active subscription limits replace account defaults but preserve platform 
         planName: "Starter",
         provisioningEnabled: true,
         cpuLimit: null,
-        memoryLimitMb: null
+        memoryLimitMb: null,
+        storageLimitBytes: 10737418240
     });
 });
 
