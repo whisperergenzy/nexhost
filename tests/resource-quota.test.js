@@ -74,6 +74,7 @@ test("accounts without a subscription receive the two-server free allowance", ()
     assert.equal(limits.runningPerAccount, 2);
     assert.equal(limits.cpuLimit, 0.5);
     assert.equal(limits.memoryLimitMb, 512);
+    assert.equal(limits.storageLimitBytes, 536870912);
 });
 
 test("plan entitlements expose CPU and memory caps", () => {
@@ -82,9 +83,11 @@ test("plan entitlements expose CPU and memory caps", () => {
         plan_name: "Free Testing",
         server_limit: 2,
         running_server_limit: 2,
+        storage_limit_bytes: "536870912",
         features: { provisioning_enabled: true, cpu_limit: 0.5, memory_limit_mb: 512 }
     }, { botsPerAccount: 5, runningPerAccount: 3, runningPlatform: 100 });
     assert.equal(limits.provisioningEnabled, true);
     assert.equal(limits.cpuLimit, 0.5);
     assert.equal(limits.memoryLimitMb, 512);
+    assert.equal(limits.storageLimitBytes, 536870912);
 });
