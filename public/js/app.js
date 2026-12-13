@@ -1104,7 +1104,14 @@ function renderUsage() {
     const runningLimit = Number(limits.running) || 0;
     const serverPercent = serverLimit ? Math.min(100, usage.servers / serverLimit * 100) : 0;
     const runningPercent = runningLimit ? Math.min(100, usage.running / runningLimit * 100) : 0;
-    const storageLabel = usage.storageBytes == null ? "Not available" : formatUsageBytes(usage.storageBytes);
+    const storageUsedLabel = usage.storageBytes == null ? "Not available" : formatUsageBytes(usage.storageBytes);
+    const storageLimit = Number(limits.storageBytes) || 0;
+    const storageLabel = storageLimit
+        ? storageUsedLabel + " / " + formatUsageBytes(storageLimit)
+        : storageUsedLabel;
+    const storagePercent = storageLimit && usage.storageBytes != null
+        ? Math.min(100, Number(usage.storageBytes) / storageLimit * 100)
+        : 0;
     const storageDetail = usage.storageBytes == null
         ? "Storage measurement is not available yet"
         : "Measured across " + usage.storageMeasuredServers + " of " + usage.servers + " servers";
@@ -1131,6 +1138,7 @@ function renderUsage() {
         <article class="usage-limit-card">
             <div class="usage-limit-card-top"><span>Storage used</span><span class="usage-limit-icon">▱</span></div>
             <strong class="usage-limit-value">${escapeHTML(storageLabel)}</strong>
+            ${storageLimit ? `<div class="usage-limit-bar"><span style="width:${storagePercent.toFixed(1)}%"></span></div>` : ""}
             <p>${escapeHTML(storageDetail)}</p>
         </article>
         <article class="usage-limit-card">
@@ -1143,7 +1151,7 @@ function renderUsage() {
     const footnote = $("#usage-limits-footnote");
     if (footnote) {
         const sampledAt = usage.sampledAt ? new Date(usage.sampledAt) : null;
-        footnote.textContent = "Account limits reflect the current NEXHOST per-account configuration. Storage is measured from managed application files; no storage quota is currently enforced." +
+        footnote.textContent = "Server, running and storage allowances reflect your current account plan. Storage is measured from managed application files." +
             (sampledAt && !Number.isNaN(sampledAt.getTime()) ? " Last sampled " + sampledAt.toLocaleTimeString() + "." : "");
     }
 }
