@@ -165,7 +165,7 @@
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
                         <span id="notification-unread-badge" class="notification-unread-badge hidden">0</span>
                     </button>
-                    <button id="new-bot-btn" class="primary-btn">+ Create Server</button>
+                    
                 </div>
             </header>
 
@@ -398,8 +398,33 @@
                 </div>
 
                 <div class="panel billing-server-purchase">
-                    <div class="billing-section-heading">
-                        <div><h3>Premium servers</h3><p class="muted">Each premium server has its own monthly subscription, resources and renewal setting.</p></div>
+                    <div class="billing-section-heading billing-server-purchase-heading">
+                        <div><h3>Choose your server level</h3><p class="muted">Start with Free Trial or choose a Premium server. Each Premium server has its own monthly subscription.</p></div>
+                        <button id="new-bot-btn" class="primary-btn" type="button">+ Create a Server</button>
+                    </div>
+                    <div class="server-level-grid" aria-label="Server levels">
+                        <article class="server-level-card server-level-free">
+                            <span class="eyebrow">FREE TRIAL</span><h4>Free Trial</h4>
+                            <p class="muted">Try NEXHOST with up to 2 servers.</p>
+                            <ul><li>Up to 2 total servers</li><li>Up to 2 running servers</li><li>0.5 vCPU per server</li><li>512 MB RAM per server</li></ul>
+                            <span class="server-level-note">Included with your Free Testing tier</span>
+                        </article>
+                        <article class="server-level-card server-level-premium">
+                            <span class="eyebrow">PREMIUM SERVER · LEVEL 1</span><h4>Starter</h4>
+                            <p class="muted">Entry-level paid resources for a single server.</p>
+                            <ul><li>1 vCPU</li><li>1 GB RAM</li><li>10 GB included storage</li><li>$1 USD per server / month</li></ul>
+                            <span class="server-level-note">Order availability depends on your selected payment option.</span>
+                        </article>
+                        <article class="server-level-card server-level-upcoming">
+                            <span class="eyebrow">UPCOMING</span><h4>Premium Server · Level 2</h4>
+                            <p class="muted">More CPU, memory and storage as NEXHOST grows.</p>
+                            <span class="server-level-note">Coming in a future release</span>
+                        </article>
+                        <article class="server-level-card server-level-upcoming">
+                            <span class="eyebrow">UPCOMING</span><h4>Premium Server · Level 3</h4>
+                            <p class="muted">Higher-capacity hosting for larger workloads.</p>
+                            <span class="server-level-note">Coming in a future release</span>
+                        </article>
                     </div>
                     <div class="billing-purchase-fields">
                         <label>Server name<input id="server-purchase-name" type="text" minlength="3" maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9 _-]{2,47}" placeholder="My application server" required></label>

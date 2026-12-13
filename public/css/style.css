@@ -4939,3 +4939,16 @@ html.reduce-motion *::after {
 .billing-server-subscription-row p{margin:5px 0}
 .billing-renew-toggle{display:flex;align-items:center;gap:8px;white-space:nowrap}
 @media(max-width:560px){.billing-server-subscription-row{align-items:flex-start;flex-direction:column}.billing-renew-toggle{white-space:normal}}
+
+
+/* Server level choices beside the server creation action */
+.billing-server-purchase-heading{align-items:center}
+.server-level-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:16px 0 20px}
+.server-level-card{display:flex;flex-direction:column;align-items:flex-start;min-width:0;padding:16px;border:1px solid var(--border);border-radius:13px;background:var(--panel2)}
+.server-level-card h4{margin:9px 0 5px;font-size:16px}
+.server-level-card p{margin:0 0 10px;font-size:12px;line-height:1.55}
+.server-level-card ul{margin:6px 0 14px;padding-left:18px;color:var(--muted);font-size:11px;line-height:1.9}
+.server-level-note{margin-top:auto;color:var(--muted);font-size:10px;line-height:1.5}
+.server-level-premium{border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}
+.server-level-upcoming{opacity:.72;border-style:dashed}
+@media(max-width:600px){.billing-server-purchase-heading{align-items:flex-start;flex-direction:column}.billing-server-purchase-heading #new-bot-btn{width:100%}.server-level-grid{grid-template-columns:1fr}}

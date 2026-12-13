@@ -1247,7 +1247,7 @@ function renderServerProducts() {
         if (Number.isFinite(cpu)) features.push(cpu + " vCPU");
         if (Number.isFinite(memory)) features.push(formatUsageBytes(memory * 1024 * 1024) + " RAM");
         if (Number.isFinite(storage)) features.push(formatUsageBytes(storage) + " included storage");
-        return '<article class="panel billing-plan-card"><span class="eyebrow">PER-SERVER · MONTHLY</span><h3>' + escapeHTML(product.name) + '</h3><p class="muted">' + escapeHTML(product.description || "") + '</p><strong class="billing-plan-price">' + escapeHTML(billingMoney(product.amount_minor, product.currency)) + '</strong><span class="billing-plan-interval">per server / month</span><ul>' + features.map(x => '<li>' + escapeHTML(x) + '</li>').join("") + '</ul><button class="primary-btn" type="button" data-server-product="' + escapeHTML(product.id) + '"' + (serverPurchaseBusy ? ' disabled' : '') + '>Create server order</button></article>';
+        return '<article class="panel billing-plan-card"><span class="eyebrow">PREMIUM SERVER · LEVEL 1</span><h3>' + escapeHTML(product.name) + '</h3><p class="muted">' + escapeHTML(product.description || "") + '</p><strong class="billing-plan-price">' + escapeHTML(billingMoney(product.amount_minor, product.currency)) + '</strong><span class="billing-plan-interval">per server / month</span><ul>' + features.map(x => '<li>' + escapeHTML(x) + '</li>').join("") + '</ul><button class="primary-btn" type="button" data-server-product="' + escapeHTML(product.id) + '"' + (serverPurchaseBusy ? ' disabled' : '') + '>Create server order</button></article>';
     }).join("");
 }
 
