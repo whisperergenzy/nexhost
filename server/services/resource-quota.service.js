@@ -180,54 +180,55 @@ async function getRuntimeResourceLimits(ownerId, botId = null) {
 async function reserveBotStart(botId, ownerId) {
     const { withTransaction } = require("../../database/postgres");
     const fallbackLimits = getLimits();
-
     return withTransaction(async client => {
-        // Serialize starts platform-wide so account and global counts cannot
-        // both pass concurrently and exceed their configured limits.
         await client.query("SELECT pg_advisory_xact_lock(721, 1)");
         await assertAccountActive(client, ownerId);
-        const entitlement = await getAccountEntitlement(client, ownerId);
-        const limits = resolveEntitlementLimits(entitlement, fallbackLimits);
-        await assertProvisioningEnabled(limits);
-
         const botResult = await client.query(
-            "SELECT id FROM bots WHERE id = $1 AND owner_id = $2 FOR UPDATE",
+            "SELECT id FROM bots WHERE id=$1 AND owner_id=$2 FOR UPDATE",
             [botId, ownerId]
         );
         if (!botResult.rows[0]) throw new Error("Bot not found.");
-
         const existing = await client.query(
-            "SELECT state FROM bot_runtime_reservations WHERE bot_id = $1",
+            "SELECT state FROM bot_runtime_reservations WHERE bot_id=$1",
             [botId]
         );
-        if (existing.rows[0]) {
-            throw quotaError("BOT_ALREADY_RESERVED", "Bot is already starting or running.");
-        }
+        if (existing.rows[0]) throw quotaError("BOT_ALREADY_RESERVED", "Bot is already starting or running.");
 
-        const accountCount = await client.query(
-            "SELECT COUNT(*)::integer AS total FROM bot_runtime_reservations WHERE owner_id = $1",
-            [ownerId]
+        const serverEntitlement = await client.query(
+            \`SELECT ss.id FROM servers s
+             JOIN server_subscriptions ss ON ss.server_id=s.id AND ss.user_id=s.owner_id
+             WHERE s.bot_id=$1 AND s.owner_id=$2
+               AND ((ss.status='active' AND (ss.current_period_end IS NULL OR ss.current_period_end>CURRENT_TIMESTAMP))
+                    OR (ss.status IN ('past_due','grace_period') AND ss.grace_period_end>CURRENT_TIMESTAMP))
+             ORDER BY ss.created_at DESC LIMIT 1 FOR SHARE OF ss\`,
+            [botId, ownerId]
         );
-        if (accountCount.rows[0].total >= limits.runningPerAccount) {
-            throw quotaError(
-                "BOT_RUNNING_ACCOUNT_LIMIT",
-                `Your ${limits.planName ? `${limits.planName} plan` : "account"} can run up to ${limits.runningPerAccount} servers at once.`
+        const individuallyPaid = serverEntitlement.rowCount > 0;
+        let limits;
+        if (individuallyPaid) {
+            limits = { runningPlatform: fallbackLimits.runningPlatform };
+        } else {
+            const entitlement = await getAccountEntitlement(client, ownerId);
+            limits = resolveEntitlementLimits(entitlement, fallbackLimits);
+            await assertProvisioningEnabled(limits);
+            const accountCount = await client.query(
+                "SELECT COUNT(*)::integer AS total FROM bot_runtime_reservations WHERE owner_id=$1",
+                [ownerId]
             );
+            if (accountCount.rows[0].total >= limits.runningPerAccount) {
+                throw quotaError(
+                    "BOT_RUNNING_ACCOUNT_LIMIT",
+                    \`Your \${limits.planName ? \`\${limits.planName} plan\` : "account"} can run up to \${limits.runningPerAccount} servers at once.\`
+                );
+            }
         }
-
-        const platformCount = await client.query(
-            "SELECT COUNT(*)::integer AS total FROM bot_runtime_reservations"
-        );
+        const platformCount = await client.query("SELECT COUNT(*)::integer AS total FROM bot_runtime_reservations");
         if (platformCount.rows[0].total >= limits.runningPlatform) {
-            throw quotaError(
-                "BOT_RUNNING_PLATFORM_LIMIT",
-                "The platform has reached its running-server capacity. Please try again later."
-            );
+            throw quotaError("BOT_RUNNING_PLATFORM_LIMIT", "The platform has reached its running-server capacity. Please try again later.");
         }
-
         await client.query(
-            `INSERT INTO bot_runtime_reservations (bot_id, owner_id, state)
-             VALUES ($1, $2, 'starting')`,
+            \`INSERT INTO bot_runtime_reservations (bot_id,owner_id,state)
+             VALUES ($1,$2,'starting')\`,
             [botId, ownerId]
         );
     });
