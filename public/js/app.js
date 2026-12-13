@@ -1226,6 +1226,7 @@ let billingServerSubscriptions = [];
 let serverPurchaseIdempotency = null;
 let serverPurchaseSignature = "";
 let serverPurchaseBusy = false;
+let selectedServerProductId = null;
 
 function serverPurchaseSelection() {
     const country = ($("#server-purchase-country")?.value || "CM").trim().toUpperCase();
@@ -1257,7 +1258,8 @@ function renderServerProducts() {
         if (Number.isFinite(cpu)) features.push(cpu + " vCPU");
         if (Number.isFinite(memory)) features.push(formatUsageBytes(memory * 1024 * 1024) + " RAM");
         if (Number.isFinite(storage)) features.push(formatUsageBytes(storage) + " included storage");
-        return '<article class="panel billing-plan-card"><span class="eyebrow">PREMIUM SERVER · LEVEL 1</span><h3>' + escapeHTML(product.name) + '</h3><p class="muted">' + escapeHTML(product.description || "") + '</p><strong class="billing-plan-price">' + escapeHTML(billingMoney(product.amount_minor, product.currency)) + '</strong><span class="billing-plan-interval">per server / month</span><ul>' + features.map(x => '<li>' + escapeHTML(x) + '</li>').join("") + '</ul><button class="primary-btn" type="button" data-server-product="' + escapeHTML(product.id) + '"' + (serverPurchaseBusy ? ' disabled' : '') + '>Create server order</button></article>';
+        const selected = selectedServerProductId === product.id;
+        return '<article class="panel billing-plan-card' + (selected ? ' server-plan-selected' : '') + '"><span class="eyebrow">PREMIUM SERVER · LEVEL 1</span><h3>' + escapeHTML(product.name) + '</h3><p class="muted">' + escapeHTML(product.description || "") + '</p><strong class="billing-plan-price">' + escapeHTML(billingMoney(product.amount_minor, product.currency)) + '</strong><span class="billing-plan-interval">per server / month</span><ul>' + features.map(x => '<li>' + escapeHTML(x) + '</li>').join("") + '</ul><button class="' + (selected ? 'secondary-btn' : 'primary-btn') + '" type="button" data-select-server-product="' + escapeHTML(product.id) + '"' + (serverPurchaseBusy ? ' disabled' : '') + '>' + (selected ? 'Selected · Configure below' : 'Choose this server') + '</button></article>';
     }).join("");
 }
 
@@ -1290,6 +1292,31 @@ async function loadServerBilling() {
     renderServerSubscriptions();
 }
 
+function selectServerProduct(productId) {
+    const product = billingServerProducts.find(item => item.id === productId);
+    if (!product || serverPurchaseBusy) return;
+    selectedServerProductId = product.id;
+    const panel = $("#server-purchase-config");
+    const heading = $("#server-purchase-config-title");
+    const result = $("#billing-server-order-result");
+    if (heading) heading.textContent = "Configure your " + product.name + " server";
+    if (result) {
+        result.classList.add("hidden");
+        result.innerHTML = "";
+    }
+    panel?.classList.remove("hidden");
+    renderServerProducts();
+    panel?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+}
+
+function clearServerProductSelection() {
+    if (serverPurchaseBusy) return;
+    selectedServerProductId = null;
+    $("#server-purchase-config")?.classList.add("hidden");
+    $("#billing-server-order-result")?.classList.add("hidden");
+    renderServerProducts();
+}
+
 async function createServerPurchase(productId) {
     if (serverPurchaseBusy) return;
     const product = billingServerProducts.find(item => item.id === productId);
@@ -1312,6 +1339,8 @@ async function createServerPurchase(productId) {
     const signature = JSON.stringify(payload);
     const idempotencyKey = serverPurchaseKey(signature);
     serverPurchaseBusy = true;
+    const confirmButton = $("#server-purchase-confirm");
+    if (confirmButton) { confirmButton.disabled = true; confirmButton.textContent = "Creating order…"; }
     renderServerProducts();
     try {
         const result = await api("/billing/server-orders", { method: "POST", body: { ...payload, idempotencyKey } });
@@ -1329,6 +1358,8 @@ async function createServerPurchase(productId) {
         notify(error.message || "Unable to create server order.", "error");
     } finally {
         serverPurchaseBusy = false;
+        const confirm = $("#server-purchase-confirm");
+        if (confirm) { confirm.disabled = false; confirm.textContent = "Create server order"; }
         renderServerProducts();
     }
 }
@@ -1537,8 +1568,13 @@ document.addEventListener("click", async event => {
     }
     const billingOrder = event.target.closest("[data-billing-order]");
     if (billingOrder) { await createBillingOrder(billingOrder.dataset.billingOrder); return; }
-    const serverProduct = event.target.closest("[data-server-product]");
-    if (serverProduct) { await createServerPurchase(serverProduct.dataset.serverProduct); return; }
+    const serverProduct = event.target.closest("[data-select-server-product]");
+    if (serverProduct) { selectServerProduct(serverProduct.dataset.selectServerProduct); return; }
+    if (event.target.closest("#server-purchase-confirm")) {
+        if (selectedServerProductId) await createServerPurchase(selectedServerProductId);
+        return;
+    }
+    if (event.target.closest("#server-purchase-cancel")) { clearServerProductSelection(); return; }
     const renewToggle = event.target.closest("[data-server-auto-renew]");
     if (renewToggle) await updateServerAutoRenew(renewToggle.dataset.serverAutoRenew, renewToggle.checked, renewToggle);
 });
