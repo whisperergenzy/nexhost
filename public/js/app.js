@@ -1927,6 +1927,7 @@ function renderServers() {
                 ${server.status === "awaiting_source" ? '<p class="muted">Server installation is complete. Connect your application source when you are ready.</p><div class="server-card-actions"><button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Clone GitHub Repository</button><button class="small-btn" data-server-upload-trigger>Upload Files</button><input class="hidden" type="file" multiple data-server-source-upload></div>' : ""}
                 ${server.status === "failed" ? '<div class="server-card-actions"><button class="small-btn" data-server-retry="' + escapeHTML(server.id) + '">' + (server.source_type === "none" ? "Retry server installation" : "Retry source import") + '</button>' + (server.source_type !== "none" ? '<button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Change GitHub Source</button><button class="small-btn" data-server-upload-trigger>Upload Files</button><input class="hidden" type="file" multiple data-server-source-upload>' : '') + '</div>' : ""}
                 <div class="server-card-actions">
+                    ${bots.some(bot => bot.id === server.id) ? '<button class="small-btn primary" data-server-overview="' + escapeHTML(server.id) + '">Manage Server</button>' : ""}
                     ${server.source_type !== "none" ? '<button class="small-btn" data-server-files="' + escapeHTML(server.id) + '">Manage Files</button>' : ""}
                     <button class="small-btn" data-server-console="${escapeHTML(server.id)}">Open Console</button>
                 </div>
@@ -3677,12 +3678,113 @@ async function saveFileEditor() {
     }
 }
 
+async function loadBotOverview() {
+    const target = $("#details-content");
+    const botId = activeBotId;
+    const bot = bots.find(item => item.id === botId);
+    if (!bot) {
+        target.innerHTML = '<div class="empty-state">Server runtime details are not available yet. Refresh My Servers after provisioning completes.</div>';
+        return;
+    }
+
+    target.innerHTML = '<p class="muted">Loading server overview…</p>';
+    const [resourceResult, deploymentResult] = await Promise.allSettled([
+        api("/bots/" + encodeURIComponent(botId) + "/resources"),
+        api("/bots/" + encodeURIComponent(botId) + "/deployments")
+    ]);
+    if (activeBotId !== botId || detailMode !== "overview") return;
+
+    const resource = resourceResult.status === "fulfilled"
+        ? (resourceResult.value.resources || {})
+        : {};
+    const deployments = deploymentResult.status === "fulfilled" &&
+        Array.isArray(deploymentResult.value.deployments)
+        ? deploymentResult.value.deployments.slice().sort((a, b) =>
+            String(b.created_at || "").localeCompare(String(a.created_at || "")))
+        : [];
+    const running = resource.running === true;
+    const status = running ? "running" : (resource.status || bot.status || "unknown");
+    const cpu = resource.cpuPercent != null && Number.isFinite(Number(resource.cpuPercent))
+        ? Number(resource.cpuPercent) : null;
+    const memory = resource.memoryMB != null && Number.isFinite(Number(resource.memoryMB))
+        ? Number(resource.memoryMB) : null;
+    const cpuWidth = cpu == null ? 0 : Math.min(100, Math.max(0, cpu));
+    const latest = deployments[0] || null;
+    const sourceLabel = bot.source_type === "github" ? "GitHub" :
+        bot.source_type === "zip" ? "File upload" : "No source connected";
+    const created = bot.created_at ? new Date(bot.created_at) : null;
+    const createdLabel = created && !Number.isNaN(created.getTime())
+        ? created.toLocaleString() : "Not available";
+    const deploymentMarkup = latest
+        ? '<div class="server-overview-deployment"><div><strong>Version ' +
+            escapeHTML(latest.version ?? "—") + '</strong><span class="muted">' +
+            escapeHTML(latest.created_at || "Date unavailable") + '</span></div>' +
+            statusBadge(latest.status || "unknown") + '</div>'
+        : '<p class="muted">' + (deploymentResult.status === "rejected"
+            ? "Deployment history is temporarily unavailable."
+            : "No deployments have been recorded yet.") + '</p>';
+
+    target.innerHTML = `
+        <div class="server-overview">
+            <div class="server-overview-heading">
+                <div>
+                    <span class="eyebrow">SERVER CONTROL PANEL</span>
+                    <h2>${escapeHTML(bot.name || "Server")}</h2>
+                    <p class="muted">Monitor this server and open its management tools.</p>
+                </div>
+                <div class="server-overview-status">${statusBadge(status)}</div>
+            </div>
+            <div class="server-overview-metrics">
+                <article class="server-overview-metric">
+                    <span>CPU usage</span><strong>${cpu == null ? "Not available" : cpu.toFixed(2) + "%"}</strong>
+                    <div class="server-overview-track"><span style="width:${cpuWidth}%"></span></div>
+                </article>
+                <article class="server-overview-metric">
+                    <span>Memory usage</span><strong>${memory == null ? "Not available" : memory.toFixed(2) + " MB"}</strong>
+                    <small>Resident memory; container limit is not reported by this metric.</small>
+                </article>
+                <article class="server-overview-metric">
+                    <span>Process ID</span><strong>${running && resource.pid != null ? escapeHTML(resource.pid) : "—"}</strong>
+                    <small>${running && resource.uptimeSeconds != null ? "Uptime " + escapeHTML(formatUptime(resource.uptimeSeconds)) : "No active process reported"}</small>
+                </article>
+            </div>
+            <section class="server-overview-section">
+                <div class="server-overview-section-heading"><h3>Server information</h3><span class="muted">Configuration summary</span></div>
+                <div class="server-overview-info-grid">
+                    <div><span>Runtime</span><strong>${bot.runtime === "python" ? "Python" : "Node.js"}</strong></div>
+                    <div><span>Entry file</span><strong>${escapeHTML(bot.entry_file || "Not configured")}</strong></div>
+                    <div><span>Application source</span><strong>${escapeHTML(sourceLabel)}</strong></div>
+                    <div><span>Branch</span><strong>${escapeHTML(bot.source_branch || bot.last_git_branch || "—")}</strong></div>
+                    <div><span>Created</span><strong>${escapeHTML(createdLabel)}</strong></div>
+                    <div><span>Resource sampling</span><strong>${resourceResult.status === "fulfilled" ? "Available" : "Temporarily unavailable"}</strong></div>
+                </div>
+            </section>
+            <section class="server-overview-section">
+                <div class="server-overview-section-heading"><h3>Latest deployment</h3><button class="text-btn" type="button" data-detail="deployments">View history</button></div>
+                ${deploymentMarkup}
+            </section>
+            <section class="server-overview-section">
+                <div class="server-overview-section-heading"><h3>Manage server</h3><span class="muted">Open a control area</span></div>
+                <div class="server-overview-actions">
+                    <button class="primary-btn" type="button" data-detail="logs">Open Console</button>
+                    <button class="secondary-btn" type="button" data-detail="files">Manage Files</button>
+                    <button class="secondary-btn" type="button" data-detail="config">Configuration</button>
+                    <button class="secondary-btn" type="button" data-detail="deployments">Deployments</button>
+                </div>
+            </section>
+            ${resourceResult.status === "rejected" ? '<p class="muted">Live resource measurements could not be loaded. Other server information is shown where available.</p>' : ""}
+        </div>
+    `;
+}
+
 async function loadDetails() {
     const target = $("#details-content");
     target.innerHTML = `<p class="muted">Loading...</p>`;
 
     try {
-        if (detailMode === "logs") {
+        if (detailMode === "overview") {
+            await loadBotOverview();
+        } else if (detailMode === "logs") {
             const botId = escapeHTML(activeBotId);
             target.innerHTML = `
                 <div class="console-screen">
@@ -4108,6 +4210,11 @@ document.addEventListener("click", async event => {
         runServerAction(serverAction.dataset.serverId, serverAction.dataset.serverAction);
         return;
     }
+    const serverOverview = event.target.closest("[data-server-overview]");
+    if (serverOverview) {
+        openDetails(serverOverview.dataset.serverOverview, "overview");
+        return;
+    }
     const serverFiles = event.target.closest("[data-server-files]");
     if (serverFiles) {
         activeBotId = serverFiles.dataset.serverFiles;
@@ -4154,7 +4261,9 @@ document.addEventListener("click", async event => {
     if (detailTab) {
         detailMode = detailTab.dataset.detail;
         document.querySelectorAll(".detail-tab").forEach(button => {
-            button.classList.toggle("active", button.dataset.detail === detailMode);
+            const active = button.dataset.detail === detailMode;
+            button.classList.toggle("active", active);
+            button.setAttribute("aria-selected", String(active));
         });
         loadDetails();
     }
