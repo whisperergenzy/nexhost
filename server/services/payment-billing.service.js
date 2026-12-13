@@ -802,6 +802,7 @@ async function listAdminServerOverview({ limit = 200 } = {}) {
                     COUNT(*) FILTER (WHERE status = 'running')::int AS running_servers,
                     COUNT(*) FILTER (WHERE status = 'stopped')::int AS stopped_servers,
                     COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_servers,
+                    COUNT(*) FILTER (WHERE status = 'awaiting_source')::int AS awaiting_source_servers,
                     COUNT(*) FILTER (WHERE status IN ('queued','provisioning','installing','starting'))::int AS provisioning_servers
              FROM servers`
         )
