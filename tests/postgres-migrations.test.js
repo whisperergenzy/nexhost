@@ -208,6 +208,20 @@ test("Premium Starter product is published at USD 1 per server with explicit res
     assert.match(sql, /ON CONFLICT \(id\) DO NOTHING/);
 });
 
+test("Premium Server Levels 2 and 3 are published at approved USD prices and resource limits", async () => {
+    const ctx = fakeDatabase();
+    await runPostgresMigrations(ctx.database);
+    assert.ok(ctx.applied.has(33));
+    const sql = ctx.statements.join("\n");
+    assert.match(sql, /premium-server-level-2/);
+    assert.match(sql, /premium-server-level-3/);
+    assert.match(sql, /2 vCPU, 2 GB RAM and 20 GB storage/);
+    assert.match(sql, /4 vCPU, 4 GB RAM and 40 GB storage/);
+    assert.match(sql, /21474836480, 200, 'USD', 'monthly', TRUE/);
+    assert.match(sql, /42949672960, 400, 'USD', 'monthly', TRUE/);
+    assert.match(sql, /ON CONFLICT \(id\) DO UPDATE SET/);
+});
+
 test("server purchase migration stores validated configuration and permits unconfigured workspaces", async () => {
     const ctx = fakeDatabase();
     await runPostgresMigrations(ctx.database);
