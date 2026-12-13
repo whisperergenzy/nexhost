@@ -201,7 +201,7 @@ test("Premium Starter product is published at USD 1 per server with explicit res
     const ctx = fakeDatabase();
     await runPostgresMigrations(ctx.database);
     assert.ok(ctx.applied.has(32));
-    const sql = ctx.statements.join("\\n");
+    const sql = ctx.statements.join("\n");
     assert.match(sql, /premium-server-starter/);
     assert.match(sql, /1 vCPU, 1 GB RAM and 10 GB storage/);
     assert.match(sql, /10737418240, 100, 'USD', 'monthly', TRUE/);
