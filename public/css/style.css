@@ -583,6 +583,53 @@ input:focus {
     transform: translateY(0) scale(1);
 }
 
+.toast.toast-persistent {
+    align-items: flex-start;
+    width: min(620px, calc(100vw - 32px));
+    max-height: min(72vh, 560px);
+    overflow-y: auto;
+    pointer-events: auto;
+    padding: 18px;
+    gap: 14px;
+}
+
+.toast.toast-persistent .toast-message {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.6;
+}
+
+.toast-dismiss {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    margin: -6px -6px 0 0;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text);
+    font-size: 28px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.toast-dismiss:hover,
+.toast-dismiss:focus-visible {
+    background: var(--border);
+}
+
+@media (max-width: 600px) {
+    .toast.toast-persistent {
+        top: 12px;
+        right: 12px;
+        width: calc(100vw - 24px);
+        max-width: none;
+        max-height: 70vh;
+        padding: 16px 12px;
+    }
+}
+
 .toast-icon {
     display: grid;
     place-items: center;
