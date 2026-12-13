@@ -1032,24 +1032,6 @@ const MIGRATIONS = [
         }
     },
     {
-        version: 35,
-        name: "configure Cameroon Orange Money Premium server prices",
-        async up(client) {
-            await client.query(`
-                INSERT INTO regional_server_prices
-                    (id, product_id, country_code, currency, payment_method, amount_minor, is_active)
-                VALUES
-                    ('regional-cm-orange-starter', 'premium-server-starter', 'CM', 'XAF', 'orange_money', 600, TRUE),
-                    ('regional-cm-orange-level-2', 'premium-server-level-2', 'CM', 'XAF', 'orange_money', 1200, TRUE),
-                    ('regional-cm-orange-level-3', 'premium-server-level-3', 'CM', 'XAF', 'orange_money', 2400, TRUE)
-                ON CONFLICT (product_id, country_code, currency, payment_method)
-                DO UPDATE SET amount_minor = EXCLUDED.amount_minor,
-                              is_active = TRUE,
-                              updated_at = CURRENT_TIMESTAMP;
-            `);
-        }
-    },
-    {
         version: 34,
         name: "configure Cameroon MTN Mobile Money Premium server prices",
         async up(client) {
@@ -1060,6 +1042,23 @@ const MIGRATIONS = [
                     ('regional-cm-mtn-starter', 'premium-server-starter', 'CM', 'XAF', 'mtn_momo', 600, TRUE),
                     ('regional-cm-mtn-level-2', 'premium-server-level-2', 'CM', 'XAF', 'mtn_momo', 1200, TRUE),
                     ('regional-cm-mtn-level-3', 'premium-server-level-3', 'CM', 'XAF', 'mtn_momo', 2400, TRUE)
+                ON CONFLICT (product_id, country_code, currency, payment_method)
+                DO UPDATE SET amount_minor = EXCLUDED.amount_minor,
+                              is_active = TRUE,
+                              updated_at = CURRENT_TIMESTAMP;
+            `);
+        }
+    },    {
+        version: 35,
+        name: "configure Cameroon Orange Money Premium server prices",
+        async up(client) {
+            await client.query(`
+                INSERT INTO regional_server_prices
+                    (id, product_id, country_code, currency, payment_method, amount_minor, is_active)
+                VALUES
+                    ('regional-cm-orange-starter', 'premium-server-starter', 'CM', 'XAF', 'orange_money', 600, TRUE),
+                    ('regional-cm-orange-level-2', 'premium-server-level-2', 'CM', 'XAF', 'orange_money', 1200, TRUE),
+                    ('regional-cm-orange-level-3', 'premium-server-level-3', 'CM', 'XAF', 'orange_money', 2400, TRUE)
                 ON CONFLICT (product_id, country_code, currency, payment_method)
                 DO UPDATE SET amount_minor = EXCLUDED.amount_minor,
                               is_active = TRUE,
