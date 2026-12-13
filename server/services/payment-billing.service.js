@@ -165,14 +165,14 @@ async function createServerOrder({ ownerId, productId, serverName, applicationTy
     return withTransaction(async client => {
         const existing = await client.query(
             `SELECT id, order_type, product_id, server_id, server_config, amount_minor,
-                    currency, payment_method, status, expires_at, created_at, auto_renew
+                    currency, payment_method, country_code, status, expires_at, created_at, auto_renew
              FROM payment_orders WHERE owner_id = $1 AND idempotency_key = $2 FOR UPDATE`,
             [ownerId, idempotencyKey]
         );
         if (existing.rowCount) {
             const order = existing.rows[0], prior = order.server_config || {};
             if (order.order_type !== "server_purchase" || order.product_id !== productId ||
-                order.payment_method !== paymentMethod || order.currency.trim() !== selectedCurrency ||
+                order.payment_method !== paymentMethod || order.currency.trim() !== selectedCurrency || order.country_code !== country ||
                 prior.name !== config.name || prior.applicationType !== config.applicationType || prior.runtime !== config.runtime || order.auto_renew !== autoRenew) {
                 throw billingError(409, "The idempotency key has already been used for a different order.");
             }
@@ -209,14 +209,14 @@ async function createServerOrder({ ownerId, productId, serverName, applicationTy
         if (inserted.rowCount) return { order: inserted.rows[0], reused: false };
         const raced = await client.query(
             `SELECT id, order_type, product_id, server_id, server_config, amount_minor,
-                    currency, payment_method, status, expires_at, created_at
+                    currency, payment_method, country_code, status, expires_at, created_at, auto_renew
              FROM payment_orders WHERE owner_id = $1 AND idempotency_key = $2`,
             [ownerId, idempotencyKey]
         );
         const order = raced.rows[0], prior = order?.server_config || {};
         if (!order || order.order_type !== "server_purchase" || order.product_id !== productId ||
-            order.payment_method !== paymentMethod || order.currency.trim() !== selectedCurrency ||
-            prior.name !== config.name || prior.applicationType !== config.applicationType || prior.runtime !== config.runtime) {
+            order.payment_method !== paymentMethod || order.currency.trim() !== selectedCurrency || order.country_code !== country ||
+            prior.name !== config.name || prior.applicationType !== config.applicationType || prior.runtime !== config.runtime || order.auto_renew !== autoRenew) {
             throw billingError(409, "The idempotency key has already been used for a different order.");
         }
         return { order, reused: true };
