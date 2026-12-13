@@ -471,8 +471,13 @@
                     </article>
                 <section class="panel billing-server-purchase server-hosting-purchase" aria-labelledby="server-catalogue-heading">
                     <div class="billing-section-heading billing-server-purchase-heading">
-                        <div><h3 id="server-catalogue-heading">Premium servers</h3><p class="muted">Choose a server to view its configuration and order details. Each Premium server has its own monthly subscription.</p></div>
+                        <div><h3 id="server-catalogue-heading">Premium servers</h3><p class="muted">Choose your country and payment method to see the applicable server prices. Each Premium server has its own monthly subscription.</p></div>
                     </div>
+                    <div class="billing-purchase-fields server-pricing-selection">
+                        <label>Country code<input id="server-purchase-country" type="text" value="CM" maxlength="2" pattern="[A-Za-z]{2}" autocomplete="country" required></label>
+                        <label>Payment method<select id="server-purchase-method"><option value="mtn_momo" selected>MTN Mobile Money</option><option value="orange_money">Orange Money</option><option value="bank">Bank transfer</option><option value="crypto">Cryptocurrency</option></select></label>
+                    </div>
+                    <p id="server-purchase-currency-note" class="muted">Prices are shown in XAF for MTN or Orange Money in Cameroon; otherwise USD or the configured country price applies.</p>
                     <div id="billing-server-product-list" class="billing-plan-grid" aria-live="polite"><p class="muted">Loading premium server products…</p></div>
                     <div id="server-purchase-config" class="server-purchase-config hidden" aria-labelledby="server-purchase-config-title">
                         <div class="server-purchase-config-heading">
@@ -483,11 +488,8 @@
                             <label>Server name<input id="server-purchase-name" type="text" minlength="3" maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9 _-]{2,47}" placeholder="My application server" required></label>
                             <label>Application type<select id="server-purchase-app"><option value="bot">Bot</option><option value="web">Website</option><option value="api">API</option><option value="other">Other</option></select></label>
                             <label>Runtime<select id="server-purchase-runtime"><option value="node">Node.js</option><option value="python">Python</option></select></label>
-                            <label>Country code<input id="server-purchase-country" type="text" value="CM" maxlength="2" pattern="[A-Za-z]{2}" autocomplete="country" required></label>
-                            <label>Payment method<select id="server-purchase-method"><option value="mtn_momo">MTN Mobile Money</option><option value="orange_money">Orange Money</option><option value="bank" selected>Bank transfer</option><option value="crypto">Cryptocurrency</option></select></label>
                             <label class="billing-auto-renew-choice"><input id="server-purchase-auto-renew" type="checkbox"> Enable automatic renewal (optional)</label>
                         </div>
-                        <p id="server-purchase-currency-note" class="muted">Prices are shown in USD for the selected payment method. XAF appears only for MTN or Orange Money in Cameroon.</p>
                         <button id="server-purchase-confirm" class="primary-btn" type="button">Create server order</button>
                     </div>
                     <div id="billing-server-order-result" class="billing-instruction-callout hidden" role="status" aria-live="polite"></div>
