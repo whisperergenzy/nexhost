@@ -4848,7 +4848,7 @@ async function loadAdminServerOverview() {
         const result = await api("/billing/admin/servers");
         const stats = result.statistics || {};
         if (summary) {
-            summary.textContent = `Total: ${Number(stats.total_servers) || 0} · Running: ${Number(stats.running_servers) || 0} · Stopped: ${Number(stats.stopped_servers) || 0} · Failed: ${Number(stats.failed_servers) || 0} · Provisioning: ${Number(stats.provisioning_servers) || 0}`;
+            summary.textContent = `Total: ${Number(stats.total_servers) || 0} · Running: ${Number(stats.running_servers) || 0} · Stopped: ${Number(stats.stopped_servers) || 0} · Awaiting source: ${Number(stats.awaiting_source_servers) || 0} · Failed: ${Number(stats.failed_servers) || 0} · Provisioning: ${Number(stats.provisioning_servers) || 0}`;
         }
         const servers = Array.isArray(result.servers) ? result.servers : [];
         if (!servers.length) {
