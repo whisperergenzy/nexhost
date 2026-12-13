@@ -194,11 +194,11 @@ async function reserveBotStart(botId, ownerId) {
         if (existing.rows[0]) throw quotaError("BOT_ALREADY_RESERVED", "Bot is already starting or running.");
 
         const serverEntitlement = await client.query(
-            \`SELECT ss.id,ss.status,ss.current_period_end,ss.grace_period_end
+            `SELECT ss.id,ss.status,ss.current_period_end,ss.grace_period_end
              FROM servers s
              JOIN server_subscriptions ss ON ss.server_id=s.id AND ss.user_id=s.owner_id
              WHERE s.bot_id=$1 AND s.owner_id=$2
-             ORDER BY ss.created_at DESC LIMIT 1 FOR SHARE OF ss\`,
+             ORDER BY ss.created_at DESC LIMIT 1 FOR SHARE OF ss`,
             [botId, ownerId]
         );
         let individuallyPaid = false;
