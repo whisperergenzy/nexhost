@@ -145,9 +145,8 @@ async function getRuntimeResourceLimits(ownerId, botId = null) {
              JOIN server_subscriptions ss ON ss.server_id=s.id AND ss.user_id=s.owner_id
              JOIN server_products p ON p.id=ss.product_id
              WHERE s.bot_id=$1 AND s.owner_id=$2
-               AND ss.status IN ('active','past_due','grace_period')
-               AND (ss.current_period_end IS NULL OR ss.current_period_end>CURRENT_TIMESTAMP
-                    OR ss.grace_period_end>CURRENT_TIMESTAMP)
+               AND ((ss.status='active' AND (ss.current_period_end IS NULL OR ss.current_period_end>CURRENT_TIMESTAMP))
+                    OR (ss.status IN ('past_due','grace_period') AND ss.grace_period_end>CURRENT_TIMESTAMP))
              ORDER BY ss.created_at DESC LIMIT 1`,
             [botId,ownerId]
         );
@@ -195,15 +194,25 @@ async function reserveBotStart(botId, ownerId) {
         if (existing.rows[0]) throw quotaError("BOT_ALREADY_RESERVED", "Bot is already starting or running.");
 
         const serverEntitlement = await client.query(
-            `SELECT ss.id FROM servers s
+            \`SELECT ss.id,ss.status,ss.current_period_end,ss.grace_period_end
+             FROM servers s
              JOIN server_subscriptions ss ON ss.server_id=s.id AND ss.user_id=s.owner_id
              WHERE s.bot_id=$1 AND s.owner_id=$2
-               AND ((ss.status='active' AND (ss.current_period_end IS NULL OR ss.current_period_end>CURRENT_TIMESTAMP))
-                    OR (ss.status IN ('past_due','grace_period') AND ss.grace_period_end>CURRENT_TIMESTAMP))
-             ORDER BY ss.created_at DESC LIMIT 1 FOR SHARE OF ss`,
+             ORDER BY ss.created_at DESC LIMIT 1 FOR SHARE OF ss\`,
             [botId, ownerId]
         );
-        const individuallyPaid = serverEntitlement.rowCount > 0;
+        let individuallyPaid = false;
+        if (serverEntitlement.rowCount) {
+            const sub=serverEntitlement.rows[0];
+            const now=Date.now();
+            const periodActive=!sub.current_period_end || new Date(sub.current_period_end).getTime()>now;
+            const graceActive=Boolean(sub.grace_period_end) && new Date(sub.grace_period_end).getTime()>now;
+            individuallyPaid=(sub.status==="active" && periodActive) ||
+                (["past_due","grace_period"].includes(sub.status) && graceActive);
+            if (!individuallyPaid) {
+                throw quotaError("SERVER_SUBSCRIPTION_INACTIVE", "This server subscription is not active. Renew the server to start it again.");
+            }
+        }
         let limits;
         if (individuallyPaid) {
             limits = { runningPlatform: fallbackLimits.runningPlatform };
