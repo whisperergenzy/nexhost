@@ -824,6 +824,53 @@
                 <div class="panel owner-section">
                     <div class="owner-heading">
                         <div>
+                            <h3>Platform Server Overview</h3>
+                            <p class="muted">Read-only inventory of customer servers, runtime states and Premium entitlements.</p>
+                            <p class="muted" id="owner-server-summary">Loading server statistics...</p>
+                        </div>
+                        <button class="secondary-btn" id="owner-server-refresh" type="button">Refresh servers</button>
+                    </div>
+                    <div class="owner-table-wrap">
+                        <table class="owner-table">
+                            <thead><tr><th>Server</th><th>Owner</th><th>Application</th><th>Runtime</th><th>Server status</th><th>Plan</th><th>Subscription</th><th>CPU / RAM</th><th>Included storage</th><th>Created</th></tr></thead>
+                            <tbody id="owner-servers-list"><tr><td colspan="10">Open this dashboard to load servers.</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="panel owner-section">
+                    <div class="owner-heading">
+                        <div>
+                            <h3>Refund Requests</h3>
+                            <p class="muted">Review refund requests linked to verified successful payments.</p>
+                        </div>
+                        <div class="owner-actions">
+                            <select id="owner-refund-status" aria-label="Filter refund requests">
+                                <option value="all">All requests</option>
+                                <option value="requested">Requested</option>
+                                <option value="under_review">Under review</option>
+                                <option value="approved">Approved</option>
+                                <option value="rejected">Rejected</option>
+                                <option value="processed">Processed</option>
+                            </select>
+                            <button class="secondary-btn" id="owner-refund-refresh" type="button">Refresh refunds</button>
+                        </div>
+                    </div>
+                    <div class="billing-instruction-callout">
+                        <strong>Review only — no money is transferred here.</strong>
+                        <p>Approving a request records the administrative decision. Any actual refund must be carried out separately through the original payment provider and recorded through the proper reconciliation process.</p>
+                    </div>
+                    <div class="owner-table-wrap">
+                        <table class="owner-table">
+                            <thead><tr><th>Request</th><th>Customer</th><th>Order</th><th>Amount</th><th>Reason</th><th>Status</th><th>Review note</th><th>Requested</th><th>Action</th></tr></thead>
+                            <tbody id="owner-refunds-list"><tr><td colspan="9">Open this dashboard to load refund requests.</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="panel owner-section">
+                    <div class="owner-heading">
+                        <div>
                             <h3>Payment Reconciliation</h3>
                             <p class="muted">Read-only review of bank, crypto and mobile-money orders. This screen cannot approve payments or activate subscriptions.</p>
                         </div>
