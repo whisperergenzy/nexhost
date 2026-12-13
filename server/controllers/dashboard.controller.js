@@ -1,4 +1,4 @@
-const { query } = require("../../database/postgres");
+const { query, withTransaction } = require("../../database/postgres");
 const manager = require("../runtimes");
 const resourceQuotaService = require("../services/resource-quota.service");
 
@@ -34,7 +34,10 @@ async function getUsage(req, res) {
             .map(sample => sample.diskBytes)
             .filter(value => value != null && Number.isFinite(Number(value)) && Number(value) >= 0)
             .map(Number);
-        const limits = resourceQuotaService.getLimits();
+        const limits = await withTransaction(async client => {
+            const entitlement = await resourceQuotaService.getAccountEntitlement(client, req.user.id);
+            return resourceQuotaService.resolveEntitlementLimits(entitlement, resourceQuotaService.getLimits());
+        });
 
         return res.json({
             success: true,
@@ -43,7 +46,8 @@ async function getUsage(req, res) {
                 running: Number(reservationsResult.rows[0]?.total || 0),
                 limits: {
                     servers: limits.botsPerAccount,
-                    running: limits.runningPerAccount
+                    running: limits.runningPerAccount,
+                    storageBytes: limits.storageLimitBytes
                 },
                 cpuAveragePercent: cpu.length
                     ? Number((cpu.reduce((sum, value) => sum + value, 0) / cpu.length).toFixed(2))
