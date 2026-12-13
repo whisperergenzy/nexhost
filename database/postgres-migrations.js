@@ -983,6 +983,23 @@ const MIGRATIONS = [
             `);
         }
     },
+    {
+        version: 32,
+        name: "publish the first per-server Premium Starter product",
+        async up(client) {
+            await client.query(`
+                INSERT INTO server_products
+                    (id, name, description, cpu_cores, memory_mb,
+                     included_storage_bytes, base_amount_minor, base_currency,
+                     billing_interval, is_active, sort_order)
+                VALUES
+                    ('premium-server-starter', 'Starter',
+                     'Entry-level Premium server for small bots and lightweight applications. Includes 1 vCPU, 1 GB RAM and 10 GB storage.',
+                     1, 1024, 10737418240, 100, 'USD', 'monthly', TRUE, 10)
+                ON CONFLICT (id) DO NOTHING;
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {

@@ -197,6 +197,17 @@ test("per-server billing migration adds regional prices, independent subscriptio
     assert.match(sql, /CREATE TABLE IF NOT EXISTS payment_webhook_events/);
 });
 
+test("Premium Starter product is published at USD 1 per server with explicit resources", async () => {
+    const ctx = fakeDatabase();
+    await runPostgresMigrations(ctx.database);
+    assert.ok(ctx.applied.has(32));
+    const sql = ctx.statements.join("\\n");
+    assert.match(sql, /premium-server-starter/);
+    assert.match(sql, /1 vCPU, 1 GB RAM and 10 GB storage/);
+    assert.match(sql, /10737418240, 100, 'USD', 'monthly', TRUE/);
+    assert.match(sql, /ON CONFLICT \\(id\\) DO NOTHING/);
+});
+
 test("server purchase migration stores validated configuration and permits unconfigured workspaces", async () => {
     const ctx = fakeDatabase();
     await runPostgresMigrations(ctx.database);
