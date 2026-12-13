@@ -86,49 +86,70 @@
                 <span>NEXHOST</span>
             </div>
 
-            <div class="side-label">WORKSPACE</div>
+            <div class="sidebar-nav-scroll">
+                <div class="side-label">WORKSPACE</div>
+                <button class="nav-item active" data-view="overview" type="button">
+                    <span class="nav-icon" aria-hidden="true">▦</span> Dashboard
+                </button>
+                <button class="nav-item" data-view="bots" type="button">
+                    <span class="nav-icon" aria-hidden="true">▤</span> My Servers
+                </button>
+                <button class="nav-item nav-item-create" data-view="server-hosting" type="button">
+                    <span class="nav-icon" aria-hidden="true">＋</span> Create a Server
+                </button>
 
-            <button class="nav-item active" data-view="overview">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z"/></svg></span> Overview
-            </button>
+                <div class="side-label">HOSTING PRODUCTS</div>
+                <button class="nav-item" data-view="server-hosting" type="button">
+                    <span class="nav-icon" aria-hidden="true">▣</span> Server Hosting
+                </button>
+                <button class="nav-item" data-view="vps" type="button">
+                    <span class="nav-icon" aria-hidden="true">▥</span> VPS Hosting <span class="nav-status">Upcoming</span>
+                </button>
+                <button class="nav-item" data-view="databases" type="button">
+                    <span class="nav-icon" aria-hidden="true">◫</span> Managed Databases <span class="nav-status">Upcoming</span>
+                </button>
+                <button class="nav-item" data-view="storage" type="button">
+                    <span class="nav-icon" aria-hidden="true">▱</span> Cloud Storage <span class="nav-status">Upcoming</span>
+                </button>
+                <button class="nav-item" data-view="domains" type="button">
+                    <span class="nav-icon" aria-hidden="true">◎</span> Domains <span class="nav-status">Upcoming</span>
+                </button>
 
-            <button class="nav-item" data-view="bots">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6"/></svg></span> My Servers
-            </button>
-            <button class="nav-item" type="button" data-open-bot-view="logs">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="m4 17 6-5-6-5M12 19h8"/></svg></span> Console
-            </button>
-            <button class="nav-item" type="button" data-open-bot-view="files">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg></span> Files
-            </button>
-            <button class="nav-item" type="button" data-open-bot-view="terminal">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg></span> Terminal
-            </button>
+                <div class="side-label">SERVER TOOLS</div>
+                <button class="nav-item" type="button" data-open-bot-view="logs">
+                    <span class="nav-icon" aria-hidden="true">›_</span> Console
+                </button>
+                <button class="nav-item" type="button" data-open-bot-view="files">
+                    <span class="nav-icon" aria-hidden="true">▤</span> Files
+                </button>
+                <button class="nav-item" type="button" data-open-bot-view="terminal">
+                    <span class="nav-icon" aria-hidden="true">⌘</span> Terminal
+                </button>
+                <button class="nav-item" data-view="deployments" type="button">
+                    <span class="nav-icon" aria-hidden="true">↥</span> Deployments
+                </button>
 
-            <button class="nav-item" data-view="deployments">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 3v12M7 8l5-5 5 5M5 14v6h14v-6"/></svg></span> Deployments
-            </button>
+                <div class="side-label">ACCOUNT</div>
+                <button class="nav-item" data-view="billing" type="button">
+                    <span class="nav-icon" aria-hidden="true">＄</span> Billing &amp; Payments
+                </button>
+                <button class="nav-item" data-view="account" type="button">
+                    <span class="nav-icon" aria-hidden="true">◉</span> Account
+                </button>
+                <button class="nav-item" data-view="settings" type="button">
+                    <span class="nav-icon" aria-hidden="true">⚙</span> Settings
+                </button>
 
-            <button class="nav-item" data-view="billing">
-                <span class="nav-icon" aria-hidden="true">＄</span> Billing
-            </button>
+                <div class="side-label">SUPPORT</div>
+                <button class="nav-item" data-view="help" type="button">
+                    <span class="nav-icon" aria-hidden="true">?</span> Help &amp; Support
+                </button>
 
-            <button class="nav-item" data-view="account">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span> Account
-            </button>
-            <button class="nav-item" data-view="settings">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="3"/><path d="m19 15 2 1-2 4-2-1-2 1v2h-5v-2l-2-1-2 1-2-4 2-1v-2l-2-1 2-4 2 1 2-1V6h5v2l2 1 2-1 2 4-2 1z"/></svg></span> Settings
-            </button>
-
-            <button class="nav-item hidden" id="owner-dashboard-nav" data-view="owner">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="m12 3 2.2 4.5 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5-3.6-3.5 5-.7z"/></svg></span> Owner Dashboard
-            </button>
-
-            <div class="side-label">RESOURCES</div>
-
-            <button class="nav-item" data-view="help">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 4.4 1.6c-.9 1-2 1.2-2 2.9M12 17h.01"/></svg></span> Help & Support
-            </button>
+                <div class="side-label">ADMINISTRATION</div>
+                <button class="nav-item hidden" id="owner-dashboard-nav" data-view="owner" type="button">
+                    <span class="nav-icon" aria-hidden="true">✦</span> Admin Dashboard
+                </button>
+            </div>
 
             <div class="sidebar-bottom">
                 <div class="user-box">
@@ -475,6 +496,72 @@
                             <tbody id="billing-order-list"><tr><td colspan="5">Loading payment history…</td></tr></tbody>
                         </table>
                     </div>
+                </div>
+            </section>
+
+            <section id="view-server-hosting" class="view hidden">
+                <div class="section-heading">
+                    <div><span class="eyebrow">HOSTING PRODUCTS</span><h2>Server Hosting</h2><p class="muted">Choose the right hosting level for your application.</p></div>
+                </div>
+                <div class="server-level-grid">
+                    <article class="server-level-card server-level-free">
+                        <span class="eyebrow">FREE TRIAL</span><h4>Free Trial</h4>
+                        <p class="muted">Start testing with the included free allowance.</p>
+                        <ul><li>Up to 2 servers per account</li><li>Up to 2 running servers</li><li>0.5 vCPU and 512 MB RAM per server</li><li>512 MB account storage</li></ul>
+                        <button class="secondary-btn full-btn" id="server-hosting-create-free" type="button">Create Free Server</button>
+                    </article>
+                    <article class="server-level-card server-level-premium">
+                        <span class="eyebrow">PREMIUM SERVER · LEVEL 1</span><h4>Starter</h4>
+                        <strong class="server-level-price">$1.00 <small>USD / server / month</small></strong>
+                        <p class="muted">More resources for a single production server.</p>
+                        <ul><li>1 vCPU</li><li>1 GB RAM</li><li>10 GB included storage</li><li>Individual monthly subscription</li></ul>
+                        <button class="primary-btn full-btn" type="button" data-view="billing">View Premium Options</button>
+                    </article>
+                    <article class="server-level-card server-level-upcoming">
+                        <span class="eyebrow">UPCOMING</span><h4>Premium Server · Level 2</h4>
+                        <p class="muted">More capacity for growing applications.</p><span class="server-level-note">Resources and pricing will be announced later.</span>
+                    </article>
+                    <article class="server-level-card server-level-upcoming">
+                        <span class="eyebrow">UPCOMING</span><h4>Premium Server · Level 3</h4>
+                        <p class="muted">Higher-capacity hosting for demanding workloads.</p><span class="server-level-note">Not available for purchase.</span>
+                    </article>
+                </div>
+                <div class="panel product-info-panel"><h3>Manage your servers</h3><p class="muted">Every server has its own overview, console, files, deployments, configuration, resource usage and lifecycle controls.</p><button class="secondary-btn" type="button" data-view="bots">View My Servers</button></div>
+            </section>
+
+            <section id="view-vps" class="view hidden">
+                <div class="product-coming-soon panel">
+                    <span class="eyebrow">HOSTING PRODUCTS</span><span class="product-coming-icon">▥</span><span class="nav-status">Upcoming</span>
+                    <h2>VPS Hosting</h2><p class="muted">Virtual private servers with dedicated virtual resources and operating-system-level control.</p>
+                    <h3>Planned capabilities</h3><ul><li>Virtual machine plans and resource selection</li><li>Operating system images</li><li>Public networking and IP management</li><li>Snapshots, backups and server controls</li></ul>
+                    <p class="muted">VPS hosting is not available for purchase yet. No pricing or launch date is being advertised.</p>
+                </div>
+            </section>
+
+            <section id="view-databases" class="view hidden">
+                <div class="product-coming-soon panel">
+                    <span class="eyebrow">HOSTING PRODUCTS</span><span class="product-coming-icon">◫</span><span class="nav-status">Upcoming</span>
+                    <h2>Managed Databases</h2><p class="muted">Managed database services designed to support applications hosted on NEXHOST.</p>
+                    <h3>Planned capabilities</h3><ul><li>Database instance provisioning</li><li>Credentials and access controls</li><li>Automated backups and restore</li><li>Performance and storage monitoring</li></ul>
+                    <p class="muted">Managed databases are not available for purchase yet. No pricing or launch date is being advertised.</p>
+                </div>
+            </section>
+
+            <section id="view-storage" class="view hidden">
+                <div class="product-coming-soon panel">
+                    <span class="eyebrow">HOSTING PRODUCTS</span><span class="product-coming-icon">▱</span><span class="nav-status">Upcoming</span>
+                    <h2>Cloud Storage</h2><p class="muted">Persistent storage for application files, backups and customer data.</p>
+                    <h3>Planned capabilities</h3><ul><li>Storage buckets and file management</li><li>Usage and quota visibility</li><li>Access keys and permissions</li><li>Storage plans and lifecycle controls</li></ul>
+                    <p class="muted">Standalone cloud storage is not available for purchase yet. No pricing or launch date is being advertised.</p>
+                </div>
+            </section>
+
+            <section id="view-domains" class="view hidden">
+                <div class="product-coming-soon panel">
+                    <span class="eyebrow">HOSTING PRODUCTS</span><span class="product-coming-icon">◎</span><span class="nav-status">Upcoming</span>
+                    <h2>Domains</h2><p class="muted">Search, register and manage domain names for your hosted applications.</p>
+                    <h3>Planned capabilities</h3><ul><li>Domain search and availability</li><li>Registration and renewal management</li><li>DNS records and nameservers</li><li>Domain connection to hosted services</li></ul>
+                    <p class="muted">Domain registration is not available for purchase yet. No pricing or launch date is being advertised.</p>
                 </div>
             </section>
 
