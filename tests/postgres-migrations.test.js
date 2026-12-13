@@ -201,7 +201,7 @@ test("server purchase migration stores validated configuration and permits uncon
     const ctx = fakeDatabase();
     await runPostgresMigrations(ctx.database);
     assert.ok(ctx.applied.has(31));
-    const sql = ctx.statements.join("\\n");
+    const sql = ctx.statements.join("\n");
     assert.match(sql, /ADD COLUMN IF NOT EXISTS server_config JSONB/);
     assert.match(sql, /source_type IN \\('none', 'github', 'zip'\\)/);
     assert.match(sql, /regional_server_prices_payment_method_check/);

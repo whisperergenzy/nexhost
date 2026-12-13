@@ -983,7 +983,9 @@ const MIGRATIONS = [
             `);
         }
     },
-];\n\nasync function runPostgresMigrations(database) {
+];
+
+async function runPostgresMigrations(database) {
     if (
         !database ||
         typeof database.query !== "function" ||
