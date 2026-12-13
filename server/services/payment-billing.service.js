@@ -668,6 +668,7 @@ async function setServerAutoRenew({ ownerId, serverId, enabled }) {
                 cancel_at_period_end=CASE WHEN $3 THEN FALSE ELSE cancel_at_period_end END,
                 updated_at=CURRENT_TIMESTAMP
              WHERE user_id=$1 AND server_id=$2 AND status IN ('active','past_due')
+               AND EXISTS (SELECT 1 FROM servers WHERE servers.id=$2 AND servers.owner_id=$1)
              RETURNING id,server_id,auto_renew,status,current_period_end`,
             [ownerId,serverId,enabled]
         );
@@ -685,8 +686,9 @@ async function setServerAutoRenew({ ownerId, serverId, enabled }) {
 async function cancelServerSubscription({ ownerId, serverId }) {
     return withTransaction(async client => {
         const result=await client.query(
-            `SELECT id,status,current_period_end FROM server_subscriptions
-             WHERE user_id=$1 AND server_id=$2 FOR UPDATE`,
+            `SELECT ss.id,ss.status,ss.current_period_end FROM server_subscriptions ss
+             JOIN servers s ON s.id=ss.server_id AND s.owner_id=ss.user_id
+             WHERE ss.user_id=$1 AND ss.server_id=$2 FOR UPDATE OF ss`,
             [ownerId,serverId]
         );
         const subscription=result.rows[0];
@@ -714,7 +716,8 @@ async function scheduleServerDowngrade({ ownerId, serverId, productId }) {
         const subscription=await client.query(
             `SELECT ss.id,ss.product_id,p.cpu_cores,p.memory_mb,p.included_storage_bytes
              FROM server_subscriptions ss JOIN server_products p ON p.id=ss.product_id
-             WHERE ss.user_id=$1 AND ss.server_id=$2 AND ss.status='active'
+             JOIN servers s ON s.id=ss.server_id AND s.owner_id=ss.user_id
+             WHERE ss.user_id=$1 AND ss.server_id=$2 AND s.owner_id=$1 AND ss.status='active'
              FOR UPDATE OF ss`,
             [ownerId,serverId]
         );
