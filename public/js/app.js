@@ -51,6 +51,17 @@ function notify(message, type = "success", category = "general") {
     toastTimer = setTimeout(() => toast.classList.remove("show"), 3200);
 }
 
+function notifyPersistent(message) {
+    const toast = $("#toast");
+    toast.className = "toast toast-error toast-persistent";
+    toast.innerHTML = '<span class="toast-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 7v6m0 4h.01"/><circle cx="12" cy="12" r="9"/></svg></span><span class="toast-message"></span><button class="toast-dismiss" id="toast-dismiss" type="button" aria-label="Dismiss notification" title="Dismiss">×</button>';
+    toast.querySelector(".toast-message").textContent = message;
+    toast.setAttribute("role", "alert");
+    toast.setAttribute("aria-live", "assertive");
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+}
+
 async function api(path, options = {}) {
     const headers = new Headers(options.headers || {});
 
@@ -143,7 +154,7 @@ async function showDashboard() {
         renderAccount();
 
         const savedView = localStorage.getItem("nexhost_current_view");
-        const allowedViews = ["overview", "bots", "deployments", "account", "settings", "help", "owner"];
+        const allowedViews = ["overview", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
         const initialView =
             allowedViews.includes(savedView) &&
             (savedView !== "owner" || currentUser.role === "admin")
@@ -864,7 +875,7 @@ $("#command-palette")?.addEventListener("click", event => {
 
 
 function switchView(view) {
-    const allowedViews = ["overview", "bots", "deployments", "account", "settings", "help", "owner"];
+    const allowedViews = ["overview", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
 
     if (!allowedViews.includes(view)) view = "overview";
     if (view === "owner" && currentUser?.role !== "admin") view = "overview";
@@ -887,9 +898,15 @@ function switchView(view) {
     });
 
     const titles = {
-        overview: "Overview",
+        overview: "Dashboard",
         bots: "My Servers",
         deployments: "Deployments",
+        "server-hosting": "Server Hosting",
+        vps: "VPS Hosting",
+        databases: "Managed Databases",
+        storage: "Cloud Storage",
+        domains: "Domains",
+        billing: "Billing & Payments",
         account: "Account",
         settings: "Settings",
         help: "Help & Support",
@@ -899,8 +916,13 @@ function switchView(view) {
     $("#page-title").textContent = titles[view] || "Overview";
 
     if (view === "deployments") loadAllDeployments();
+    if (view === "billing") loadBilling();
+    if (view === "server-hosting") loadServerBilling().catch(error => {
+        const target = $("#billing-server-product-list");
+        if (target) target.innerHTML = '<p class="muted">Unable to load premium server products: ' + escapeHTML(error.message) + '</p>';
+    });
     if (view === "help") loadSupportTickets();
-    if (view === "owner") loadOwnerDashboard();
+    if (view === "owner") { loadOwnerDashboard(); loadPaymentReconciliation(); }
 
     if (view === "settings") {
         renderSettings();
@@ -1018,7 +1040,8 @@ function botCard(bot) {
             ${gitDetails}
 
             <div class="bot-actions">
-                ${isGitHub ? `<button class="small-btn primary" data-redeploy-latest="${id}" ${canRedeploy ? "" : "disabled"} title="${canRedeploy ? "Fetch and deploy the latest commit from the connected GitHub branch" : redeployBusy ? "A server operation is in progress" : "Stop the server before redeploying"}>${redeployBusy ? "Redeploy queued…" : "↻ Redeploy latest"}</button>` : ""}
+                <button class="small-btn primary" data-server-overview="${id}">Manage Server</button>
+                ${isGitHub ? `<button class="small-btn" data-redeploy-latest="${id}" ${canRedeploy ? "" : "disabled"} title="${canRedeploy ? "Fetch and deploy the latest commit from the connected GitHub branch" : redeployBusy ? "A server operation is in progress" : "Stop the server before redeploying"}>${redeployBusy ? "Redeploy queued…" : "↻ Redeploy latest"}</button>` : ""}
                 <button class="small-btn" data-action="deployments" data-id="${id}">History</button>
             </div>
         </article>
@@ -1081,7 +1104,14 @@ function renderUsage() {
     const runningLimit = Number(limits.running) || 0;
     const serverPercent = serverLimit ? Math.min(100, usage.servers / serverLimit * 100) : 0;
     const runningPercent = runningLimit ? Math.min(100, usage.running / runningLimit * 100) : 0;
-    const storageLabel = usage.storageBytes == null ? "Not available" : formatUsageBytes(usage.storageBytes);
+    const storageUsedLabel = usage.storageBytes == null ? "Not available" : formatUsageBytes(usage.storageBytes);
+    const storageLimit = Number(limits.storageBytes) || 0;
+    const storageLabel = storageLimit
+        ? storageUsedLabel + " / " + formatUsageBytes(storageLimit)
+        : storageUsedLabel;
+    const storagePercent = storageLimit && usage.storageBytes != null
+        ? Math.min(100, Number(usage.storageBytes) / storageLimit * 100)
+        : 0;
     const storageDetail = usage.storageBytes == null
         ? "Storage measurement is not available yet"
         : "Measured across " + usage.storageMeasuredServers + " of " + usage.servers + " servers";
@@ -1108,6 +1138,7 @@ function renderUsage() {
         <article class="usage-limit-card">
             <div class="usage-limit-card-top"><span>Storage used</span><span class="usage-limit-icon">▱</span></div>
             <strong class="usage-limit-value">${escapeHTML(storageLabel)}</strong>
+            ${storageLimit ? `<div class="usage-limit-bar"><span style="width:${storagePercent.toFixed(1)}%"></span></div>` : ""}
             <p>${escapeHTML(storageDetail)}</p>
         </article>
         <article class="usage-limit-card">
@@ -1120,7 +1151,7 @@ function renderUsage() {
     const footnote = $("#usage-limits-footnote");
     if (footnote) {
         const sampledAt = usage.sampledAt ? new Date(usage.sampledAt) : null;
-        footnote.textContent = "Account limits reflect the current NEXHOST per-account configuration. Storage is measured from managed application files; no storage quota is currently enforced." +
+        footnote.textContent = "Server, running and storage allowances reflect your current account plan. Storage is measured from managed application files." +
             (sampledAt && !Number.isNaN(sampledAt.getTime()) ? " Last sampled " + sampledAt.toLocaleTimeString() + "." : "");
     }
 }
@@ -1203,6 +1234,398 @@ async function markAllNotificationsRead() {
 async function loadDashboardExtras() {
     await Promise.allSettled([loadUsage(), loadNotifications()]);
 }
+
+
+let billingPlans = [];
+let billingOrders = [];
+let billingSubscription = null;
+let selectedBillingOrder = null;
+let billingServerProducts = [];
+let billingServerSubscriptions = [];
+let serverPurchaseIdempotency = null;
+let serverPurchaseSignature = "";
+let serverPurchaseBusy = false;
+let selectedServerProductId = null;
+
+function serverPurchaseSelection() {
+    const country = ($("#server-purchase-country")?.value || "CM").trim().toUpperCase();
+    const method = $("#server-purchase-method")?.value || "bank";
+    const currency = country === "CM" && ["mtn_momo", "orange_money"].includes(method) ? "XAF" : "USD";
+    return { country, method, currency };
+}
+
+function serverPurchaseKey(signature) {
+    if (serverPurchaseSignature !== signature || !serverPurchaseIdempotency) {
+        serverPurchaseSignature = signature;
+        serverPurchaseIdempotency = (globalThis.crypto?.randomUUID?.() || ("nexhost-" + Date.now() + "-" + Math.random().toString(36).slice(2))).replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 128);
+    }
+    return serverPurchaseIdempotency;
+}
+
+function renderServerProducts() {
+    const target = $("#billing-server-product-list");
+    if (!target) return;
+    if (!billingServerProducts.length) {
+        target.innerHTML = '<div class="panel billing-empty"><strong>No premium server products are available for this payment selection.</strong><p class="muted">NEXHOST administrators must publish a product and configure a matching regional price before it can be ordered.</p></div>';
+        return;
+    }
+    target.innerHTML = billingServerProducts.map(product => {
+        const cpu = Number(product.cpu_cores);
+        const memory = Number(product.memory_mb);
+        const storage = Number(product.included_storage_bytes);
+        const features = [];
+        if (Number.isFinite(cpu)) features.push(cpu + " vCPU");
+        if (Number.isFinite(memory)) features.push(formatUsageBytes(memory * 1024 * 1024) + " RAM");
+        if (Number.isFinite(storage)) features.push(formatUsageBytes(storage) + " included storage");
+        const selected = selectedServerProductId === product.id;
+        return '<article class="panel billing-plan-card' + (selected ? ' server-plan-selected' : '') + '"><span class="eyebrow">' + escapeHTML(product.id === "premium-server-starter" ? "PREMIUM SERVER · LEVEL 1" : product.id === "premium-server-level-2" ? "PREMIUM SERVER · LEVEL 2" : product.id === "premium-server-level-3" ? "PREMIUM SERVER · LEVEL 3" : "PREMIUM SERVER") + '</span><h3>' + escapeHTML(product.name) + '</h3><p class="muted">' + escapeHTML(product.description || "") + '</p><strong class="billing-plan-price">' + escapeHTML(billingMoney(product.amount_minor, product.currency)) + '</strong><span class="billing-plan-interval">per server / month</span><ul>' + features.map(x => '<li>' + escapeHTML(x) + '</li>').join("") + '</ul><button class="' + (selected ? 'secondary-btn' : 'primary-btn') + '" type="button" data-select-server-product="' + escapeHTML(product.id) + '"' + (serverPurchaseBusy ? ' disabled' : '') + '>' + (selected ? 'Selected · Configure below' : 'Choose this server') + '</button></article>';
+    }).join("");
+}
+
+function renderServerSubscriptions() {
+    const target = $("#billing-server-subscription-list");
+    if (!target) return;
+    if (!billingServerSubscriptions.length) {
+        target.innerHTML = '<p class="muted">No paid server subscriptions yet. Your Free Testing servers remain separate from premium server billing.</p>';
+        return;
+    }
+    target.innerHTML = billingServerSubscriptions.map(subscription => {
+        const end = subscription.current_period_end ? new Date(subscription.current_period_end).toLocaleDateString() : "—";
+        const renewal = subscription.auto_renew ? "Automatic renewal on" : "Automatic renewal off";
+        return '<article class="billing-server-subscription-row"><div><strong>' + escapeHTML(subscription.server_name || "Server") + '</strong><p class="muted">' + escapeHTML(subscription.product_name || subscription.product_id) + ' · ' + escapeHTML(billingMoney(subscription.amount_minor, subscription.currency)) + ' · ' + escapeHTML(subscription.status) + '</p><p class="muted">Paid through ' + escapeHTML(end) + ' · ' + renewal + (subscription.cancel_at_period_end ? ' · Cancels at period end' : '') + '</p></div><label class="billing-renew-toggle"><input type="checkbox" data-server-auto-renew="' + escapeHTML(subscription.server_id) + '"' + (subscription.auto_renew ? ' checked' : '') + '> Auto-renew</label></article>';
+    }).join("");
+}
+
+async function loadServerBilling() {
+    const selection = serverPurchaseSelection();
+    const note = $("#server-purchase-currency-note");
+    if (note) note.textContent = "Prices are shown in " + selection.currency + ". XAF is available only for MTN or Orange Money in Cameroon.";
+    const params = new URLSearchParams({ country: selection.country, currency: selection.currency, method: selection.method });
+    const [products, subscriptions] = await Promise.all([
+        api("/billing/server-products?" + params.toString()),
+        api("/billing/server-subscriptions")
+    ]);
+    billingServerProducts = Array.isArray(products.products) ? products.products : [];
+    billingServerSubscriptions = Array.isArray(subscriptions.subscriptions) ? subscriptions.subscriptions : [];
+    renderServerProducts();
+    renderServerSubscriptions();
+}
+
+function selectServerProduct(productId) {
+    const product = billingServerProducts.find(item => item.id === productId);
+    if (!product || serverPurchaseBusy) return;
+    selectedServerProductId = product.id;
+    const panel = $("#server-purchase-config");
+    const heading = $("#server-purchase-config-title");
+    const result = $("#billing-server-order-result");
+    if (heading) heading.textContent = "Configure your " + product.name + " server";
+    if (result) {
+        result.classList.add("hidden");
+        result.innerHTML = "";
+    }
+    panel?.classList.remove("hidden");
+    renderServerProducts();
+    panel?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+}
+
+function clearServerProductSelection() {
+    if (serverPurchaseBusy) return;
+    selectedServerProductId = null;
+    $("#server-purchase-config")?.classList.add("hidden");
+    $("#billing-server-order-result")?.classList.add("hidden");
+    renderServerProducts();
+}
+
+async function createServerPurchase(productId) {
+    if (serverPurchaseBusy) return;
+    const product = billingServerProducts.find(item => item.id === productId);
+    const name = ($("#server-purchase-name")?.value || "").trim();
+    const applicationType = $("#server-purchase-app")?.value || "bot";
+    const runtime = $("#server-purchase-runtime")?.value || "node";
+    const selection = serverPurchaseSelection();
+    const autoRenew = $("#server-purchase-auto-renew")?.checked === true;
+    if (!product) return;
+    if (!/^[A-Za-z0-9][A-Za-z0-9 _-]{2,47}$/.test(name)) {
+        notify("Enter a server name between 3 and 48 characters. Use letters, numbers, spaces, underscores or hyphens.", "error");
+        $("#server-purchase-name")?.focus();
+        return;
+    }
+    if (!/^[A-Z]{2}$/.test(selection.country)) {
+        notify("Enter a valid two-letter country code.", "error");
+        return;
+    }
+    const payload = { productId, serverName: name, applicationType, runtime, paymentMethod: selection.method, countryCode: selection.country, currency: selection.currency, autoRenew };
+    const signature = JSON.stringify(payload);
+    const idempotencyKey = serverPurchaseKey(signature);
+    serverPurchaseBusy = true;
+    const confirmButton = $("#server-purchase-confirm");
+    if (confirmButton) { confirmButton.disabled = true; confirmButton.textContent = "Creating order…"; }
+    renderServerProducts();
+    try {
+        const result = await api("/billing/server-orders", { method: "POST", body: { ...payload, idempotencyKey } });
+        const order = result.order || {};
+        const panel = $("#billing-server-order-result");
+        if (panel) {
+            panel.innerHTML = '<strong>Server order recorded — payment is not available yet.</strong><p>Order reference: <code>' + escapeHTML(order.id || "unavailable") + '</code></p><p>Server: ' + escapeHTML(order.plan_name || product.name) + ' · ' + escapeHTML(billingMoney(order.amount_minor, order.currency)) + '</p><p>Payment status: Pending — no payment was taken.</p><p>' + escapeHTML(result.checkout?.message || "The server will be provisioned only after verified payment settlement.") + '</p><button id="server-purchase-another" class="primary-btn" type="button">Choose another server</button>';
+            panel.classList.remove("hidden");
+        }
+        $("#server-purchase-config")?.classList.add("hidden");
+        selectedServerProductId = null;
+        renderServerProducts();
+        panel?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+        serverPurchaseIdempotency = null;
+        serverPurchaseSignature = "";
+        notify("Server order recorded. No payment was taken and no server has been provisioned.");
+    } catch (error) {
+        notify(error.message || "Unable to create server order.", "error");
+    } finally {
+        serverPurchaseBusy = false;
+        const confirm = $("#server-purchase-confirm");
+        if (confirm) { confirm.disabled = false; confirm.textContent = "Create server order"; }
+        renderServerProducts();
+    }
+}
+
+async function updateServerAutoRenew(serverId, enabled, checkbox) {
+    if (!serverId) return;
+    checkbox.disabled = true;
+    try {
+        await api("/billing/servers/" + encodeURIComponent(serverId) + "/auto-renew", { method: "PATCH", body: { enabled } });
+        notify(enabled ? "Automatic renewal enabled for this server." : "Automatic renewal disabled for this server.");
+        await loadServerBilling();
+    } catch (error) {
+        checkbox.checked = !enabled;
+        notify(error.message || "Unable to update automatic renewal.", "error");
+        checkbox.disabled = false;
+    }
+}
+
+
+function billingMoney(amount, currency) {
+    const value = Number(amount);
+    if (!Number.isFinite(value)) return "Price unavailable";
+    const code = String(currency || "XAF").trim().toUpperCase();
+    try {
+        const formatter = new Intl.NumberFormat(undefined, { style: "currency", currency: code });
+        const fractionDigits = formatter.resolvedOptions().maximumFractionDigits;
+        return formatter.format(value / (10 ** fractionDigits));
+    } catch {
+        return (value / 100).toFixed(2) + " " + code;
+    }
+}
+
+function billingMethodLabel(method) {
+    return ({
+        mtn_momo: "MTN Mobile Money",
+        orange_money: "Orange Money",
+        bank: "Bank transfer",
+        crypto: "Cryptocurrency"
+    })[method] || method || "—";
+}
+
+function renderBillingInstructions(order) {
+    const panel = $("#billing-payment-instructions");
+    const title = $("#billing-instructions-title");
+    const subtitle = $("#billing-instructions-subtitle");
+    const content = $("#billing-instructions-content");
+    if (!panel || !content) return;
+    if (!order || !["bank", "crypto"].includes(order.payment_method)) {
+        panel.classList.add("hidden");
+        return;
+    }
+
+    const reference = String(order.id || "");
+    const amount = billingMoney(order.amount_minor, order.currency);
+    const bank = order.payment_method === "bank";
+    title.textContent = bank ? "Bank transfer order" : "Cryptocurrency payment order";
+    subtitle.textContent = "Order " + reference + " · " + amount;
+    content.innerHTML = bank
+        ? '<div class="billing-instruction-callout"><strong>Bank transfer is not accepting deposits yet.</strong><p>NEXHOST has recorded your order, but verified business bank details and reconciliation are not configured. Do not transfer money to any account claiming to belong to NEXHOST.</p></div><ol><li>Keep this order reference: <strong>' + escapeHTML(reference) + '</strong>.</li><li>Wait until NEXHOST publishes verified bank details and confirms this order is payable.</li><li>After a future transfer, NEXHOST will reconcile the incoming deposit against the exact amount and reference. A receipt alone will not activate your plan.</li></ol>'
+        : '<div class="billing-instruction-callout"><strong>Crypto payments are not accepting transfers yet.</strong><p>No official NEXHOST wallet address, supported asset, or blockchain network has been configured. Do not send cryptocurrency to any address provided outside the verified NEXHOST dashboard.</p></div><ol><li>Keep this order reference: <strong>' + escapeHTML(reference) + '</strong>.</li><li>Wait for NEXHOST to publish the supported asset, exact network, and verified payment destination.</li><li>Future payments will require independent on-chain or processor verification and the required confirmations. A submitted transaction hash alone will not activate your plan.</li></ol>';
+    panel.classList.remove("hidden");
+    panel.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+}
+
+function renderBilling() {
+    const subscriptionName = $("#billing-subscription-name");
+    const subscriptionDetail = $("#billing-subscription-detail");
+    const subscriptionStatus = $("#billing-subscription-status");
+    if (subscriptionName) subscriptionName.textContent = billingSubscription?.plan_name || "No active subscription";
+    if (subscriptionDetail) {
+        if (billingSubscription) {
+            const end = billingSubscription.ends_at ? new Date(billingSubscription.ends_at).toLocaleDateString() : "No expiry date";
+            subscriptionDetail.textContent = "Plan period: " + end;
+        } else {
+            subscriptionDetail.textContent = "You are on the Free Testing tier: up to 2 servers, 2 running servers, 0.5 vCPU and 512 MB RAM per server.";
+        }
+    }
+    if (subscriptionStatus) {
+        subscriptionStatus.textContent = billingSubscription?.status || "Not subscribed";
+        subscriptionStatus.className = "billing-status-pill " + (billingSubscription?.status || "inactive");
+    }
+
+    const plansTarget = $("#billing-plan-list");
+    if (plansTarget) {
+        if (!billingPlans.length) {
+            plansTarget.innerHTML = '<div class="panel billing-empty"><strong>No plans are published yet.</strong><p class="muted">NEXHOST administrators can publish plans when pricing and limits are finalized.</p></div>';
+        } else {
+            plansTarget.innerHTML = billingPlans.map(plan => {
+                const isFree = plan.billing_interval === "free" || Number(plan.amount_minor) === 0;
+                const cpuLimit = Number(plan.features?.cpu_limit);
+                const memoryLimit = Number(plan.features?.memory_limit_mb);
+                const features = [
+                    Number(plan.server_limit) + " total server(s)",
+                    Number(plan.running_server_limit) + " running server(s)"
+                ];
+                if (Number.isFinite(cpuLimit) && cpuLimit > 0) features.push(cpuLimit + " vCPU per server");
+                if (Number.isFinite(memoryLimit) && memoryLimit > 0) features.push(formatUsageBytes(memoryLimit * 1024 * 1024) + " RAM per server");
+                if (Number(plan.storage_limit_bytes) > 0) features.push(formatUsageBytes(Number(plan.storage_limit_bytes)) + " account storage");
+                const paymentComingSoon = !isFree && plan.features?.payment_coming_soon === true;
+                return `
+                    <article class="panel billing-plan-card">
+                        <span class="eyebrow">${isFree ? "TESTING TIER" : "PREMIUM HOSTING"}</span>
+                        <h3>${escapeHTML(plan.name)}</h3>
+                        <p class="muted">${escapeHTML(plan.description || "")}</p>
+                        <strong class="billing-plan-price">${isFree ? "Free" : escapeHTML(billingMoney(plan.amount_minor, plan.currency))}</strong>
+                        <span class="billing-plan-interval">${escapeHTML(plan.billing_interval === "one_time" ? "one-time" : plan.billing_interval)}</span>
+                        <ul>${features.map(feature => "<li>" + escapeHTML(feature) + "</li>").join("")}</ul>
+                        ${isFree
+                            ? '<button class="secondary-btn" type="button" disabled>Free testing tier</button>'
+                            : paymentComingSoon
+                                ? '<button class="secondary-btn" type="button" disabled>Payments and provisioning coming soon</button>'
+                                : '<button class="primary-btn" type="button" data-billing-order="' + escapeHTML(plan.id) + '">Create payment order</button>'}
+                    </article>
+                `;
+            }).join("");
+        }
+    }
+
+    const ordersTarget = $("#billing-order-list");
+    if (ordersTarget) {
+        if (!billingOrders.length) {
+            ordersTarget.innerHTML = '<tr><td colspan="5">No payment orders yet.</td></tr>';
+        } else {
+            ordersTarget.innerHTML = billingOrders.map(order => {
+                const date = order.created_at ? new Date(order.created_at).toLocaleString() : "—";
+                return "<tr><td>" + escapeHTML(order.plan_name) + "</td><td>" +
+                    escapeHTML(billingMoney(order.amount_minor, order.currency)) + "</td><td>" +
+                    escapeHTML(billingMethodLabel(order.payment_method)) + "</td><td><span class=\"billing-order-status " +
+                    escapeHTML(order.status) + "\">" + escapeHTML(order.status) +
+                    "</span></td><td>" + escapeHTML(date) + "</td></tr>";
+            }).join("");
+        }
+    }
+    renderBillingInstructions(selectedBillingOrder);
+}
+
+async function loadBilling() {
+    const plansTarget = $("#billing-plan-list");
+    if (plansTarget) plansTarget.innerHTML = '<p class="muted">Loading billing information…</p>';
+    try {
+        const [plans, orders, subscription] = await Promise.all([
+            api("/billing/plans"), api("/billing/orders"), api("/billing/subscription")
+        ]);
+        await loadServerBilling();
+        billingPlans = Array.isArray(plans.plans) ? plans.plans : [];
+        billingOrders = Array.isArray(orders.orders) ? orders.orders : [];
+        billingSubscription = subscription.subscription || null;
+        if (selectedBillingOrder) {
+            selectedBillingOrder = billingOrders.find(order => order.id === selectedBillingOrder.id) || selectedBillingOrder;
+        }
+        renderBilling();
+    } catch (error) {
+        if (plansTarget) plansTarget.innerHTML = '<p class="muted">Unable to load billing information: ' + escapeHTML(error.message) + '</p>';
+        notify(error.message || "Unable to load billing.", "error");
+    }
+}
+
+async function createBillingOrder(planId) {
+    const plan = billingPlans.find(item => item.id === planId);
+    if (!plan || Number(plan.amount_minor) <= 0) return;
+    const methods = Array.isArray(plan.allowed_payment_methods)
+        ? plan.allowed_payment_methods.filter(method => ["mtn_momo", "orange_money", "bank", "crypto"].includes(method))
+        : [];
+    if (!methods.length) {
+        notify("No payment methods are enabled for this plan yet.", "error");
+        return;
+    }
+    const choice = prompt("Choose a payment method:\n" + methods.map((method, index) => (index + 1) + ". " + billingMethodLabel(method)).join("\n") + "\n\nEnter the number:");
+    if (choice === null) return;
+    const method = methods[Number(choice) - 1];
+    if (!method) {
+        notify("Choose a valid payment method number.", "error");
+        return;
+    }
+    try {
+        const result = await api("/billing/orders", {
+            method: "POST",
+            body: { planId, paymentMethod: method, idempotencyKey: crypto.randomUUID() }
+        });
+        selectedBillingOrder = result.order || null;
+        notify(result.checkout?.message || "Payment order created.");
+        await loadBilling();
+        renderBillingInstructions(selectedBillingOrder);
+    } catch (error) {
+        notify(error.message || "Unable to create payment order.", "error");
+    }
+}
+
+document.addEventListener("click", async event => {
+    if (event.target.closest("#toast-dismiss")) {
+        const toast = $("#toast");
+        toast?.classList.remove("show", "toast-persistent");
+        toast?.removeAttribute("role");
+        return;
+    }
+    if (event.target.closest("#refresh-billing-btn")) {
+        await loadBilling();
+        return;
+    }
+    if (event.target.closest("#copy-billing-order-reference")) {
+        if (selectedBillingOrder?.id && navigator.clipboard?.writeText) {
+            try {
+                await navigator.clipboard.writeText(selectedBillingOrder.id);
+                notify("Order reference copied.");
+            } catch {
+                notify("Could not copy the order reference.", "error");
+            }
+        } else {
+            notify("Order reference: " + (selectedBillingOrder?.id || "unavailable"));
+        }
+        return;
+    }
+    const billingOrder = event.target.closest("[data-billing-order]");
+    if (billingOrder) { await createBillingOrder(billingOrder.dataset.billingOrder); return; }
+    const serverProduct = event.target.closest("[data-select-server-product]");
+    if (serverProduct) { selectServerProduct(serverProduct.dataset.selectServerProduct); return; }
+    if (event.target.closest("#server-purchase-confirm")) {
+        if (selectedServerProductId) await createServerPurchase(selectedServerProductId);
+        return;
+    }
+    if (event.target.closest("#server-purchase-cancel")) { clearServerProductSelection(); return; }
+    if (event.target.closest("#server-purchase-another")) {
+        $("#billing-server-order-result")?.classList.add("hidden");
+        $("#billing-server-order-result").innerHTML = "";
+        $("#server-purchase-name").value = "";
+        $("#server-purchase-config")?.classList.add("hidden");
+        selectedServerProductId = null;
+        renderServerProducts();
+        $("#server-catalogue-heading")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+        return;
+    }
+    const renewToggle = event.target.closest("[data-server-auto-renew]");
+    if (renewToggle) await updateServerAutoRenew(renewToggle.dataset.serverAutoRenew, renewToggle.checked, renewToggle);
+});
+
+document.addEventListener("change", async event => {
+    if (event.target.matches("#server-purchase-method, #server-purchase-country")) {
+        serverPurchaseIdempotency = null;
+        serverPurchaseSignature = "";
+        try { await loadServerBilling(); }
+        catch (error) { const target = $("#billing-server-product-list"); if (target) target.innerHTML = '<p class="muted">Unable to load server products: ' + escapeHTML(error.message) + '</p>'; }
+    }
+});
+
 
 function formatUptime(seconds) {
     if (seconds == null) return "--";
@@ -1583,6 +2006,7 @@ function renderServers() {
                 ${server.status === "awaiting_source" ? '<p class="muted">Server installation is complete. Connect your application source when you are ready.</p><div class="server-card-actions"><button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Clone GitHub Repository</button><button class="small-btn" data-server-upload-trigger>Upload Files</button><input class="hidden" type="file" multiple data-server-source-upload></div>' : ""}
                 ${server.status === "failed" ? '<div class="server-card-actions"><button class="small-btn" data-server-retry="' + escapeHTML(server.id) + '">' + (server.source_type === "none" ? "Retry server installation" : "Retry source import") + '</button>' + (server.source_type !== "none" ? '<button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Change GitHub Source</button><button class="small-btn" data-server-upload-trigger>Upload Files</button><input class="hidden" type="file" multiple data-server-source-upload>' : '') + '</div>' : ""}
                 <div class="server-card-actions">
+                    ${bots.some(bot => bot.id === server.id) ? '<button class="small-btn primary" data-server-overview="' + escapeHTML(server.id) + '">Manage Server</button>' : ""}
                     ${server.source_type !== "none" ? '<button class="small-btn" data-server-files="' + escapeHTML(server.id) + '">Manage Files</button>' : ""}
                     <button class="small-btn" data-server-console="${escapeHTML(server.id)}">Open Console</button>
                 </div>
@@ -2038,7 +2462,16 @@ async function createServer(event) {
         await loadServers();
         switchView("bots");
     } catch (error) {
-        notify(error.message);
+        const freePlanLimitReached = error.status === 403 &&
+            /Free plan servers are finished/i.test(error.message || "");
+
+        if (freePlanLimitReached) {
+            $("#server-modal").classList.add("hidden");
+            switchView("server-hosting");
+            notifyPersistent("Your Free Testing server allowance is used. Choose Premium Starter below to create another server. " + error.message);
+        } else {
+            notify(error.message, "error");
+        }
         await loadServers();
     } finally {
         button.disabled = false;
@@ -2470,7 +2903,9 @@ async function openDetails(id, mode = "logs") {
     $("#details-modal").classList.remove("hidden");
 
     document.querySelectorAll(".detail-tab").forEach(button => {
-        button.classList.toggle("active", button.dataset.detail === mode);
+        const active = button.dataset.detail === mode;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-selected", String(active));
     });
 
     await loadDetails();
@@ -2783,7 +3218,7 @@ async function submitBotTerminalCommand(event) {
     const input = $("#bot-terminal-command");
     if (!activeBotId) return;
     if (!terminalSocket || terminalSocket.readyState !== WebSocket.OPEN) {
-        appendTerminalOutput("[error] Terminal is not connected.\\n");
+        appendTerminalOutput("[error] Terminal is not connected.\n");
         return;
     }
     terminalSocket.send(JSON.stringify({ type: "input", data: String.fromCharCode(13) }));
@@ -3324,12 +3759,113 @@ async function saveFileEditor() {
     }
 }
 
+async function loadBotOverview() {
+    const target = $("#details-content");
+    const botId = activeBotId;
+    const bot = bots.find(item => item.id === botId);
+    if (!bot) {
+        target.innerHTML = '<div class="empty-state">Server runtime details are not available yet. Refresh My Servers after provisioning completes.</div>';
+        return;
+    }
+
+    target.innerHTML = '<p class="muted">Loading server overview…</p>';
+    const [resourceResult, deploymentResult] = await Promise.allSettled([
+        api("/bots/" + encodeURIComponent(botId) + "/resources"),
+        api("/bots/" + encodeURIComponent(botId) + "/deployments")
+    ]);
+    if (activeBotId !== botId || detailMode !== "overview") return;
+
+    const resource = resourceResult.status === "fulfilled"
+        ? (resourceResult.value.resources || {})
+        : {};
+    const deployments = deploymentResult.status === "fulfilled" &&
+        Array.isArray(deploymentResult.value.deployments)
+        ? deploymentResult.value.deployments.slice().sort((a, b) =>
+            String(b.created_at || "").localeCompare(String(a.created_at || "")))
+        : [];
+    const running = resource.running === true;
+    const status = running ? "running" : (resource.status || bot.status || "unknown");
+    const cpu = resource.cpuPercent != null && Number.isFinite(Number(resource.cpuPercent))
+        ? Number(resource.cpuPercent) : null;
+    const memory = resource.memoryMB != null && Number.isFinite(Number(resource.memoryMB))
+        ? Number(resource.memoryMB) : null;
+    const cpuWidth = cpu == null ? 0 : Math.min(100, Math.max(0, cpu));
+    const latest = deployments[0] || null;
+    const sourceLabel = bot.source_type === "github" ? "GitHub" :
+        bot.source_type === "zip" ? "File upload" : "No source connected";
+    const created = bot.created_at ? new Date(bot.created_at) : null;
+    const createdLabel = created && !Number.isNaN(created.getTime())
+        ? created.toLocaleString() : "Not available";
+    const deploymentMarkup = latest
+        ? '<div class="server-overview-deployment"><div><strong>Version ' +
+            escapeHTML(latest.version ?? "—") + '</strong><span class="muted">' +
+            escapeHTML(latest.created_at || "Date unavailable") + '</span></div>' +
+            statusBadge(latest.status || "unknown") + '</div>'
+        : '<p class="muted">' + (deploymentResult.status === "rejected"
+            ? "Deployment history is temporarily unavailable."
+            : "No deployments have been recorded yet.") + '</p>';
+
+    target.innerHTML = `
+        <div class="server-overview">
+            <div class="server-overview-heading">
+                <div>
+                    <span class="eyebrow">SERVER CONTROL PANEL</span>
+                    <h2>${escapeHTML(bot.name || "Server")}</h2>
+                    <p class="muted">Monitor this server and open its management tools.</p>
+                </div>
+                <div class="server-overview-status">${statusBadge(status)}</div>
+            </div>
+            <div class="server-overview-metrics">
+                <article class="server-overview-metric">
+                    <span>CPU usage</span><strong>${cpu == null ? "Not available" : cpu.toFixed(2) + "%"}</strong>
+                    <div class="server-overview-track"><span style="width:${cpuWidth}%"></span></div>
+                </article>
+                <article class="server-overview-metric">
+                    <span>Memory usage</span><strong>${memory == null ? "Not available" : memory.toFixed(2) + " MB"}</strong>
+                    <small>Resident memory; container limit is not reported by this metric.</small>
+                </article>
+                <article class="server-overview-metric">
+                    <span>Process ID</span><strong>${running && resource.pid != null ? escapeHTML(resource.pid) : "—"}</strong>
+                    <small>${running && resource.uptimeSeconds != null ? "Uptime " + escapeHTML(formatUptime(resource.uptimeSeconds)) : "No active process reported"}</small>
+                </article>
+            </div>
+            <section class="server-overview-section">
+                <div class="server-overview-section-heading"><h3>Server information</h3><span class="muted">Configuration summary</span></div>
+                <div class="server-overview-info-grid">
+                    <div><span>Runtime</span><strong>${bot.runtime === "python" ? "Python" : "Node.js"}</strong></div>
+                    <div><span>Entry file</span><strong>${escapeHTML(bot.entry_file || "Not configured")}</strong></div>
+                    <div><span>Application source</span><strong>${escapeHTML(sourceLabel)}</strong></div>
+                    <div><span>Branch</span><strong>${escapeHTML(bot.source_branch || bot.last_git_branch || "—")}</strong></div>
+                    <div><span>Created</span><strong>${escapeHTML(createdLabel)}</strong></div>
+                    <div><span>Resource sampling</span><strong>${resourceResult.status === "fulfilled" ? "Available" : "Temporarily unavailable"}</strong></div>
+                </div>
+            </section>
+            <section class="server-overview-section">
+                <div class="server-overview-section-heading"><h3>Latest deployment</h3><button class="text-btn" type="button" data-detail="deployments">View history</button></div>
+                ${deploymentMarkup}
+            </section>
+            <section class="server-overview-section">
+                <div class="server-overview-section-heading"><h3>Manage server</h3><span class="muted">Open a control area</span></div>
+                <div class="server-overview-actions">
+                    <button class="primary-btn" type="button" data-detail="logs">Open Console</button>
+                    <button class="secondary-btn" type="button" data-detail="files">Manage Files</button>
+                    <button class="secondary-btn" type="button" data-detail="config">Configuration</button>
+                    <button class="secondary-btn" type="button" data-detail="deployments">Deployments</button>
+                </div>
+            </section>
+            ${resourceResult.status === "rejected" ? '<p class="muted">Live resource measurements could not be loaded. Other server information is shown where available.</p>' : ""}
+        </div>
+    `;
+}
+
 async function loadDetails() {
     const target = $("#details-content");
     target.innerHTML = `<p class="muted">Loading...</p>`;
 
     try {
-        if (detailMode === "logs") {
+        if (detailMode === "overview") {
+            await loadBotOverview();
+        } else if (detailMode === "logs") {
             const botId = escapeHTML(activeBotId);
             target.innerHTML = `
                 <div class="console-screen">
@@ -3755,6 +4291,11 @@ document.addEventListener("click", async event => {
         runServerAction(serverAction.dataset.serverId, serverAction.dataset.serverAction);
         return;
     }
+    const serverOverview = event.target.closest("[data-server-overview]");
+    if (serverOverview) {
+        openDetails(serverOverview.dataset.serverOverview, "overview");
+        return;
+    }
     const serverFiles = event.target.closest("[data-server-files]");
     if (serverFiles) {
         activeBotId = serverFiles.dataset.serverFiles;
@@ -3801,7 +4342,9 @@ document.addEventListener("click", async event => {
     if (detailTab) {
         detailMode = detailTab.dataset.detail;
         document.querySelectorAll(".detail-tab").forEach(button => {
-            button.classList.toggle("active", button.dataset.detail === detailMode);
+            const active = button.dataset.detail === detailMode;
+            button.classList.toggle("active", active);
+            button.setAttribute("aria-selected", String(active));
         });
         loadDetails();
     }
@@ -4115,7 +4658,12 @@ $("#connect-github-form").addEventListener("submit", connectGitHubSource);
 $("#support-ticket-form").addEventListener("submit", submitSupportTicket);
 $("#refresh-support-tickets").addEventListener("click", loadSupportTickets);
 
-$("#new-bot-btn").addEventListener("click", () => {
+document.querySelector("[data-open-server-catalogue]")?.addEventListener("click", () => {
+    switchView("server-hosting");
+    closeMobileNav();
+});
+
+$("#server-hosting-create-free")?.addEventListener("click", () => {
     $("#server-modal").classList.remove("hidden");
 });
 
@@ -4255,6 +4803,147 @@ setInterval(() => {
 
 /* NEXHOST PRIVATE OWNER DASHBOARD */
 
+function paymentReconciliationMethodLabel(method) {
+    return ({ bank: "Bank", crypto: "Crypto", mtn_momo: "MTN MoMo", orange_money: "Orange Money" })[method] || method || "—";
+}
+
+async function loadPaymentReconciliation() {
+    const target = $("#payment-reconciliation-list");
+    if (!target) return;
+    target.innerHTML = '<tr><td colspan="8">Loading payment orders…</td></tr>';
+    const method = $("#payment-reconciliation-method")?.value || "all";
+    const status = $("#payment-reconciliation-status")?.value || "all";
+    try {
+        const result = await api("/billing/admin/reconciliation?method=" + encodeURIComponent(method) + "&status=" + encodeURIComponent(status));
+        const orders = Array.isArray(result.orders) ? result.orders : [];
+        if (!orders.length) {
+            target.innerHTML = '<tr><td colspan="8">No payment orders match these filters.</td></tr>';
+            return;
+        }
+        target.innerHTML = orders.map(order => {
+            const verified = order.verified_at ? new Date(order.verified_at).toLocaleString() : "Not verified";
+            return "<tr><td><code>" + escapeHTML(order.id) + "</code></td><td><code>" + escapeHTML(order.owner_id) + "</code></td><td>" + escapeHTML(order.plan_name) + "</td><td>" + escapeHTML(billingMoney(order.amount_minor, order.currency)) + "</td><td>" + escapeHTML(paymentReconciliationMethodLabel(order.payment_method)) + "</td><td><span class=\"billing-order-status " + escapeHTML(order.status) + "\">" + escapeHTML(order.status) + "</span></td><td>" + escapeHTML(order.provider_reference || "—") + "</td><td>" + escapeHTML(verified) + "</td></tr>";
+        }).join("");
+    } catch (error) {
+        target.innerHTML = '<tr><td colspan="8">Unable to load payment orders: ' + escapeHTML(error.message) + '</td></tr>';
+    }
+}
+
+document.addEventListener("click", event => {
+    if (event.target.closest("#payment-reconciliation-refresh")) loadPaymentReconciliation();
+});
+document.addEventListener("change", event => {
+    if (event.target.matches("#payment-reconciliation-method, #payment-reconciliation-status")) loadPaymentReconciliation();
+});
+document.addEventListener("change", event => {
+    if (event.target.matches("#owner-refund-status")) loadAdminRefunds();
+});
+
+async function loadAdminServerOverview() {
+    const target = $("#owner-servers-list");
+    const summary = $("#owner-server-summary");
+    if (!target) return;
+    target.innerHTML = '<tr><td colspan="10">Loading platform servers...</td></tr>';
+    try {
+        const result = await api("/billing/admin/servers");
+        const stats = result.statistics || {};
+        if (summary) {
+            summary.textContent = `Total: ${Number(stats.total_servers) || 0} · Running: ${Number(stats.running_servers) || 0} · Stopped: ${Number(stats.stopped_servers) || 0} · Awaiting source: ${Number(stats.awaiting_source_servers) || 0} · Failed: ${Number(stats.failed_servers) || 0} · Provisioning: ${Number(stats.provisioning_servers) || 0}`;
+        }
+        const servers = Array.isArray(result.servers) ? result.servers : [];
+        if (!servers.length) {
+            target.innerHTML = '<tr><td colspan="10">No servers have been created.</td></tr>';
+            return;
+        }
+        const dateText = value => {
+            if (!value) return "—";
+            const date = new Date(value);
+            return Number.isNaN(date.getTime()) ? "—" : escapeHTML(date.toLocaleDateString());
+        };
+        target.innerHTML = servers.map(server => {
+            const resources = server.cpu_cores || server.memory_mb
+                ? `${Number(server.cpu_cores) || 0} vCPU / ${Number(server.memory_mb) || 0} MB`
+                : "Free allowance";
+            const storage = server.included_storage_bytes
+                ? `${(Number(server.included_storage_bytes) / (1024 ** 3)).toFixed(1)} GiB`
+                : "Free allowance";
+            return `<tr>
+                <td><strong>${escapeHTML(server.name || "Unnamed")}</strong><br><small>${escapeHTML(server.id)}</small></td>
+                <td>${escapeHTML(server.owner_email || server.owner_id)}</td>
+                <td>${escapeHTML(server.application_type || "—")}</td>
+                <td>${escapeHTML(server.runtime || "—")}</td>
+                <td><span class="status ${server.status === "running" ? "running" : server.status === "failed" ? "stopped" : ""}">${escapeHTML(server.status || "unknown")}</span></td>
+                <td>${escapeHTML(server.product_name || "Free")}</td>
+                <td>${escapeHTML(server.subscription_status || "free")}</td>
+                <td>${resources}</td>
+                <td>${storage}</td>
+                <td>${dateText(server.created_at)}</td>
+            </tr>`;
+        }).join("");
+    } catch (error) {
+        target.innerHTML = '<tr><td colspan="10">Unable to load platform servers: ' + escapeHTML(error.message) + '</td></tr>';
+        if (summary) summary.textContent = "Server statistics are unavailable.";
+    }
+}
+
+async function loadAdminRefunds() {
+    const target = $("#owner-refunds-list");
+    if (!target) return;
+    target.innerHTML = '<tr><td colspan="9">Loading refund requests...</td></tr>';
+    const status = $("#owner-refund-status")?.value || "all";
+    try {
+        const result = await api("/billing/admin/refunds?status=" + encodeURIComponent(status));
+        const refunds = Array.isArray(result.refunds) ? result.refunds : [];
+        if (!refunds.length) {
+            target.innerHTML = '<tr><td colspan="9">No refund requests match this filter.</td></tr>';
+            return;
+        }
+        target.innerHTML = refunds.map(refund => {
+            const reviewable = ["requested", "under_review"].includes(refund.status);
+            const actions = reviewable
+                ? `<button class="small-btn" data-refund-approve="${escapeHTML(refund.id)}">Approve</button> <button class="small-btn danger" data-refund-reject="${escapeHTML(refund.id)}">Reject</button>`
+                : '<span class="muted">No action available</span>';
+            const requested = refund.created_at ? new Date(refund.created_at).toLocaleString() : "—";
+            return `<tr>
+                <td><code>${escapeHTML(refund.id)}</code></td>
+                <td>${escapeHTML(refund.user_email || refund.user_id)}</td>
+                <td><code>${escapeHTML(refund.order_id)}</code><br>${escapeHTML(refund.plan_name || "—")}</td>
+                <td>${escapeHTML(billingMoney(refund.amount_minor, refund.currency))}</td>
+                <td>${escapeHTML(refund.reason || "—")}</td>
+                <td><span class="billing-order-status ${escapeHTML(refund.status)}">${escapeHTML(refund.status)}</span></td>
+                <td>${escapeHTML(refund.review_note || "—")}</td>
+                <td>${escapeHTML(requested)}</td>
+                <td>${actions}</td>
+            </tr>`;
+        }).join("");
+    } catch (error) {
+        target.innerHTML = '<tr><td colspan="9">Unable to load refund requests: ' + escapeHTML(error.message) + '</td></tr>';
+    }
+}
+
+async function reviewOwnerRefund(refundId, status) {
+    const action = status === "approved" ? "approve" : "reject";
+    if (!confirm(`Are you sure you want to ${action} this refund request? This does not transfer money.`)) return;
+    const note = prompt("Enter a review note (at least 5 characters):");
+    if (note === null) return;
+    if (note.trim().length < 5) {
+        notify("Please enter a review note of at least 5 characters.");
+        return;
+    }
+    try {
+        const result = await api(`/billing/admin/refunds/${encodeURIComponent(refundId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ status, note: note.trim() })
+        });
+        notify(result.moneyTransferred === false
+            ? "Refund request reviewed. No money was transferred."
+            : "Refund request updated.");
+        await loadAdminRefunds();
+    } catch (error) {
+        notify(error.message);
+    }
+}
+
 async function loadOwnerDashboard() {
     if (!currentUser || currentUser.role !== "admin") {
         switchView("overview");
@@ -4268,6 +4957,10 @@ async function loadOwnerDashboard() {
     customerList.innerHTML = '<tr><td colspan="7">Loading registered users...</td></tr>';
     ticketList.innerHTML = '<tr><td colspan="6">Loading tickets...</td></tr>';
     if (restrictedList) restrictedList.innerHTML = '<tr><td colspan="5">Loading restricted addresses...</td></tr>';
+
+    loadPaymentReconciliation();
+    loadAdminServerOverview();
+    loadAdminRefunds();
 
     try {
         const result = await api("/support/owner/dashboard");
@@ -4443,6 +5136,12 @@ async function updateOwnerTicketStatus(ticketId, status) {
 }
 
 document.addEventListener("click", event => {
+    const approveRefund = event.target.closest("[data-refund-approve]");
+    if (approveRefund) { reviewOwnerRefund(approveRefund.dataset.refundApprove, "approved"); return; }
+    const rejectRefund = event.target.closest("[data-refund-reject]");
+    if (rejectRefund) { reviewOwnerRefund(rejectRefund.dataset.refundReject, "rejected"); return; }
+    if (event.target.closest("#owner-server-refresh")) { loadAdminServerOverview(); return; }
+    if (event.target.closest("#owner-refund-refresh")) { loadAdminRefunds(); return; }
     const ban = event.target.closest("[data-owner-ban]");
     if (ban) { banOwnerCustomer(ban.dataset.ownerBan); return; }
     const unban = event.target.closest("[data-owner-unban]");

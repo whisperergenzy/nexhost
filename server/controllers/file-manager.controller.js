@@ -37,6 +37,7 @@ function respondError(res, error) {
 
     const status = error.code === "ENOENT" ? 404
         : error.code === "EEXIST" ? 409
+        : error.code === "SERVER_STORAGE_LIMIT_EXCEEDED" ? 413
         : known.includes(error.message) ? 400
         : 500;
 

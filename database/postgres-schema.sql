@@ -255,3 +255,148 @@ CREATE INDEX IF NOT EXISTS idx_dashboard_notifications_unread
     WHERE read_at IS NULL;
 
 -- Migration versions are recorded individually by postgres-migrations.js.
+
+
+-- Payment and subscription foundation (migration 25)
+CREATE TABLE IF NOT EXISTS payment_plans (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),
+    currency CHAR(3) NOT NULL DEFAULT 'XAF',
+    billing_interval TEXT NOT NULL DEFAULT 'monthly'
+        CHECK (billing_interval IN ('free', 'monthly', 'yearly', 'one_time')),
+    server_limit INTEGER NOT NULL DEFAULT 1 CHECK (server_limit >= 0),
+    running_server_limit INTEGER NOT NULL DEFAULT 1 CHECK (running_server_limit >= 0),
+    storage_limit_bytes BIGINT NOT NULL DEFAULT 0 CHECK (storage_limit_bytes >= 0),
+    features JSONB NOT NULL DEFAULT '{}'::jsonb,
+    allowed_payment_methods JSONB NOT NULL DEFAULT '["mtn_momo", "orange_money", "bank", "crypto"]'::jsonb,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_payment_plans_active_sort
+    ON payment_plans(is_active, sort_order, amount_minor);
+
+CREATE TABLE IF NOT EXISTS payment_orders (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    plan_id TEXT NOT NULL REFERENCES payment_plans(id) ON DELETE RESTRICT,
+    plan_name TEXT NOT NULL,
+    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),
+    currency CHAR(3) NOT NULL,
+    payment_method TEXT NOT NULL
+        CHECK (payment_method IN ('mtn_momo', 'orange_money', 'bank', 'crypto')),
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'paid', 'failed', 'cancelled', 'expired')),
+    idempotency_key TEXT NOT NULL,
+    expires_at TIMESTAMPTZ,
+    paid_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(owner_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_payment_orders_owner_created
+    ON payment_orders(owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payment_orders_status_expiry
+    ON payment_orders(status, expires_at);
+
+CREATE TABLE IF NOT EXISTS payment_transactions (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES payment_orders(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    payment_method TEXT NOT NULL
+        CHECK (payment_method IN ('mtn_momo', 'orange_money', 'bank', 'crypto')),
+    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),
+    currency CHAR(3) NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'succeeded', 'failed', 'reversed')),
+    provider_reference TEXT,
+    provider_event_id TEXT,
+    safe_metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    verified_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_transactions_provider_event
+    ON payment_transactions(provider, provider_event_id)
+    WHERE provider_event_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_payment_transactions_order
+    ON payment_transactions(order_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    plan_id TEXT NOT NULL REFERENCES payment_plans(id) ON DELETE RESTRICT,
+    order_id TEXT REFERENCES payment_orders(id) ON DELETE SET NULL,
+    status TEXT NOT NULL
+        CHECK (status IN ('trialing', 'active', 'past_due', 'cancelled', 'expired')),
+    starts_at TIMESTAMPTZ NOT NULL,
+    ends_at TIMESTAMPTZ,
+    cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_owner_status
+    ON subscriptions(owner_id, status, ends_at DESC);
+
+-- Initial free testing tier catalog entry. Provisioning remains disabled until
+-- plan-based quotas and trial lifecycle enforcement are implemented.
+INSERT INTO payment_plans
+    (id, name, description, amount_minor, currency, billing_interval,
+     server_limit, running_server_limit, storage_limit_bytes,
+     features, allowed_payment_methods, is_active, sort_order)
+VALUES
+    ('free-testing', 'Free Testing', 'A planned free tier for testing NEXHOST services. Provisioning is not enabled yet.',
+     0, 'XAF', 'free', 1, 1, 536870912,
+     '{"testing": true, "provisioning_enabled": false}'::jsonb,
+     '[]'::jsonb, TRUE, 0)
+ON CONFLICT (id) DO NOTHING;
+
+-- Link an order to the subscription created by trusted payment settlement.
+ALTER TABLE payment_orders
+    ADD COLUMN IF NOT EXISTS subscription_id TEXT
+    REFERENCES subscriptions(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_payment_orders_subscription
+    ON payment_orders(subscription_id)
+    WHERE subscription_id IS NOT NULL;
+
+
+-- Append-only staff observations for manual bank and crypto reconciliation.
+CREATE TABLE IF NOT EXISTS payment_reconciliation_events (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES payment_orders(id) ON DELETE RESTRICT,
+    actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    payment_method TEXT NOT NULL CHECK (payment_method IN ('bank', 'crypto')),
+    result TEXT NOT NULL CHECK (result IN (
+        'observed', 'not_found', 'pending',
+        'amount_mismatch', 'reference_mismatch', 'needs_follow_up'
+    )),
+    external_reference TEXT CHECK (external_reference IS NULL OR char_length(external_reference) <= 180),
+    observed_amount_minor BIGINT CHECK (observed_amount_minor IS NULL OR observed_amount_minor >= 0),
+    observed_currency CHAR(3) CHECK (observed_currency IS NULL OR observed_currency ~ '^[A-Z]{3}$'),
+    network_asset TEXT CHECK (network_asset IS NULL OR char_length(network_asset) <= 80),
+    note TEXT NOT NULL CHECK (char_length(note) BETWEEN 5 AND 500),
+    CHECK (payment_method = 'crypto' OR network_asset IS NULL),
+    CHECK (result <> 'observed' OR external_reference IS NOT NULL),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_events_order
+    ON payment_reconciliation_events(order_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_events_actor
+    ON payment_reconciliation_events(actor_id, created_at DESC);
+CREATE OR REPLACE FUNCTION nexhost_reconciliation_event_immutable()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RAISE EXCEPTION 'Payment reconciliation audit events are immutable.';
+    RETURN OLD;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_payment_reconciliation_events_immutable
+    ON payment_reconciliation_events;
+CREATE TRIGGER trg_payment_reconciliation_events_immutable
+    BEFORE UPDATE OR DELETE ON payment_reconciliation_events
+    FOR EACH ROW EXECUTE FUNCTION nexhost_reconciliation_event_immutable();

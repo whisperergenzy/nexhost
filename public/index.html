@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0b0f14">
     <title>NEXHOST — Application Hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261212-dashboard-usage-notifications">
+    <link rel="stylesheet" href="/css/style.css?v=20261213-server-hosting-selection-flow">
+    <link rel="stylesheet" href="/css/responsive-auth.css?v=20261213-device-layout">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -31,7 +32,7 @@
             }, 15000);
         });
     </script>
-    <script src="/js/app.js?v=20261212-dashboard-usage-notifications" defer></script>
+    <script src="/js/app.js?v=20261213-account-plan-usage-limits" defer></script>
 </head>
 <body>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -86,45 +87,70 @@
                 <span>NEXHOST</span>
             </div>
 
-            <div class="side-label">WORKSPACE</div>
+            <div class="sidebar-nav-scroll">
+                <div class="side-label">WORKSPACE</div>
+                <button class="nav-item active" data-view="overview" type="button">
+                    <span class="nav-icon" aria-hidden="true">▦</span> Dashboard
+                </button>
+                <button class="nav-item" data-view="bots" type="button">
+                    <span class="nav-icon" aria-hidden="true">▤</span> My Servers
+                </button>
+                <button class="nav-item nav-item-create" data-view="server-hosting" data-open-server-catalogue type="button">
+                    <span class="nav-icon" aria-hidden="true">＋</span> Create a Server
+                </button>
 
-            <button class="nav-item active" data-view="overview">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z"/></svg></span> Overview
-            </button>
+                <div class="side-label">HOSTING PRODUCTS</div>
+                <button class="nav-item" data-view="server-hosting" type="button">
+                    <span class="nav-icon" aria-hidden="true">▣</span> Server Hosting
+                </button>
+                <button class="nav-item" data-view="vps" type="button">
+                    <span class="nav-icon" aria-hidden="true">▥</span> VPS Hosting <span class="nav-status">Upcoming</span>
+                </button>
+                <button class="nav-item" data-view="databases" type="button">
+                    <span class="nav-icon" aria-hidden="true">◫</span> Managed Databases <span class="nav-status">Upcoming</span>
+                </button>
+                <button class="nav-item" data-view="storage" type="button">
+                    <span class="nav-icon" aria-hidden="true">▱</span> Cloud Storage <span class="nav-status">Upcoming</span>
+                </button>
+                <button class="nav-item" data-view="domains" type="button">
+                    <span class="nav-icon" aria-hidden="true">◎</span> Domains <span class="nav-status">Upcoming</span>
+                </button>
 
-            <button class="nav-item" data-view="bots">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6"/></svg></span> My Servers
-            </button>
-            <button class="nav-item" type="button" data-open-bot-view="logs">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="m4 17 6-5-6-5M12 19h8"/></svg></span> Console
-            </button>
-            <button class="nav-item" type="button" data-open-bot-view="files">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg></span> Files
-            </button>
-            <button class="nav-item" type="button" data-open-bot-view="terminal">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg></span> Terminal
-            </button>
+                <div class="side-label">SERVER TOOLS</div>
+                <button class="nav-item" type="button" data-open-bot-view="logs">
+                    <span class="nav-icon" aria-hidden="true">›_</span> Console
+                </button>
+                <button class="nav-item" type="button" data-open-bot-view="files">
+                    <span class="nav-icon" aria-hidden="true">▤</span> Files
+                </button>
+                <button class="nav-item" type="button" data-open-bot-view="terminal">
+                    <span class="nav-icon" aria-hidden="true">⌘</span> Terminal
+                </button>
+                <button class="nav-item" data-view="deployments" type="button">
+                    <span class="nav-icon" aria-hidden="true">↥</span> Deployments
+                </button>
 
-            <button class="nav-item" data-view="deployments">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 3v12M7 8l5-5 5 5M5 14v6h14v-6"/></svg></span> Deployments
-            </button>
+                <div class="side-label">ACCOUNT</div>
+                <button class="nav-item" data-view="billing" type="button">
+                    <span class="nav-icon" aria-hidden="true">＄</span> Billing &amp; Payments
+                </button>
+                <button class="nav-item" data-view="account" type="button">
+                    <span class="nav-icon" aria-hidden="true">◉</span> Account
+                </button>
+                <button class="nav-item" data-view="settings" type="button">
+                    <span class="nav-icon" aria-hidden="true">⚙</span> Settings
+                </button>
 
-            <button class="nav-item" data-view="account">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span> Account
-            </button>
-            <button class="nav-item" data-view="settings">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="3"/><path d="m19 15 2 1-2 4-2-1-2 1v2h-5v-2l-2-1-2 1-2-4 2-1v-2l-2-1 2-4 2 1 2-1V6h5v2l2 1 2-1 2 4-2 1z"/></svg></span> Settings
-            </button>
+                <div class="side-label">SUPPORT</div>
+                <button class="nav-item" data-view="help" type="button">
+                    <span class="nav-icon" aria-hidden="true">?</span> Help &amp; Support
+                </button>
 
-            <button class="nav-item hidden" id="owner-dashboard-nav" data-view="owner">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="m12 3 2.2 4.5 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5-3.6-3.5 5-.7z"/></svg></span> Owner Dashboard
-            </button>
-
-            <div class="side-label">RESOURCES</div>
-
-            <button class="nav-item" data-view="help">
-                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 4.4 1.6c-.9 1-2 1.2-2 2.9M12 17h.01"/></svg></span> Help & Support
-            </button>
+                <div class="side-label">ADMINISTRATION</div>
+                <button class="nav-item hidden" id="owner-dashboard-nav" data-view="owner" type="button">
+                    <span class="nav-icon" aria-hidden="true">✦</span> Admin Dashboard
+                </button>
+            </div>
 
             <div class="sidebar-bottom">
                 <div class="user-box">
@@ -161,7 +187,7 @@
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
                         <span id="notification-unread-badge" class="notification-unread-badge hidden">0</span>
                     </button>
-                    <button id="new-bot-btn" class="primary-btn">+ Create Server</button>
+                    
                 </div>
             </header>
 
@@ -370,6 +396,143 @@
                 </div>
                 <div id="deployment-list" class="panel">
                     <p class="muted">Loading deployments...</p>
+                </div>
+            </section>
+
+
+            <section id="view-billing" class="view hidden">
+                <div class="section-heading billing-heading">
+                    <div>
+                        <span class="eyebrow">PLANS &amp; PAYMENTS</span>
+                        <h2>Billing</h2>
+                        <p class="muted">Review available plans, your current subscription and payment history.</p>
+                    </div>
+                    <button type="button" class="text-btn" id="refresh-billing-btn">Refresh</button>
+                </div>
+
+                <div class="panel billing-status-panel">
+                    <div>
+                        <span class="eyebrow">CURRENT SUBSCRIPTION</span>
+                        <h3 id="billing-subscription-name">Loading subscription…</h3>
+                        <p id="billing-subscription-detail" class="muted">Checking your account status.</p>
+                    </div>
+                    <span id="billing-subscription-status" class="billing-status-pill">Loading</span>
+                </div>
+
+                <div class="panel billing-server-subscriptions">
+                    <div class="billing-section-heading"><div><h3>Your server subscriptions</h3><p class="muted">Manage automatic renewal separately for each server.</p></div></div>
+                    <div id="billing-server-subscription-list" aria-live="polite"><p class="muted">Loading server subscriptions…</p></div>
+                </div>
+
+                <div class="billing-section-heading">
+                    <div><h3>Account plans</h3><p class="muted">Legacy account-level plans and Free Testing information.</p></div>
+                </div>
+                <div id="billing-plan-list" class="billing-plan-grid" aria-live="polite">
+                    <p class="muted">Loading plans…</p>
+                </div>
+
+                <div class="panel billing-payment-note">
+                    <strong>Payment methods planned for NEXHOST</strong>
+                    <div class="billing-method-list">
+                        <span>MTN Mobile Money</span><span>Orange Money</span><span>Bank</span><span>Crypto</span>
+                    </div>
+                    <p class="muted">Online checkout is not connected yet. Creating an order will not charge you or activate a paid plan.</p>
+                </div>
+
+                <div id="billing-payment-instructions" class="panel billing-instructions hidden" aria-live="polite">
+                    <div class="billing-section-heading">
+                        <div><h3 id="billing-instructions-title">Payment instructions</h3><p id="billing-instructions-subtitle" class="muted">Order details</p></div>
+                        <span class="billing-order-status pending">Pending</span>
+                    </div>
+                    <div id="billing-instructions-content"></div>
+                    <button type="button" class="text-btn" id="copy-billing-order-reference">Copy order reference</button>
+                </div>
+
+                <div class="panel billing-history-panel">
+                    <div class="billing-section-heading"><div><h3>Payment history</h3><p class="muted">Your latest billing orders and their status.</p></div></div>
+                    <div class="owner-table-wrap">
+                        <table class="owner-table">
+                            <thead><tr><th>Plan</th><th>Amount</th><th>Method</th><th>Status</th><th>Created</th></tr></thead>
+                            <tbody id="billing-order-list"><tr><td colspan="5">Loading payment history…</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-server-hosting" class="view hidden">
+                <div class="section-heading">
+                    <div><span class="eyebrow">HOSTING PRODUCTS</span><h2>Server Hosting</h2><p class="muted">Choose the right hosting level for your application.</p></div>
+                </div>
+                <div class="server-level-grid">
+                    <article class="server-level-card server-level-free">
+                        <span class="eyebrow">FREE TRIAL</span><h4>Free Trial</h4>
+                        <p class="muted">Start testing with the included free allowance.</p>
+                        <ul><li>Up to 2 servers per account</li><li>Up to 2 running servers</li><li>0.5 vCPU and 512 MB RAM per server</li><li>512 MB account storage</li></ul>
+                        <button class="secondary-btn full-btn" id="server-hosting-create-free" type="button">Create your free server for testing</button>
+                    </article>
+                <section class="panel billing-server-purchase server-hosting-purchase" aria-labelledby="server-catalogue-heading">
+                    <div class="billing-section-heading billing-server-purchase-heading">
+                        <div><h3 id="server-catalogue-heading">Premium servers</h3><p class="muted">Choose your country and payment method to see the applicable server prices. Each Premium server has its own monthly subscription.</p></div>
+                    </div>
+                    <div class="billing-purchase-fields server-pricing-selection">
+                        <label>Country code<input id="server-purchase-country" type="text" value="CM" maxlength="2" pattern="[A-Za-z]{2}" autocomplete="country" required></label>
+                        <label>Payment method<select id="server-purchase-method"><option value="mtn_momo" selected>MTN Mobile Money</option><option value="orange_money">Orange Money</option><option value="bank">Bank transfer</option><option value="crypto">Cryptocurrency</option></select></label>
+                    </div>
+                    <p id="server-purchase-currency-note" class="muted">Prices are shown in XAF for MTN or Orange Money in Cameroon; otherwise USD or the configured country price applies.</p>
+                    <div id="billing-server-product-list" class="billing-plan-grid" aria-live="polite"><p class="muted">Loading premium server products…</p></div>
+                    <div id="server-purchase-config" class="server-purchase-config hidden" aria-labelledby="server-purchase-config-title">
+                        <div class="server-purchase-config-heading">
+                            <div><span class="eyebrow">YOUR SELECTION</span><h4 id="server-purchase-config-title">Configure your server</h4></div>
+                            <button id="server-purchase-cancel" class="text-btn" type="button">Change selection</button>
+                        </div>
+                        <div class="billing-purchase-fields">
+                            <label>Server name<input id="server-purchase-name" type="text" minlength="3" maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9 _-]{2,47}" placeholder="My application server" required></label>
+                            <label>Application type<select id="server-purchase-app"><option value="bot">Bot</option><option value="web">Website</option><option value="api">API</option><option value="other">Other</option></select></label>
+                            <label>Runtime<select id="server-purchase-runtime"><option value="node">Node.js</option><option value="python">Python</option></select></label>
+                            <label class="billing-auto-renew-choice"><input id="server-purchase-auto-renew" type="checkbox"> Enable automatic renewal (optional)</label>
+                        </div>
+                        <button id="server-purchase-confirm" class="primary-btn" type="button">Create server order</button>
+                    </div>
+                    <div id="billing-server-order-result" class="billing-instruction-callout hidden" role="status" aria-live="polite"></div>
+                </section>
+                </div>
+
+                <div class="panel product-info-panel"><h3>Manage your servers</h3><p class="muted">Every server has its own overview, console, files, deployments, configuration, resource usage and lifecycle controls.</p><button class="secondary-btn" type="button" data-view="bots">View My Servers</button></div>
+            </section>
+
+            <section id="view-vps" class="view hidden">
+                <div class="product-coming-soon panel">
+                    <span class="eyebrow">HOSTING PRODUCTS</span><span class="product-coming-icon">▥</span><span class="nav-status">Upcoming</span>
+                    <h2>VPS Hosting</h2><p class="muted">Virtual private servers with dedicated virtual resources and operating-system-level control.</p>
+                    <h3>Planned capabilities</h3><ul><li>Virtual machine plans and resource selection</li><li>Operating system images</li><li>Public networking and IP management</li><li>Snapshots, backups and server controls</li></ul>
+                    <p class="muted">VPS hosting is not available for purchase yet. No pricing or launch date is being advertised.</p>
+                </div>
+            </section>
+
+            <section id="view-databases" class="view hidden">
+                <div class="product-coming-soon panel">
+                    <span class="eyebrow">HOSTING PRODUCTS</span><span class="product-coming-icon">◫</span><span class="nav-status">Upcoming</span>
+                    <h2>Managed Databases</h2><p class="muted">Managed database services designed to support applications hosted on NEXHOST.</p>
+                    <h3>Planned capabilities</h3><ul><li>Database instance provisioning</li><li>Credentials and access controls</li><li>Automated backups and restore</li><li>Performance and storage monitoring</li></ul>
+                    <p class="muted">Managed databases are not available for purchase yet. No pricing or launch date is being advertised.</p>
+                </div>
+            </section>
+
+            <section id="view-storage" class="view hidden">
+                <div class="product-coming-soon panel">
+                    <span class="eyebrow">HOSTING PRODUCTS</span><span class="product-coming-icon">▱</span><span class="nav-status">Upcoming</span>
+                    <h2>Cloud Storage</h2><p class="muted">Persistent storage for application files, backups and customer data.</p>
+                    <h3>Planned capabilities</h3><ul><li>Storage buckets and file management</li><li>Usage and quota visibility</li><li>Access keys and permissions</li><li>Storage plans and lifecycle controls</li></ul>
+                    <p class="muted">Standalone cloud storage is not available for purchase yet. No pricing or launch date is being advertised.</p>
+                </div>
+            </section>
+
+            <section id="view-domains" class="view hidden">
+                <div class="product-coming-soon panel">
+                    <span class="eyebrow">HOSTING PRODUCTS</span><span class="product-coming-icon">◎</span><span class="nav-status">Upcoming</span>
+                    <h2>Domains</h2><p class="muted">Search, register and manage domain names for your hosted applications.</p>
+                    <h3>Planned capabilities</h3><ul><li>Domain search and availability</li><li>Registration and renewal management</li><li>DNS records and nameservers</li><li>Domain connection to hosted services</li></ul>
+                    <p class="muted">Domain registration is not available for purchase yet. No pricing or launch date is being advertised.</p>
                 </div>
             </section>
 
@@ -656,6 +819,81 @@
                     <div class="panel owner-stat">
                         <span>Registered Users</span>
                         <strong id="owner-customers">0</strong>
+                    </div>
+                </div>
+
+                <div class="panel owner-section">
+                    <div class="owner-heading">
+                        <div>
+                            <h3>Platform Server Overview</h3>
+                            <p class="muted">Read-only inventory of customer servers, runtime states and Premium entitlements.</p>
+                            <p class="muted" id="owner-server-summary">Loading server statistics...</p>
+                        </div>
+                        <button class="secondary-btn" id="owner-server-refresh" type="button">Refresh servers</button>
+                    </div>
+                    <div class="owner-table-wrap">
+                        <table class="owner-table">
+                            <thead><tr><th>Server</th><th>Owner</th><th>Application</th><th>Runtime</th><th>Server status</th><th>Plan</th><th>Subscription</th><th>CPU / RAM</th><th>Included storage</th><th>Created</th></tr></thead>
+                            <tbody id="owner-servers-list"><tr><td colspan="10">Open this dashboard to load servers.</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="panel owner-section">
+                    <div class="owner-heading">
+                        <div>
+                            <h3>Refund Requests</h3>
+                            <p class="muted">Review refund requests linked to verified successful payments.</p>
+                        </div>
+                        <div class="owner-actions">
+                            <select id="owner-refund-status" aria-label="Filter refund requests">
+                                <option value="all">All requests</option>
+                                <option value="requested">Requested</option>
+                                <option value="under_review">Under review</option>
+                                <option value="approved">Approved</option>
+                                <option value="rejected">Rejected</option>
+                                <option value="processed">Processed</option>
+                            </select>
+                            <button class="secondary-btn" id="owner-refund-refresh" type="button">Refresh refunds</button>
+                        </div>
+                    </div>
+                    <div class="billing-instruction-callout">
+                        <strong>Review only — no money is transferred here.</strong>
+                        <p>Approving a request records the administrative decision. Any actual refund must be carried out separately through the original payment provider and recorded through the proper reconciliation process.</p>
+                    </div>
+                    <div class="owner-table-wrap">
+                        <table class="owner-table">
+                            <thead><tr><th>Request</th><th>Customer</th><th>Order</th><th>Amount</th><th>Reason</th><th>Status</th><th>Review note</th><th>Requested</th><th>Action</th></tr></thead>
+                            <tbody id="owner-refunds-list"><tr><td colspan="9">Open this dashboard to load refund requests.</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="panel owner-section">
+                    <div class="owner-heading">
+                        <div>
+                            <h3>Payment Reconciliation</h3>
+                            <p class="muted">Read-only review of bank, crypto and mobile-money orders. This screen cannot approve payments or activate subscriptions.</p>
+                        </div>
+                        <div class="owner-actions">
+                            <select id="payment-reconciliation-method" aria-label="Filter by payment method">
+                                <option value="all">All methods</option><option value="bank">Bank</option><option value="crypto">Crypto</option><option value="mtn_momo">MTN MoMo</option><option value="orange_money">Orange Money</option>
+                            </select>
+                            <select id="payment-reconciliation-status" aria-label="Filter by payment status">
+                                <option value="all">All statuses</option><option value="pending">Pending</option><option value="paid">Paid</option><option value="failed">Failed</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option>
+                            </select>
+                            <button class="secondary-btn" id="payment-reconciliation-refresh" type="button">Refresh</button>
+                        </div>
+                    </div>
+                    <div id="payment-reconciliation-notice" class="billing-instruction-callout">
+                        <strong>Manual verification is not enabled.</strong>
+                        <p>Never mark an order paid based on a screenshot, receipt or customer-supplied transaction hash. Reconcile against the bank or independently verified blockchain/provider records.</p>
+                    </div>
+                    <div class="owner-table-wrap">
+                        <table class="owner-table">
+                            <thead><tr><th>Order reference</th><th>Account ID</th><th>Plan</th><th>Amount</th><th>Method</th><th>Order status</th><th>Provider reference</th><th>Verified</th></tr></thead>
+                            <tbody id="payment-reconciliation-list"><tr><td colspan="8">Open this dashboard to load payment orders.</td></tr></tbody>
+                        </table>
                     </div>
                 </div>
 
@@ -1000,11 +1238,13 @@
                 <h2 id="details-title">Server details</h2>
                 <button class="close-btn" data-close="details-modal">×</button>
             </div>
-            <div class="details-tabs">
-                <button class="detail-tab active" data-detail="logs">Console</button>
-                <button class="detail-tab" data-detail="deployments">Deployments</button>
-                <button class="detail-tab" data-detail="config">Configuration</button>
-                <button class="detail-tab" data-detail="files">Files</button>
+            <div class="details-tabs" role="tablist" aria-label="Server management">
+                <button class="detail-tab active" data-detail="overview" role="tab" aria-selected="true">Overview</button>
+                <button class="detail-tab" data-detail="logs" role="tab" aria-selected="false">Console</button>
+                <button class="detail-tab" data-detail="terminal" role="tab" aria-selected="false">Terminal</button>
+                <button class="detail-tab" data-detail="files" role="tab" aria-selected="false">Files</button>
+                <button class="detail-tab" data-detail="deployments" role="tab" aria-selected="false">Deployments</button>
+                <button class="detail-tab" data-detail="config" role="tab" aria-selected="false">Configuration</button>
             </div>
             <div id="details-content" class="details-content"></div>
         </div>

@@ -1,5 +1,5 @@
 const { Pool } = require("pg");
-const { runPostgresMigrations } = require("./postgres-migrations");
+const { MIGRATIONS, runPostgresMigrations } = require("./postgres-migrations");
 
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
@@ -103,7 +103,7 @@ async function initializeDatabase() {
         await migratePostgresSchema();
 
         const applied = await query("SELECT version FROM schema_migrations ORDER BY version");
-        const expected = Array.from({ length: 23 }, (_, index) => index + 1);
+        const expected = MIGRATIONS.map(migration => migration.version);
         const actual = applied.rows.map(row => Number(row.version));
         if (actual.length !== expected.length ||
             expected.some((version, index) => actual[index] !== version)) {

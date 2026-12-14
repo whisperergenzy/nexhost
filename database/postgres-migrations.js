@@ -590,33 +590,17 @@ const MIGRATIONS = [
     },
     {
         version: 23,
-        name: "set NEXHOST support and legacy account roles",
+        name: "set verified NEXHOST support account role",
         async up(client) {
-            const accounts = await client.query(
-                `SELECT LOWER(email) AS email
-                 FROM users
-                 WHERE LOWER(email) IN ($1, $2)
-                 FOR UPDATE`,
-                ["nexhostsupport@gmail.com", "nkamngangprecious5@gmail.com"]
-            );
-            const present = new Set(accounts.rows.map(row => row.email));
-            if (!present.has("nexhostsupport@gmail.com") ||
-                !present.has("nkamngangprecious5@gmail.com")) {
-                throw new Error(
-                    "Role migration requires both nexhostsupport@gmail.com and nkamngangprecious5@gmail.com accounts to exist."
-                );
-            }
-
+            // Fresh installations may not have a support account yet.
+            // If it already exists, promote only the verified support address.
             await client.query(
                 `UPDATE users
-                 SET role = CASE
-                     WHEN LOWER(email) = $1 THEN 'admin'
-                     WHEN LOWER(email) = $2 THEN 'user'
-                     ELSE role
-                 END,
-                 updated_at = CURRENT_TIMESTAMP
-                 WHERE LOWER(email) IN ($1, $2)`,
-                ["nexhostsupport@gmail.com", "nkamngangprecious5@gmail.com"]
+                 SET role = 'admin',
+                     updated_at = CURRENT_TIMESTAMP
+                 WHERE LOWER(email) = $1
+                   AND email_verified = 1`,
+                ["nexhostsupport@gmail.com"]
             );
         }
     },
@@ -642,6 +626,443 @@ const MIGRATIONS = [
                 CREATE INDEX IF NOT EXISTS idx_dashboard_notifications_unread
                     ON dashboard_notifications(owner_id, created_at DESC)
                     WHERE read_at IS NULL;
+            `);
+        }
+    },
+    {
+        version: 25,
+        name: "payment billing foundation",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS payment_plans (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),
+                    currency CHAR(3) NOT NULL DEFAULT 'XAF',
+                    billing_interval TEXT NOT NULL DEFAULT 'monthly'
+                        CHECK (billing_interval IN ('free', 'monthly', 'yearly', 'one_time')),
+                    server_limit INTEGER NOT NULL DEFAULT 1 CHECK (server_limit >= 0),
+                    running_server_limit INTEGER NOT NULL DEFAULT 1 CHECK (running_server_limit >= 0),
+                    storage_limit_bytes BIGINT NOT NULL DEFAULT 0 CHECK (storage_limit_bytes >= 0),
+                    features JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    allowed_payment_methods JSONB NOT NULL DEFAULT '["mtn_momo", "orange_money", "bank", "crypto"]'::jsonb,
+                    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_payment_plans_active_sort
+                    ON payment_plans(is_active, sort_order, amount_minor);
+
+                CREATE TABLE IF NOT EXISTS payment_orders (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    plan_id TEXT NOT NULL REFERENCES payment_plans(id) ON DELETE RESTRICT,
+                    plan_name TEXT NOT NULL,
+                    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),
+                    currency CHAR(3) NOT NULL,
+                    payment_method TEXT NOT NULL
+                        CHECK (payment_method IN ('mtn_momo', 'orange_money', 'bank', 'crypto')),
+                    status TEXT NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending', 'paid', 'failed', 'cancelled', 'expired')),
+                    idempotency_key TEXT NOT NULL,
+                    expires_at TIMESTAMPTZ,
+                    paid_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(owner_id, idempotency_key)
+                );
+                CREATE INDEX IF NOT EXISTS idx_payment_orders_owner_created
+                    ON payment_orders(owner_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_payment_orders_status_expiry
+                    ON payment_orders(status, expires_at);
+
+                CREATE TABLE IF NOT EXISTS payment_transactions (
+                    id TEXT PRIMARY KEY,
+                    order_id TEXT NOT NULL REFERENCES payment_orders(id) ON DELETE CASCADE,
+                    provider TEXT NOT NULL,
+                    payment_method TEXT NOT NULL
+                        CHECK (payment_method IN ('mtn_momo', 'orange_money', 'bank', 'crypto')),
+                    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),
+                    currency CHAR(3) NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending', 'succeeded', 'failed', 'reversed')),
+                    provider_reference TEXT,
+                    provider_event_id TEXT,
+                    safe_metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    verified_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_transactions_provider_event
+                    ON payment_transactions(provider, provider_event_id)
+                    WHERE provider_event_id IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS idx_payment_transactions_order
+                    ON payment_transactions(order_id, created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS subscriptions (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    plan_id TEXT NOT NULL REFERENCES payment_plans(id) ON DELETE RESTRICT,
+                    order_id TEXT REFERENCES payment_orders(id) ON DELETE SET NULL,
+                    status TEXT NOT NULL
+                        CHECK (status IN ('trialing', 'active', 'past_due', 'cancelled', 'expired')),
+                    starts_at TIMESTAMPTZ NOT NULL,
+                    ends_at TIMESTAMPTZ,
+                    cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_subscriptions_owner_status
+                    ON subscriptions(owner_id, status, ends_at DESC);
+
+                INSERT INTO payment_plans
+                    (id, name, description, amount_minor, currency, billing_interval,
+                     server_limit, running_server_limit, storage_limit_bytes,
+                     features, allowed_payment_methods, is_active, sort_order)
+                VALUES
+                    ('free-testing', 'Free Testing', 'A planned free tier for testing NEXHOST services. Provisioning is not enabled yet.',
+                     0, 'XAF', 'free', 1, 1, 536870912,
+                     '{"testing": true, "provisioning_enabled": false}'::jsonb,
+                     '[]'::jsonb, TRUE, 0)
+                ON CONFLICT (id) DO NOTHING;
+            `);
+        }
+    },
+    {
+        version: 26,
+        name: "verified payment subscription linkage",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE payment_orders
+                    ADD COLUMN IF NOT EXISTS subscription_id TEXT
+                    REFERENCES subscriptions(id) ON DELETE SET NULL;
+                CREATE INDEX IF NOT EXISTS idx_payment_orders_subscription
+                    ON payment_orders(subscription_id)
+                    WHERE subscription_id IS NOT NULL;
+            `);
+        }
+    },
+    {
+        version: 27,
+        name: "payment reconciliation audit observations",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS payment_reconciliation_events (
+                    id TEXT PRIMARY KEY,
+                    order_id TEXT NOT NULL REFERENCES payment_orders(id) ON DELETE RESTRICT,
+                    actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+                    payment_method TEXT NOT NULL CHECK (payment_method IN ('bank', 'crypto')),
+                    result TEXT NOT NULL CHECK (result IN (
+                        'observed', 'not_found', 'pending',
+                        'amount_mismatch', 'reference_mismatch', 'needs_follow_up'
+                    )),
+                    external_reference TEXT CHECK (external_reference IS NULL OR char_length(external_reference) <= 180),
+                    observed_amount_minor BIGINT CHECK (observed_amount_minor IS NULL OR observed_amount_minor >= 0),
+                    observed_currency CHAR(3) CHECK (observed_currency IS NULL OR observed_currency ~ '^[A-Z]{3}$'),
+                    network_asset TEXT CHECK (network_asset IS NULL OR char_length(network_asset) <= 80),
+                    note TEXT NOT NULL CHECK (char_length(note) BETWEEN 5 AND 500),
+                    CHECK (payment_method = 'crypto' OR network_asset IS NULL),
+                    CHECK (result <> 'observed' OR external_reference IS NOT NULL),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_events_order
+                    ON payment_reconciliation_events(order_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_payment_reconciliation_events_actor
+                    ON payment_reconciliation_events(actor_id, created_at DESC);
+                CREATE OR REPLACE FUNCTION nexhost_reconciliation_event_immutable()
+                RETURNS trigger
+                LANGUAGE plpgsql
+                AS $$
+                BEGIN
+                    RAISE EXCEPTION 'Payment reconciliation audit events are immutable.';
+                    RETURN OLD;
+                END;
+                $$;
+                DROP TRIGGER IF EXISTS trg_payment_reconciliation_events_immutable
+                    ON payment_reconciliation_events;
+                CREATE TRIGGER trg_payment_reconciliation_events_immutable
+                    BEFORE UPDATE OR DELETE ON payment_reconciliation_events
+                    FOR EACH ROW EXECUTE FUNCTION nexhost_reconciliation_event_immutable();
+            `);
+        }
+    },
+    {
+        version: 28,
+        name: "enable two-server free testing plan with resource caps",
+        async up(client) {
+            await client.query(`
+                UPDATE payment_plans
+                SET description = 'Free testing plan with two servers, capped CPU and memory resources.',
+                    server_limit = 2,
+                    running_server_limit = 2,
+                    features = COALESCE(features, '{}'::jsonb) || jsonb_build_object(
+                        'testing', TRUE,
+                        'provisioning_enabled', TRUE,
+                        'cpu_limit', 0.5,
+                        'memory_limit_mb', 512
+                    ),
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = 'free-testing'
+                  AND billing_interval = 'free'
+                  AND amount_minor = 0
+            `);
+        }
+    },
+    {
+        version: 29,
+        name: "publish premium hosting plan catalogue",
+        async up(client) {
+            await client.query(`
+                INSERT INTO payment_plans
+                    (id, name, description, amount_minor, currency, billing_interval,
+                     server_limit, running_server_limit, storage_limit_bytes,
+                     features, allowed_payment_methods, is_active, sort_order)
+                VALUES
+                    ('premium-starter', 'Starter', 'For small bots and lightweight applications. Includes up to three servers with balanced resources.',
+                     2500, 'XAF', 'monthly', 3, 2, 10737418240,
+                     '{"provisioning_enabled": false, "payment_coming_soon": true, "cpu_limit": 1, "memory_limit_mb": 1024}'::jsonb,
+                     '[]'::jsonb, TRUE, 10),
+                    ('premium-growth', 'Growth', 'For growing projects and multiple applications that need more CPU, memory and storage.',
+                     5000, 'XAF', 'monthly', 10, 5, 26843545600,
+                     '{"provisioning_enabled": false, "payment_coming_soon": true, "cpu_limit": 2, "memory_limit_mb": 2048}'::jsonb,
+                     '[]'::jsonb, TRUE, 20),
+                    ('premium-professional', 'Professional', 'For resource-intensive applications and larger workloads with expanded server capacity.',
+                     10000, 'XAF', 'monthly', 25, 10, 53687091200,
+                     '{"provisioning_enabled": false, "payment_coming_soon": true, "cpu_limit": 4, "memory_limit_mb": 4096}'::jsonb,
+                     '[]'::jsonb, TRUE, 30)
+                ON CONFLICT (id) DO NOTHING;
+        `);
+        }
+    },
+    {
+        version: 30,
+        name: "per-server subscriptions, regional pricing, storage add-ons, receipts and refunds",
+        async up(client) {
+            const statements = [
+                "UPDATE payment_plans",
+                "SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP",
+                "WHERE id IN ('premium-starter', 'premium-growth', 'premium-professional');",
+                "",
+                "CREATE TABLE IF NOT EXISTS server_products (",
+                "    id TEXT PRIMARY KEY,",
+                "    name TEXT NOT NULL,",
+                "    description TEXT NOT NULL DEFAULT '',",
+                "    cpu_cores NUMERIC(5,2) NOT NULL CHECK (cpu_cores > 0 AND cpu_cores <= 64),",
+                "    memory_mb INTEGER NOT NULL CHECK (memory_mb >= 64 AND memory_mb <= 65536),",
+                "    included_storage_bytes BIGINT NOT NULL CHECK (included_storage_bytes >= 0),",
+                "    base_amount_minor BIGINT NOT NULL CHECK (base_amount_minor >= 0),",
+                "    base_currency CHAR(3) NOT NULL DEFAULT 'USD' CHECK (base_currency = 'USD'),",
+                "    billing_interval TEXT NOT NULL DEFAULT 'monthly' CHECK (billing_interval = 'monthly'),",
+                "    is_active BOOLEAN NOT NULL DEFAULT FALSE,",
+                "    sort_order INTEGER NOT NULL DEFAULT 0,",
+                "    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,",
+                "    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP",
+                ");",
+                "",
+                "CREATE TABLE IF NOT EXISTS regional_server_prices (",
+                "    id TEXT PRIMARY KEY,",
+                "    product_id TEXT NOT NULL REFERENCES server_products(id) ON DELETE RESTRICT,",
+                "    country_code CHAR(2) NOT NULL CHECK (country_code ~ '^[A-Z]{2}$'),",
+                "    currency CHAR(3) NOT NULL,",
+                "    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),",
+                "    payment_method TEXT NOT NULL,",
+                "    is_active BOOLEAN NOT NULL DEFAULT TRUE,",
+                "    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,",
+                "    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,",
+                "    UNIQUE (product_id, country_code, currency, payment_method)",
+                ");",
+                "",
+                "ALTER TABLE payment_orders ALTER COLUMN plan_id DROP NOT NULL;",
+                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS order_type TEXT NOT NULL DEFAULT 'legacy_plan' CHECK (order_type IN ('legacy_plan','server_purchase','server_upgrade','storage_addon','renewal'));",
+                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS product_id TEXT REFERENCES server_products(id) ON DELETE RESTRICT;",
+                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS server_id TEXT;",
+                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS country_code CHAR(2);",
+                "ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS auto_renew BOOLEAN NOT NULL DEFAULT FALSE;",
+                "",
+                "CREATE TABLE IF NOT EXISTS server_subscriptions (",
+                "    id TEXT PRIMARY KEY,",
+                "    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,",
+                "    server_id TEXT NOT NULL,",
+                "    product_id TEXT NOT NULL REFERENCES server_products(id) ON DELETE RESTRICT,",
+                "    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','past_due','grace_period','cancelled','expired','suspended')),",
+                "    currency CHAR(3) NOT NULL,",
+                "    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),",
+                "    auto_renew BOOLEAN NOT NULL DEFAULT FALSE,",
+                "    current_period_start TIMESTAMPTZ,",
+                "    current_period_end TIMESTAMPTZ,",
+                "    grace_period_end TIMESTAMPTZ,",
+                "    cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,",
+                "    downgrade_product_id TEXT REFERENCES server_products(id) ON DELETE RESTRICT,",
+                "    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,",
+                "    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,",
+                "    UNIQUE (server_id)",
+                ");",
+                "",
+                "CREATE TABLE IF NOT EXISTS server_storage_addons (",
+                "    id TEXT PRIMARY KEY,",
+                "    subscription_id TEXT NOT NULL REFERENCES server_subscriptions(id) ON DELETE RESTRICT,",
+                "    storage_gb INTEGER NOT NULL CHECK (storage_gb > 0 AND storage_gb % 10 = 0),",
+                "    currency CHAR(3) NOT NULL,",
+                "    amount_minor BIGINT NOT NULL CHECK (amount_minor >= 0),",
+                "    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled','expired')),",
+                "    current_period_start TIMESTAMPTZ,",
+                "    current_period_end TIMESTAMPTZ,",
+                "    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP",
+                ");",
+                "",
+                "CREATE TABLE IF NOT EXISTS payment_receipts (",
+                "    id TEXT PRIMARY KEY,",
+                "    order_id TEXT NOT NULL UNIQUE REFERENCES payment_orders(id) ON DELETE RESTRICT,",
+                "    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,",
+                "    receipt_number TEXT NOT NULL UNIQUE,",
+                "    amount_minor BIGINT NOT NULL,",
+                "    currency CHAR(3) NOT NULL,",
+                "    receipt_data JSONB NOT NULL DEFAULT '{}'::jsonb,",
+                "    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP",
+                ");",
+                "",
+                "CREATE TABLE IF NOT EXISTS payment_refund_requests (",
+                "    id TEXT PRIMARY KEY,",
+                "    order_id TEXT NOT NULL REFERENCES payment_orders(id) ON DELETE RESTRICT,",
+                "    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,",
+                "    amount_minor BIGINT NOT NULL CHECK (amount_minor > 0),",
+                "    reason TEXT NOT NULL DEFAULT '',",
+                "    status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','under_review','approved','rejected','processed')),",
+                "    reviewed_by TEXT REFERENCES users(id) ON DELETE SET NULL,",
+                "    review_note TEXT,",
+                "    provider_refund_reference TEXT,",
+                "    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,",
+                "    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP",
+                ");",
+                "",
+                "CREATE TABLE IF NOT EXISTS billing_audit_events (",
+                "    id BIGSERIAL PRIMARY KEY,",
+                "    actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,",
+                "    event_type TEXT NOT NULL,",
+                "    entity_type TEXT NOT NULL,",
+                "    entity_id TEXT NOT NULL,",
+                "    details JSONB NOT NULL DEFAULT '{}'::jsonb,",
+                "    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP",
+                ");",
+                "",
+                "CREATE TABLE IF NOT EXISTS payment_webhook_events (",
+                "    id BIGSERIAL PRIMARY KEY,",
+                "    provider TEXT NOT NULL,",
+                "    provider_event_id TEXT NOT NULL,",
+                "    payload_digest TEXT NOT NULL,",
+                "    processed_at TIMESTAMPTZ,",
+                "    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,",
+                "    UNIQUE (provider, provider_event_id)",
+                ");",
+            ];
+            await client.query(statements.join("\n"));
+        }
+    },
+
+    {
+        version: 31,
+        name: "server purchase configuration and workspace source state",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE payment_orders
+                    ADD COLUMN IF NOT EXISTS server_config JSONB;
+
+                ALTER TABLE servers
+                    DROP CONSTRAINT IF EXISTS servers_source_type_check;
+                ALTER TABLE servers
+                    ADD CONSTRAINT servers_source_type_check
+                    CHECK (source_type IN ('none', 'github', 'zip'));
+
+                ALTER TABLE regional_server_prices
+                    DROP CONSTRAINT IF EXISTS regional_server_prices_payment_method_check;
+                ALTER TABLE regional_server_prices
+                    ADD CONSTRAINT regional_server_prices_payment_method_check
+                    CHECK (payment_method IN ('mtn_momo', 'orange_money', 'bank', 'crypto'));
+            `);
+        }
+    },
+    {
+        version: 32,
+        name: "publish the first per-server Premium Starter product",
+        async up(client) {
+            await client.query(`
+                INSERT INTO server_products
+                    (id, name, description, cpu_cores, memory_mb,
+                     included_storage_bytes, base_amount_minor, base_currency,
+                     billing_interval, is_active, sort_order)
+                VALUES
+                    ('premium-server-starter', 'Starter',
+                     'Entry-level Premium server for small bots and lightweight applications. Includes 1 vCPU, 1 GB RAM and 10 GB storage.',
+                     1, 1024, 10737418240, 100, 'USD', 'monthly', TRUE, 10)
+                ON CONFLICT (id) DO NOTHING;
+            `);
+        }
+    },
+    {
+        version: 33,
+        name: "publish Premium Server Levels 2 and 3",
+        async up(client) {
+            await client.query(`
+                INSERT INTO server_products
+                    (id, name, description, cpu_cores, memory_mb,
+                     included_storage_bytes, base_amount_minor, base_currency,
+                     billing_interval, is_active, sort_order)
+                VALUES
+                    ('premium-server-level-2', 'Premium Server Level 2',
+                     'For growing applications that need more processing power. Includes 2 vCPU, 2 GB RAM and 20 GB storage.',
+                     2, 2048, 21474836480, 200, 'USD', 'monthly', TRUE, 20),
+                    ('premium-server-level-3', 'Premium Server Level 3',
+                     'For demanding applications that need higher capacity. Includes 4 vCPU, 4 GB RAM and 40 GB storage.',
+                     4, 4096, 42949672960, 400, 'USD', 'monthly', TRUE, 30)
+                ON CONFLICT (id) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    description = EXCLUDED.description,
+                    cpu_cores = EXCLUDED.cpu_cores,
+                    memory_mb = EXCLUDED.memory_mb,
+                    included_storage_bytes = EXCLUDED.included_storage_bytes,
+                    base_amount_minor = EXCLUDED.base_amount_minor,
+                    base_currency = EXCLUDED.base_currency,
+                    billing_interval = EXCLUDED.billing_interval,
+                    is_active = TRUE,
+                    sort_order = EXCLUDED.sort_order,
+                    updated_at = CURRENT_TIMESTAMP;
+            `);
+        }
+    },
+    {
+        version: 34,
+        name: "configure Cameroon MTN Mobile Money Premium server prices",
+        async up(client) {
+            await client.query(`
+                INSERT INTO regional_server_prices
+                    (id, product_id, country_code, currency, payment_method, amount_minor, is_active)
+                VALUES
+                    ('regional-cm-mtn-starter', 'premium-server-starter', 'CM', 'XAF', 'mtn_momo', 600, TRUE),
+                    ('regional-cm-mtn-level-2', 'premium-server-level-2', 'CM', 'XAF', 'mtn_momo', 1200, TRUE),
+                    ('regional-cm-mtn-level-3', 'premium-server-level-3', 'CM', 'XAF', 'mtn_momo', 2400, TRUE)
+                ON CONFLICT (product_id, country_code, currency, payment_method)
+                DO UPDATE SET amount_minor = EXCLUDED.amount_minor,
+                              is_active = TRUE,
+                              updated_at = CURRENT_TIMESTAMP;
+            `);
+        }
+    },    {
+        version: 35,
+        name: "configure Cameroon Orange Money Premium server prices",
+        async up(client) {
+            await client.query(`
+                INSERT INTO regional_server_prices
+                    (id, product_id, country_code, currency, payment_method, amount_minor, is_active)
+                VALUES
+                    ('regional-cm-orange-starter', 'premium-server-starter', 'CM', 'XAF', 'orange_money', 600, TRUE),
+                    ('regional-cm-orange-level-2', 'premium-server-level-2', 'CM', 'XAF', 'orange_money', 1200, TRUE),
+                    ('regional-cm-orange-level-3', 'premium-server-level-3', 'CM', 'XAF', 'orange_money', 2400, TRUE)
+                ON CONFLICT (product_id, country_code, currency, payment_method)
+                DO UPDATE SET amount_minor = EXCLUDED.amount_minor,
+                              is_active = TRUE,
+                              updated_at = CURRENT_TIMESTAMP;
             `);
         }
     },

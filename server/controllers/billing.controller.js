@@ -1,0 +1,394 @@
+const billing = require("../services/payment-billing.service");
+
+async function listPlans(req, res) {
+    try {
+        const plans = await billing.listPlans();
+        return res.json({
+            success: true,
+            plans,
+            paymentMethods: billing.PAYMENT_METHODS
+        });
+    } catch (error) {
+        console.error("[BILLING PLANS]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to retrieve plans." });
+    }
+}
+
+async function createPlan(req, res) {
+    if (req.user?.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Administrator access required." });
+    }
+    try {
+        const body = req.body || {};
+        const plan = await billing.createPlan({
+            id: body.id,
+            name: body.name,
+            description: body.description,
+            amountMinor: body.amountMinor,
+            currency: body.currency || "XAF",
+            billingInterval: body.billingInterval,
+            serverLimit: body.serverLimit,
+            runningServerLimit: body.runningServerLimit,
+            storageLimitBytes: body.storageLimitBytes,
+            allowedPaymentMethods: body.allowedPaymentMethods
+        });
+        return res.status(201).json({ success: true, plan });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[BILLING CREATE PLAN]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to create plan." : error.message });
+    }
+}
+
+async function setPlanActive(req, res) {
+    if (req.user?.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Administrator access required." });
+    }
+    try {
+        const plan = await billing.setPlanActive(req.params.id, req.body?.isActive);
+        return res.json({ success: true, plan });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[BILLING UPDATE PLAN]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to update plan." : error.message });
+    }
+}
+
+async function createOrder(req, res) {
+    try {
+        const { planId, paymentMethod, idempotencyKey } = req.body || {};
+        if (typeof planId !== "string" || planId.length > 100) {
+            return res.status(400).json({ success: false, message: "A valid plan is required." });
+        }
+
+        const result = await billing.createOrder({
+            ownerId: req.user.id,
+            planId,
+            paymentMethod,
+            idempotencyKey
+        });
+
+        return res.status(202).json({
+            success: true,
+            order: result.order,
+            reused: result.reused,
+            checkout: {
+                available: false,
+                livePaymentsEnabled: false,
+                message: "Your order is recorded. Online checkout will become available after NEXHOST payment providers are configured and verified."
+            }
+        });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[BILLING ORDER]", error.message);
+        return res.status(status).json({
+            success: false,
+            message: status >= 500 ? "Unable to create your order." : error.message
+        });
+    }
+}
+
+
+async function createServerOrder(req, res) {
+    try {
+        const body = req.body || {};
+        const result = await billing.createServerOrder({
+            ownerId: req.user.id,
+            productId: body.productId,
+            serverName: body.serverName,
+            applicationType: body.applicationType,
+            runtime: body.runtime,
+            paymentMethod: body.paymentMethod,
+            countryCode: body.countryCode,
+            currency: body.currency,
+            idempotencyKey: body.idempotencyKey,
+            autoRenew: body.autoRenew === true
+        });
+        return res.status(202).json({
+            success: true,
+            order: result.order,
+            reused: result.reused,
+            checkout: {
+                available: false,
+                livePaymentsEnabled: false,
+                message: "Your server order is recorded. The server will be provisioned only after a payment provider verifies settlement."
+            }
+        });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[SERVER PURCHASE ORDER]", error.message);
+        return res.status(status).json({
+            success: false,
+            message: status >= 500 ? "Unable to create your server order." : error.message
+        });
+    }
+}
+
+async function listOrders(req, res) {
+    try {
+        const orders = await billing.listOrders(req.user.id);
+        return res.json({ success: true, orders });
+    } catch (error) {
+        console.error("[BILLING ORDERS]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to retrieve payment history." });
+    }
+}
+
+async function listPaymentReconciliation(req, res) {
+    if (req.user?.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Administrator access required." });
+    }
+    try {
+        const status = typeof req.query.status === "string" ? req.query.status : "all";
+        const paymentMethod = typeof req.query.method === "string" ? req.query.method : "all";
+        const orders = await billing.listPaymentReconciliation({ status, paymentMethod, limit: 100 });
+        return res.json({ success: true, orders });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[BILLING RECONCILIATION]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to retrieve payment reconciliation queue." : error.message });
+    }
+}
+
+async function listReconciliationObservations(req, res) {
+    if (req.user?.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Administrator access required." });
+    }
+    try {
+        const observations = await billing.listReconciliationObservations(req.params.orderId);
+        return res.json({ success: true, observations });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[BILLING RECONCILIATION AUDIT]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to retrieve reconciliation audit." : error.message });
+    }
+}
+
+async function recordReconciliationObservation(req, res) {
+    if (req.user?.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Administrator access required." });
+    }
+    try {
+        const body = req.body || {};
+        const observation = await billing.recordReconciliationObservation({
+            orderId: req.params.orderId,
+            actorId: req.user.id,
+            paymentMethod: body.paymentMethod,
+            result: body.result,
+            externalReference: body.externalReference,
+            observedAmountMinor: body.observedAmountMinor ?? null,
+            observedCurrency: body.observedCurrency ?? null,
+            networkAsset: body.networkAsset,
+            note: body.note
+        });
+        return res.status(201).json({
+            success: true,
+            observation,
+            paymentStatusChanged: false,
+            subscriptionActivated: false
+        });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[BILLING RECONCILIATION AUDIT]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to record reconciliation observation." : error.message });
+    }
+}
+
+async function getSubscription(req, res) {
+    try {
+        const subscription = await billing.getCurrentSubscription(req.user.id);
+        return res.json({ success: true, subscription });
+    } catch (error) {
+        console.error("[BILLING SUBSCRIPTION]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to retrieve subscription." });
+    }
+}
+
+
+
+async function createServerProduct(req, res) {
+    if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
+    try {
+        const body = req.body || {};
+        const product = await billing.createServerProduct({
+            id: body.id, name: body.name, description: body.description,
+            cpuCores: body.cpuCores, memoryMb: body.memoryMb,
+            includedStorageBytes: body.includedStorageBytes,
+            amountMinor: body.amountMinor, sortOrder: body.sortOrder
+        });
+        return res.status(201).json({ success: true, product });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[SERVER PRODUCT CREATE]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to create server product." : error.message });
+    }
+}
+
+async function setRegionalServerPrice(req, res) {
+    if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
+    try {
+        const body = req.body || {};
+        const price = await billing.setRegionalServerPrice({
+            productId: req.params.productId, countryCode: body.countryCode,
+            currency: body.currency, paymentMethod: body.paymentMethod,
+            amountMinor: body.amountMinor, isActive: body.isActive !== false
+        });
+        return res.status(201).json({ success: true, price });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[REGIONAL SERVER PRICE]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to save regional price." : error.message });
+    }
+}
+
+async function setServerProductActive(req, res) {
+    if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
+    try {
+        const product = await billing.setServerProductActive(req.params.productId, req.body?.isActive);
+        return res.json({ success: true, product });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[SERVER PRODUCT STATUS]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to update server product." : error.message });
+    }
+}
+
+async function listServerProducts(req, res) {
+    try {
+        const products = await billing.listServerProducts({
+            countryCode: req.query.country || "US",
+            currency: req.query.currency || "USD",
+            paymentMethod: req.query.method || "bank"
+        });
+        return res.json({ success: true, products });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[SERVER PRODUCTS]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to retrieve server products." : error.message });
+    }
+}
+
+async function listServerSubscriptions(req, res) {
+    try {
+        const subscriptions = await billing.listServerSubscriptions(req.user.id);
+        return res.json({ success: true, subscriptions });
+    } catch (error) {
+        console.error("[SERVER SUBSCRIPTIONS]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to retrieve server subscriptions." });
+    }
+}
+
+async function setServerAutoRenew(req, res) {
+    try {
+        const subscription = await billing.setServerAutoRenew({
+            ownerId: req.user.id,
+            serverId: req.params.serverId,
+            enabled: req.body?.enabled
+        });
+        return res.json({ success: true, subscription });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[SERVER AUTO RENEW]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to update automatic renewal." : error.message });
+    }
+}
+
+async function cancelServerSubscription(req, res) {
+    try {
+        const subscription = await billing.cancelServerSubscription({
+            ownerId: req.user.id,
+            serverId: req.params.serverId
+        });
+        return res.json({ success: true, subscription });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[SERVER CANCELLATION]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to cancel server subscription." : error.message });
+    }
+}
+
+async function scheduleServerDowngrade(req, res) {
+    try {
+        const subscription = await billing.scheduleServerDowngrade({
+            ownerId: req.user.id,
+            serverId: req.params.serverId,
+            productId: req.body?.productId
+        });
+        return res.json({ success: true, subscription });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[SERVER DOWNGRADE]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to schedule downgrade." : error.message });
+    }
+}
+
+async function listReceipts(req, res) {
+    try {
+        const receipts = await billing.listPaymentReceipts(req.user.id);
+        return res.json({ success: true, receipts });
+    } catch (error) {
+        console.error("[PAYMENT RECEIPTS]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to retrieve receipts." });
+    }
+}
+
+
+async function listAdminServerOverview(req, res) {
+    if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
+    try {
+        const result = await billing.listAdminServerOverview({ limit: 300 });
+        return res.json({ success: true, ...result });
+    } catch (error) {
+        console.error("[ADMIN SERVER OVERVIEW]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to retrieve platform servers." });
+    }
+}
+
+async function listAdminRefunds(req, res) {
+    if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
+    try {
+        const refunds = await billing.listAdminPaymentRefunds({
+            status: req.query.status || "all",
+            limit: 100
+        });
+        return res.json({ success: true, refunds });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[ADMIN REFUNDS]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to retrieve refund requests." : error.message });
+    }
+}
+
+async function reviewRefund(req, res) {
+    if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
+    try {
+        const refund = await billing.reviewPaymentRefund({
+            refundId: req.params.refundId,
+            actorId: req.user.id,
+            status: req.body?.status,
+            note: req.body?.note
+        });
+        return res.json({ success: true, refund, moneyTransferred: false });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[REFUND REVIEW]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to review refund request." : error.message });
+    }
+}
+
+async function requestRefund(req, res) {
+    try {
+        const refund = await billing.requestPaymentRefund({
+            ownerId: req.user.id,
+            orderId: req.params.orderId,
+            reason: req.body?.reason
+        });
+        return res.status(201).json({ success: true, refund });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[REFUND REQUEST]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to submit refund request." : error.message });
+    }
+}
+
+module.exports = { listAdminServerOverview, listAdminRefunds, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };

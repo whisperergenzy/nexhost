@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { getLimits } = require("../server/services/resource-quota.service");
+const { getLimits, resolveEntitlementLimits } = require("../server/services/resource-quota.service");
 
 const ENV_KEYS = [
     "NEXHOST_MAX_BOTS_PER_ACCOUNT",
@@ -34,8 +34,8 @@ function withLimits(values, callback) {
 test("quota defaults preserve the platform's configured limits", () => {
     withLimits({}, () => {
         assert.deepEqual(getLimits(), {
-            botsPerAccount: 5,
-            runningPerAccount: 3,
+            botsPerAccount: 2,
+            runningPerAccount: 2,
             runningPlatform: 100
         });
     });
@@ -66,4 +66,28 @@ test("quota limits reject zero, fractional, and excessively large values", () =>
             );
         });
     }
+});
+
+test("accounts without a subscription receive the two-server free allowance", () => {
+    const limits = resolveEntitlementLimits(null, { botsPerAccount: 5, runningPerAccount: 3, runningPlatform: 100 });
+    assert.equal(limits.botsPerAccount, 2);
+    assert.equal(limits.runningPerAccount, 2);
+    assert.equal(limits.cpuLimit, 0.5);
+    assert.equal(limits.memoryLimitMb, 512);
+    assert.equal(limits.storageLimitBytes, 536870912);
+});
+
+test("plan entitlements expose CPU and memory caps", () => {
+    const limits = resolveEntitlementLimits({
+        plan_id: "free-testing",
+        plan_name: "Free Testing",
+        server_limit: 2,
+        running_server_limit: 2,
+        storage_limit_bytes: "536870912",
+        features: { provisioning_enabled: true, cpu_limit: 0.5, memory_limit_mb: 512 }
+    }, { botsPerAccount: 5, runningPerAccount: 3, runningPlatform: 100 });
+    assert.equal(limits.provisioningEnabled, true);
+    assert.equal(limits.cpuLimit, 0.5);
+    assert.equal(limits.memoryLimitMb, 512);
+    assert.equal(limits.storageLimitBytes, 536870912);
 });
