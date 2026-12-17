@@ -41,8 +41,15 @@ function notify(message, type = "success", category = "general") {
     if (notificationPreference && currentSettings[notificationPreference] === false) return;
     const toast = $("#toast");
     const isSuccess = type === "success";
-    toast.className = `toast ${isSuccess ? "toast-success" : "toast-error"}`;
-    toast.innerHTML = `<span class="toast-icon" aria-hidden="true">${isSuccess ? '<svg viewBox="0 0 24 24" focusable="false"><path d="m6 12.5 4 4L18.5 8"/></svg>' : '<svg viewBox="0 0 24 24" focusable="false"><path d="M12 7v6m0 4h.01"/><circle cx="12" cy="12" r="9"/></svg>'}</span><span class="toast-message"></span>`;
+    const isInfo = type === "info";
+    const toastType = isSuccess ? "toast-success" : isInfo ? "toast-info" : "toast-error";
+    toast.className = `toast ${toastType}`;
+    const icon = isSuccess
+        ? '<svg viewBox="0 0 24 24" focusable="false"><path d="m6 12.5 4 4L18.5 8"/></svg>'
+        : isInfo
+            ? '<svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>'
+            : '<svg viewBox="0 0 24 24" focusable="false"><path d="M12 7v6m0 4h.01"/><circle cx="12" cy="12" r="9"/></svg>';
+    toast.innerHTML = `<span class="toast-icon" aria-hidden="true">${icon}</span><span class="toast-message"></span>`;
     toast.querySelector(".toast-message").textContent = message;
     toast.setAttribute("role", "status");
     toast.setAttribute("aria-live", "polite");
