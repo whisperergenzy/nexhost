@@ -449,7 +449,13 @@ async function installDependencies(directory, onOutputCallback = null) {
         }
     };
 
-    const runtimeDriver = (process.env.BOT_RUNTIME_DRIVER || (process.env.NODE_ENV === "production" ? "docker" : "disabled")).trim().toLowerCase();
+    const runtimeDriver = (process.env.BOT_RUNTIME_DRIVER || (process.env.NODE_ENV === "production" ? "docker" : "local")).trim().toLowerCase();
+
+    if (runtimeDriver === "local") {
+        onOutput("[NEXHOST] Installing dependencies for the local development runtime. These packages will run under the NEXHOST OS account.\\n");
+        return await installLocalDependencies(absoluteDirectory, onOutput);
+    }
+
     if (runtimeDriver === "disabled") {
         const nodeDetected = await fs.promises.lstat(path.join(absoluteDirectory, "package.json"))
             .then(stat => stat.isFile() && !stat.isSymbolicLink()).catch(() => false);
