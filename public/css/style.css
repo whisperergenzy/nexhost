@@ -5274,3 +5274,19 @@ html.reduce-motion *::after {
     .server-purchase-config-heading { align-items: flex-start; }
     .server-purchase-config-heading .text-btn { white-space: nowrap; }
 }
+
+/* Local development runtime: unavailable is informational, not a crash. */
+.status.unavailable {
+    color: var(--muted);
+    background: var(--panel2);
+    border: 1px solid var(--border);
+}
+.console-startup-progress.is-unavailable #console-startup-percent {
+    color: var(--muted);
+}
+.console-startup-progress.is-unavailable .console-startup-track > span {
+    background: var(--muted);
+}
+.console-startup-progress.is-unavailable .console-startup-steps li {
+    color: var(--muted);
+}
