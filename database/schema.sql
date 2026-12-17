@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS bots (
     entry_file TEXT NOT NULL DEFAULT 'index.js',
 
     status TEXT NOT NULL DEFAULT 'stopped'
-        CHECK(status IN ('stopped', 'running', 'crashed')),
+        CHECK(status IN ('stopped', 'running', 'crashed', 'unavailable')),
 
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
