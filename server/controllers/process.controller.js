@@ -129,12 +129,23 @@ async function queueLifecycleOperation(req, res, action) {
                 dependencyOutputQueue = dependencyOutputQueue.then(() => recordConsoleEvent(botId, "dependencies", remainingOutput.slice(0, 1000)));
             }
             await dependencyOutputQueue.catch(() => {});
-            await recordConsoleEvent(botId, "failed", "Server " + action + " failed: " + (error.message || error), "error");
-            await query(
-                "UPDATE bots SET status = 'crashed', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND owner_id = $2",
-                [botId, ownerId]
-            ).catch(() => {});
-            console.error("[PROCESS " + action.toUpperCase() + "]", error.message);
+            if (error.code === "BOT_RUNTIME_DISABLED") {
+                const message = "Execution unavailable locally. " +
+                    "Your files and dashboard remain available; run applications on an isolated Linux host with Docker.";
+                await recordConsoleEvent(botId, "unavailable", message, "warning");
+                await query(
+                    "UPDATE bots SET status = 'unavailable', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND owner_id = $2",
+                    [botId, ownerId]
+                ).catch(() => {});
+                console.info("[PROCESS " + action.toUpperCase() + "]", message);
+            } else {
+                await recordConsoleEvent(botId, "failed", "Server " + action + " failed: " + (error.message || error), "error");
+                await query(
+                    "UPDATE bots SET status = 'crashed', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND owner_id = $2",
+                    [botId, ownerId]
+                ).catch(() => {});
+                console.error("[PROCESS " + action.toUpperCase() + "]", error.message);
+            }
         } finally {
             lifecycleOperations.delete(botId);
         }
