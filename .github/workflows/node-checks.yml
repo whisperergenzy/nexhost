@@ -2,9 +2,9 @@ name: Node.js checks
 
 on:
   pull_request:
-    branches: [main, feature/postgresql-migration]
+    branches: [main, feature/postgresql-migration, feature/payment-billing-foundation]
   push:
-    branches: [main, feature/postgresql-migration]
+    branches: [main, feature/postgresql-migration, feature/payment-billing-foundation]
 
 permissions:
   contents: read

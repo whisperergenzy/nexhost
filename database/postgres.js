@@ -51,18 +51,18 @@ async function query(text, values = []) {
     return pool.query(text, values);
 }
 
-async function withTransaction(callback, options = {}) {
-    assertConfigured();
-    if (typeof callback !== "function") {
-        throw new TypeError("A transaction callback is required.");
-    }
+// PostgreSQL asks the client to retry a whole transaction on a serialization
+// failure (40001) or a detected deadlock (40P01). Callbacks passed to
+// withTransaction must therefore only perform database work, because they can
+// run more than once; each attempt starts from a rolled-back transaction.
+const RETRYABLE_TRANSACTION_CODES = new Set(["40001", "40P01"]);
+const MAX_TRANSACTION_ATTEMPTS = 4;
 
-    const isolation = options.isolationLevel || "READ COMMITTED";
-    const allowed = ["READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"];
-    if (!allowed.includes(isolation)) {
-        throw new TypeError("Unsupported transaction isolation level.");
-    }
+function isRetryableTransactionError(error) {
+    return Boolean(error) && RETRYABLE_TRANSACTION_CODES.has(error.code);
+}
 
+async function runTransactionAttempt(callback, isolation) {
     const client = await pool.connect();
     let transactionStarted = false;
     try {
@@ -84,6 +84,34 @@ async function withTransaction(callback, options = {}) {
         throw error;
     } finally {
         client.release();
+    }
+}
+
+async function withTransaction(callback, options = {}) {
+    assertConfigured();
+    if (typeof callback !== "function") {
+        throw new TypeError("A transaction callback is required.");
+    }
+
+    const isolation = options.isolationLevel || "READ COMMITTED";
+    const allowed = ["READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"];
+    if (!allowed.includes(isolation)) {
+        throw new TypeError("Unsupported transaction isolation level.");
+    }
+
+    // READ COMMITTED never raises 40001; a deadlock there is rare and its
+    // callers have not been reviewed for re-execution, so only the stricter
+    // isolation levels, which require retries by design, are retried.
+    const maxAttempts = isolation === "READ COMMITTED" ? 1 : MAX_TRANSACTION_ATTEMPTS;
+
+    for (let attempt = 1; ; attempt += 1) {
+        try {
+            return await runTransactionAttempt(callback, isolation);
+        } catch (error) {
+            if (attempt >= maxAttempts || !isRetryableTransactionError(error)) throw error;
+            const delayMs = Math.floor(Math.random() * 20 * attempt) + 5;
+            await new Promise(resolve => setTimeout(resolve, delayMs));
+        }
     }
 }
 
@@ -147,6 +175,7 @@ module.exports = {
     pool,
     query,
     withTransaction,
+    isRetryableTransactionError,
     initializeDatabase,
     migratePostgresSchema,
     closeDatabase
