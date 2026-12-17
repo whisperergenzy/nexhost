@@ -1066,6 +1066,20 @@ const MIGRATIONS = [
             `);
         }
     },
+    {
+        version: 36,
+        name: "allow unavailable bot execution status",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE bots
+                    DROP CONSTRAINT IF EXISTS bots_status_check;
+
+                ALTER TABLE bots
+                    ADD CONSTRAINT bots_status_check
+                    CHECK (status IN ('stopped', 'running', 'crashed', 'unavailable'));
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {
