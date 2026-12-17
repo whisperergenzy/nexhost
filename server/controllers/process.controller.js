@@ -26,6 +26,10 @@ function handleError(res, error) {
     });
 }
 
+function isRuntimeExecutionUnavailable(error) {
+    return error?.code === "BOT_RUNTIME_DISABLED";
+}
+
 const lifecycleOperations = new Map();
 
 async function recordConsoleEvent(botId, phase, message, level = "info") {
@@ -129,7 +133,7 @@ async function queueLifecycleOperation(req, res, action) {
                 dependencyOutputQueue = dependencyOutputQueue.then(() => recordConsoleEvent(botId, "dependencies", remainingOutput.slice(0, 1000)));
             }
             await dependencyOutputQueue.catch(() => {});
-            if (error.code === "BOT_RUNTIME_DISABLED") {
+            if (isRuntimeExecutionUnavailable(error)) {
                 const message = "Execution unavailable locally. " +
                     "Your files and dashboard remain available; run applications on an isolated Linux host with Docker.";
                 await recordConsoleEvent(botId, "unavailable", message, "warning");
@@ -238,7 +242,7 @@ async function logs(req, res) {
     }
 }
 
-module.exports = { start, stop, status, logs, clearLogs };
+module.exports = { start, stop, status, logs, clearLogs, isRuntimeExecutionUnavailable };
 
 module.exports.restart = async function(req, res) {
     try {
