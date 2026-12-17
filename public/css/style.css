@@ -664,6 +664,11 @@ input:focus {
     color: #b91c1c;
 }
 
+.toast-info .toast-icon {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
 .empty-state {
     color: var(--muted);
     text-align: center;
