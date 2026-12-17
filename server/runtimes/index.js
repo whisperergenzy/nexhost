@@ -1,6 +1,6 @@
 function createRuntime() {
     const requestedDriver = process.env.BOT_RUNTIME_DRIVER;
-    const driver = (requestedDriver || (process.env.NODE_ENV === "production" ? "docker" : "disabled")).trim().toLowerCase();
+    const driver = (requestedDriver || (process.env.NODE_ENV === "production" ? "docker" : "local")).trim().toLowerCase();
     const isProduction = process.env.NODE_ENV === "production";
 
     if (isProduction && driver !== "docker") {
@@ -9,14 +9,22 @@ function createRuntime() {
         );
     }
 
-    if (driver === "disabled") { return require("./disabled.runtime"); }
+    if (driver === "disabled") {
+        const runtime = require("./disabled.runtime");
+        runtime.driver = driver;
+        return runtime;
+    }
 
     if (driver === "local") {
-        return require("./local.runtime");
+        const runtime = require("./local.runtime");
+        runtime.driver = driver;
+        return runtime;
     }
 
     if (driver === "docker") {
-        return require("./docker.runtime");
+        const runtime = require("./docker.runtime");
+        runtime.driver = driver;
+        return runtime;
     }
 
     throw new Error(`Unsupported bot runtime driver: ${driver}`);
