@@ -2616,6 +2616,8 @@ async function processAction(id, action) {
             notify("Server is running.");
         } else if (finalStatus === "stopped" && action === "stop") {
             notify("Server stopped.");
+        } else if (finalStatus === "unavailable") {
+            notify("Application execution is disabled locally. Your server files remain available; Docker on an isolated Linux host is required to run applications.", "info", "server");
         } else if (["crashed", "failed", "unknown"].includes(finalStatus)) {
             notify("Server operation did not complete successfully. Check the console logs.", "error", "server");
         }
@@ -2977,6 +2979,7 @@ function updateConsoleStartupProgress(logText) {
     }
 
     const failed = ["failed", "crashed"].includes(latest.phase);
+    const unavailable = latest.phase === "unavailable";
     const running = latest.phase === "running";
     const launching = latest.phase === "starting" && /launch/i.test(latest.message);
     let activeStep = latest.phase === "dependencies" ? 1 : launching ? 2 : running ? 3 : 0;
@@ -2985,19 +2988,20 @@ function updateConsoleStartupProgress(logText) {
     const detail = $("#console-startup-detail");
     const percent = $("#console-startup-percent");
     const fill = $("#console-startup-fill");
-    if (title) title.textContent = failed ? "Startup failed" : running ? "Startup complete" : "Server startup";
-    if (detail) detail.textContent = failed ? latest.message.replace(/^Server (start|restart) failed:\s*/i, "") : labels[activeStep];
-    if (percent) percent.textContent = failed ? "Failed" : ((running ? 4 : activeStep + 1) + "/4");
-    if (fill) fill.style.width = failed ? "100%" : (running ? "100%" : [25, 50, 75, 100][activeStep] + "%");
+    if (title) title.textContent = unavailable ? "Execution unavailable locally" : failed ? "Startup failed" : running ? "Startup complete" : "Server startup";
+    if (detail) detail.textContent = unavailable ? latest.message : failed ? latest.message.replace(/^Server (start|restart) failed:\s*/i, "") : labels[activeStep];
+    if (percent) percent.textContent = unavailable ? "Unavailable" : failed ? "Failed" : ((running ? 4 : activeStep + 1) + "/4");
+    if (fill) fill.style.width = unavailable ? "0%" : failed ? "100%" : (running ? "100%" : [25, 50, 75, 100][activeStep] + "%");
     panel.classList.toggle("is-failed", failed);
     panel.classList.toggle("is-complete", running);
+    panel.classList.toggle("is-unavailable", unavailable);
     panel.hidden = false;
 
     panel.querySelectorAll("[data-progress-step]").forEach(item => {
         const step = Number(item.dataset.progressStep);
-        item.classList.toggle("is-complete", !failed && (running || step < activeStep));
-        item.classList.toggle("is-current", !failed && !running && step === activeStep);
-        item.classList.toggle("is-pending", !failed && !running && step > activeStep);
+        item.classList.toggle("is-complete", !failed && !unavailable && (running || step < activeStep));
+        item.classList.toggle("is-current", !failed && !unavailable && !running && step === activeStep);
+        item.classList.toggle("is-pending", unavailable || (!failed && !running && step > activeStep));
         item.classList.toggle("is-error", failed && step === activeStep);
     });
 }

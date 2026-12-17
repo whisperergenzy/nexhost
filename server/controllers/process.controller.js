@@ -26,6 +26,10 @@ function handleError(res, error) {
     });
 }
 
+function isRuntimeExecutionUnavailable(error) {
+    return error?.code === "BOT_RUNTIME_DISABLED";
+}
+
 const lifecycleOperations = new Map();
 
 async function recordConsoleEvent(botId, phase, message, level = "info") {
@@ -129,12 +133,23 @@ async function queueLifecycleOperation(req, res, action) {
                 dependencyOutputQueue = dependencyOutputQueue.then(() => recordConsoleEvent(botId, "dependencies", remainingOutput.slice(0, 1000)));
             }
             await dependencyOutputQueue.catch(() => {});
-            await recordConsoleEvent(botId, "failed", "Server " + action + " failed: " + (error.message || error), "error");
-            await query(
-                "UPDATE bots SET status = 'crashed', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND owner_id = $2",
-                [botId, ownerId]
-            ).catch(() => {});
-            console.error("[PROCESS " + action.toUpperCase() + "]", error.message);
+            if (isRuntimeExecutionUnavailable(error)) {
+                const message = "Execution unavailable locally. " +
+                    "Your files and dashboard remain available; run applications on an isolated Linux host with Docker.";
+                await recordConsoleEvent(botId, "unavailable", message, "warning");
+                await query(
+                    "UPDATE bots SET status = 'unavailable', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND owner_id = $2",
+                    [botId, ownerId]
+                ).catch(() => {});
+                console.info("[PROCESS " + action.toUpperCase() + "]", message);
+            } else {
+                await recordConsoleEvent(botId, "failed", "Server " + action + " failed: " + (error.message || error), "error");
+                await query(
+                    "UPDATE bots SET status = 'crashed', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND owner_id = $2",
+                    [botId, ownerId]
+                ).catch(() => {});
+                console.error("[PROCESS " + action.toUpperCase() + "]", error.message);
+            }
         } finally {
             lifecycleOperations.delete(botId);
         }
@@ -227,7 +242,7 @@ async function logs(req, res) {
     }
 }
 
-module.exports = { start, stop, status, logs, clearLogs };
+module.exports = { start, stop, status, logs, clearLogs, isRuntimeExecutionUnavailable };
 
 module.exports.restart = async function(req, res) {
     try {
