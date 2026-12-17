@@ -455,7 +455,7 @@ async function installDependencies(directory, onOutputCallback = null) {
             .then(stat => stat.isFile() && !stat.isSymbolicLink()).catch(() => false);
         const pythonDetected = await fs.promises.lstat(path.join(absoluteDirectory, "requirements.txt"))
             .then(stat => stat.isFile() && !stat.isSymbolicLink()).catch(() => false);
-        onOutput("[NEXHOST] Dependency installation deferred: isolated Docker builders are disabled in this development environment.\\n");
+        onOutput("[NEXHOST] Dependency installation deferred: isolated Docker builders are disabled in this development environment.\n");
         return {
             installed: false,
             deferred: true,
