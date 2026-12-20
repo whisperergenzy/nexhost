@@ -41,6 +41,10 @@ function notify(message, type = "success", category = "general") {
     }[category];
     if (notificationPreference && currentSettings[notificationPreference] === false) return;
     const toast = $("#toast");
+    if (!toast) {
+        console.error("[NEXHOST NOTIFICATION]", message);
+        return;
+    }
     const isSuccess = type === "success";
     const isInfo = type === "info";
     const toastType = isSuccess ? "toast-success" : isInfo ? "toast-info" : "toast-error";
@@ -61,6 +65,10 @@ function notify(message, type = "success", category = "general") {
 
 function notifyPersistent(message) {
     const toast = $("#toast");
+    if (!toast) {
+        console.error("[NEXHOST NOTIFICATION]", message);
+        return;
+    }
     toast.className = "toast toast-error toast-persistent";
     toast.innerHTML = '<span class="toast-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 7v6m0 4h.01"/><circle cx="12" cy="12" r="9"/></svg></span><span class="toast-message"></span><button class="toast-dismiss" id="toast-dismiss" type="button" aria-label="Dismiss notification" title="Dismiss">×</button>';
     toast.querySelector(".toast-message").textContent = message;
@@ -1122,19 +1130,28 @@ function renderBots() {
     const running = bots.filter(bot => bot.status === "running").length;
     const stopped = bots.filter(bot => bot.status === "stopped").length;
 
-    $("#total-bots").textContent = bots.length;
-    $("#running-bots").textContent = running;
-    $("#stopped-bots").textContent = stopped;
+    const totalTarget = $("#total-bots");
+    const runningTarget = $("#running-bots");
+    const stoppedTarget = $("#stopped-bots");
+    if (totalTarget) totalTarget.textContent = bots.length;
+    if (runningTarget) runningTarget.textContent = running;
+    if (stoppedTarget) stoppedTarget.textContent = stopped;
     renderHostingHealth();
 
     const cards = bots.length
         ? bots.map(botCard).join("")
         : `<div class="empty-state">No servers yet. Create your first server to get started.</div>`;
 
-    $("#bot-list").innerHTML = cards;
-    $("#recent-bots").innerHTML = bots.length
-        ? bots.slice(0, 3).map(botCard).join("")
-        : cards;
+    const botList = $("#bot-list");
+    const recentBots = $("#recent-bots");
+    // These legacy overview containers are intentionally absent in the
+    // redesigned server workspace. Only render them on pages that contain them.
+    if (botList) botList.innerHTML = cards;
+    if (recentBots) {
+        recentBots.innerHTML = bots.length
+            ? bots.slice(0, 3).map(botCard).join("")
+            : cards;
+    }
 }
 
 async function loadBots() {
@@ -1146,7 +1163,8 @@ async function loadBots() {
         // restoration; never make navigation wait for it.
         loadResources().catch(error => console.error("[RESOURCES]", error));
     } catch (error) {
-        notify(error.message);
+        console.error("[BOTS]", error);
+        notify(error.message || "Unable to refresh application servers.", "error", "server");
     }
 }
 
@@ -3762,6 +3780,10 @@ async function loadBotOverview() {
 
 async function loadDetails() {
     const target = $("#details-content");
+    if (!target) {
+        console.error("[SERVER WORKSPACE] Details content container is missing.");
+        return;
+    }
     target.innerHTML = `<p class="muted">Loading...</p>`;
 
     try {
