@@ -181,7 +181,7 @@ async function showDashboard() {
         if (savedWorkspace) {
             fileManagerPath = typeof savedWorkspace.fileManagerPath === "string" ? savedWorkspace.fileManagerPath : "";
             editingFilePath = typeof savedWorkspace.editingFilePath === "string" ? savedWorkspace.editingFilePath : "";
-            if (["overview", "logs", "terminal", "files", "deployments", "config"].includes(savedWorkspace.detailMode)) {
+            if (["overview", "logs", "terminal", "files", "deployments"].includes(savedWorkspace.detailMode)) {
                 detailMode = savedWorkspace.detailMode;
             }
         }
@@ -3928,7 +3928,6 @@ async function loadBotOverview() {
                 <div class="server-overview-actions">
                     <button class="primary-btn" type="button" data-detail="logs">Open Console</button>
                     <button class="secondary-btn" type="button" data-detail="files">Manage Files</button>
-                    <button class="secondary-btn" type="button" data-detail="config">Configuration</button>
                     <button class="secondary-btn" type="button" data-detail="deployments">Deployments</button>
                 </div>
             </section>
@@ -4104,8 +4103,6 @@ Each command starts in /app. Use: cd folder && command
                     </div>
                 `).join("")
                 : `<p class="muted">No deployments found.</p>`);
-        } else if (detailMode === "config") {
-            await loadBotConfig();
         } else if (detailMode === "files") {
             await loadFileManager();
         
@@ -4413,16 +4410,14 @@ document.addEventListener("click", async event => {
     const close = event.target.closest("[data-close]");
     if (close) {
         // Console and Terminal are focused screens inside the server workspace.
-        // Their own X controls should return to the server section overview,
-        // keeping the Files, Console, Terminal, Deployments and Configuration
-        // tabs available instead of closing the entire workspace.
+        // Their own X controls return to the previous server section.
         if (
             close.dataset.close === "details-modal" &&
             close.classList.contains("console-screen-close") &&
             ["logs", "terminal"].includes(detailMode)
         ) {
             const previousMode = detailModeHistory.pop();
-            if (previousMode && ["overview", "logs", "terminal", "files", "deployments", "config"].includes(previousMode)) {
+            if (previousMode && ["overview", "logs", "terminal", "files", "deployments"].includes(previousMode)) {
                 detailMode = previousMode;
             } else {
                 $("#details-modal").classList.add("hidden");
