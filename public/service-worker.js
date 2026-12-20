@@ -7,7 +7,7 @@ const STATIC_ASSETS = [
   OFFLINE_URL,
   "/manifest.webmanifest",
   "/css/style.css?v=20261213-server-hosting-selection-flow",
-  "/js/app.js?v=20261220-workspace-back-navigation",
+  "/js/app.js?v=20261220-previous-section-navigation",
   "/icons/icon-192.svg",
   "/icons/icon-512.svg",
   "/icons/icon-maskable-512.svg"
