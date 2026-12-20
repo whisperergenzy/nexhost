@@ -3778,6 +3778,39 @@ async function loadBotOverview() {
     `;
 }
 
+
+async function loadStartupSettings() {
+    const target = $("#details-content"), botId = activeBotId;
+    const result = await api(`/bots/${encodeURIComponent(botId)}/config`);
+    if (activeBotId !== botId || detailMode !== "startup" || !target) return;
+    const config = result.config || result, runtime = config.runtime === "python" ? "python" : "node";
+    const entryFile = config.entryFile || (runtime === "python" ? "main.py" : "index.js");
+    const server = bots.find(item => item.id === botId) || {};
+    const status = String(server.status || (config.isRunning ? "running" : "stopped")).toLowerCase();
+    const restartRequired = Boolean(config.restartRequired);
+    target.innerHTML = `
+      <div class="startup-workspace">
+        <header class="startup-intro"><div><span class="eyebrow">APPLICATION LAUNCH SETTINGS</span><h3>Startup</h3><p class="muted">Choose the runtime and exact application file NEXHOST should execute.</p></div><span class="config-state ${restartRequired ? "pending" : "saved"}">${restartRequired ? "Restart required" : "Saved settings"}</span></header>
+        <div class="startup-status-card"><span class="startup-status-dot ${status === "running" ? "is-running" : status === "crashed" ? "is-failed" : ""}"></span><div><strong>Server status: ${escapeHTML(status)}</strong><small>${restartRequired ? "Restart the server to apply saved startup settings." : "Saved settings will be used at the next launch."}</small></div></div>
+        <form id="server-startup-form" class="startup-settings-card">
+          <div class="config-form-grid">
+            <div><label for="startup-runtime">Runtime</label><select id="startup-runtime" required><option value="node" ${runtime === "node" ? "selected" : ""}>Node.js</option><option value="python" ${runtime === "python" ? "selected" : ""}>Python</option></select></div>
+            <div id="startup-node-version-field" class="${runtime === "node" ? "" : "hidden"}"><label for="startup-node-version">Node.js version</label><select id="startup-node-version">${["18","20","22","24"].map(v => `<option value="${v}" ${String(config.nodeVersion || "22") === v ? "selected" : ""}>Node.js ${v}</option>`).join("")}</select></div>
+            <div id="startup-python-version-field" class="${runtime === "python" ? "" : "hidden"}"><label for="startup-python-version">Python version</label><select id="startup-python-version">${["3.10","3.11","3.12","3.13"].map(v => `<option value="${v}" ${String(config.pythonVersion || "3.12") === v ? "selected" : ""}>Python ${v}</option>`).join("")}</select></div>
+          </div>
+          <label for="startup-entry-file">Startup file</label><input id="startup-entry-file" required maxlength="255" value="${escapeHTML(entryFile)}" placeholder="src/main.py" autocomplete="off">
+          <p class="muted startup-help">Enter a filename or relative path, such as <code>bot.py</code> or <code>src/main.py</code>. Folder paths are supported. The exact file must exist inside this server.</p>
+          <div class="startup-command-preview"><span class="eyebrow">AUTOMATIC COMMAND PREVIEW</span><code id="startup-command-preview">${escapeHTML(runtime === "python" ? "python -u " + entryFile : "node " + entryFile)}</code></div>
+          <button class="primary-btn" type="submit">Save startup settings</button>
+        </form>
+        <section class="startup-dependencies-card"><h3>Dependencies</h3><p class="muted">NEXHOST checks for application dependency files and installs detected dependencies automatically when you start or restart this server.</p><div class="startup-dependency-row"><strong>Node.js</strong><span>package.json</span></div><div class="startup-dependency-row"><strong>Python</strong><span>requirements.txt</span></div></section>
+        <div class="startup-warning"><strong>Missing startup file?</strong><p>If the selected file does not exist when the server starts, NEXHOST stops startup and shows the exact missing path. It never silently switches to another file.</p></div>
+      </div>`;
+    const runtimeSelect=$("#startup-runtime"), entryInput=$("#startup-entry-file");
+    const updatePreview=()=>{const rt=runtimeSelect.value, entry=entryInput.value.trim()||(rt==="python"?"main.py":"index.js");$("#startup-node-version-field")?.classList.toggle("hidden",rt!=="node");$("#startup-python-version-field")?.classList.toggle("hidden",rt!=="python");const preview=$("#startup-command-preview");if(preview)preview.textContent=rt==="python"?"python -u "+entry:"node "+entry;};
+    runtimeSelect.addEventListener("change",updatePreview);entryInput.addEventListener("input",updatePreview);
+}
+
 async function loadDetails() {
     const target = $("#details-content");
     if (!target) {
@@ -3789,6 +3822,8 @@ async function loadDetails() {
     try {
         if (detailMode === "overview") {
             await loadBotOverview();
+        } else if (detailMode === "startup") {
+            await loadStartupSettings();
         } else if (detailMode === "logs") {
             const botId = escapeHTML(activeBotId);
             target.innerHTML = `
@@ -4111,6 +4146,26 @@ function toggleMobileNav() {
 }
 
 document.addEventListener("submit", async event => {
+    const startupForm = event.target.closest("#server-startup-form");
+    if (startupForm) {
+        event.preventDefault();
+        const submit = startupForm.querySelector("button[type='submit']");
+        submit.disabled = true;
+        try {
+            const runtime = $("#startup-runtime").value;
+            const result = await api(`/bots/${encodeURIComponent(activeBotId)}/config`, {
+                method: "PUT",
+                body: { runtime, entryFile: $("#startup-entry-file").value.trim(),
+                    nodeVersion: $("#startup-node-version").value,
+                    pythonVersion: $("#startup-python-version").value, startupArgs: [] }
+            });
+            notify(result.message || "Startup settings saved.", "success");
+            await loadBots(); await loadStartupSettings();
+        } catch (error) {
+            notify(error.message || "Unable to save startup settings.", "error");
+        } finally { submit.disabled = false; }
+        return;
+    }
     const form = event.target.closest("#server-git-branch-form");
     if (!form) return;
     event.preventDefault();
