@@ -12,6 +12,7 @@ let authMode = "login";
 let pendingVerificationEmail = "";
 let activeBotId = null;
 let detailMode = "logs";
+let detailModeHistory = [];
 let logAutoRefresh = true;
 let logRequestRunning = false;
 let consoleAutoFollow = true;
@@ -882,7 +883,7 @@ $("#command-palette")?.addEventListener("click", event => {
 
 
 function switchView(view) {
-    const allowedViews = ["overview", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
+    const allowedViews = ["overview", "notifications", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
 
     if (!allowedViews.includes(view)) view = "overview";
     if (view === "owner" && currentUser?.role !== "admin") view = "overview";
@@ -2901,6 +2902,9 @@ async function openDetails(id, mode = "logs") {
     if (terminalSocket && (activeBotId !== id || (detailMode === "terminal" && mode !== "terminal"))) {
         closeBotTerminal();
     }
+    if (activeBotId !== id || $("#details-modal").classList.contains("hidden")) {
+        detailModeHistory = [];
+    }
     if (activeBotId !== id) {
         terminalCommandHistory = [];
         terminalHistoryIndex = 0;
@@ -4355,7 +4359,15 @@ document.addEventListener("click", async event => {
             close.classList.contains("console-screen-close") &&
             ["logs", "terminal"].includes(detailMode)
         ) {
-            detailMode = "overview";
+            const previousMode = detailModeHistory.pop();
+            if (previousMode && ["overview", "logs", "terminal", "files", "deployments", "config"].includes(previousMode)) {
+                detailMode = previousMode;
+            } else {
+                $("#details-modal").classList.add("hidden");
+                detailModeHistory = [];
+                saveRefreshWorkspace();
+                return;
+            }
             document.querySelectorAll(".detail-tab").forEach(button => {
                 const active = button.dataset.detail === detailMode;
                 button.classList.toggle("active", active);
@@ -4367,12 +4379,17 @@ document.addEventListener("click", async event => {
         }
 
         $(`#${close.dataset.close}`).classList.add("hidden");
-        if (close.dataset.close === "details-modal") saveRefreshWorkspace();
+        if (close.dataset.close === "details-modal") {
+            detailModeHistory = [];
+            saveRefreshWorkspace();
+        }
     }
 
     const detailTab = event.target.closest("[data-detail]");
     if (detailTab) {
-        detailMode = detailTab.dataset.detail;
+        const nextMode = detailTab.dataset.detail;
+        if (nextMode !== detailMode) detailModeHistory.push(detailMode);
+        detailMode = nextMode;
         document.querySelectorAll(".detail-tab").forEach(button => {
             const active = button.dataset.detail === detailMode;
             button.classList.toggle("active", active);
