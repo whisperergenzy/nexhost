@@ -189,7 +189,7 @@ async function showDashboard() {
         if (savedWorkspace) {
             fileManagerPath = typeof savedWorkspace.fileManagerPath === "string" ? savedWorkspace.fileManagerPath : "";
             editingFilePath = typeof savedWorkspace.editingFilePath === "string" ? savedWorkspace.editingFilePath : "";
-            if (["overview", "logs", "terminal", "files", "deployments"].includes(savedWorkspace.detailMode)) {
+            if (["overview", "logs", "terminal", "files", "deployments", "startup"].includes(savedWorkspace.detailMode)) {
                 detailMode = savedWorkspace.detailMode;
             }
         }
@@ -207,7 +207,7 @@ async function showDashboard() {
             try {
                 await openDetails(restoreBotId, detailMode);
                 detailModeHistory = Array.isArray(savedWorkspace.detailModeHistory)
-                    ? savedWorkspace.detailModeHistory.filter(mode => ["overview", "logs", "terminal", "files", "deployments"].includes(mode)).slice(-20)
+                    ? savedWorkspace.detailModeHistory.filter(mode => ["overview", "logs", "terminal", "files", "deployments", "startup"].includes(mode)).slice(-20)
                     : [];
                 if (detailMode === "files" && editingFilePath) {
                     await openFileEditor(editingFilePath);
@@ -925,10 +925,10 @@ async function restoreNexhostNavigationState(state) {
     if (state.detailsOpen && typeof state.botId === "string" && bots.some(bot => bot.id === state.botId)) {
         fileManagerPath = typeof state.fileManagerPath === "string" ? state.fileManagerPath : "";
         editingFilePath = typeof state.editingFilePath === "string" ? state.editingFilePath : "";
-        const mode = ["overview", "logs", "terminal", "files", "deployments"].includes(state.detailMode) ? state.detailMode : "overview";
+        const mode = ["overview", "logs", "terminal", "files", "deployments", "startup"].includes(state.detailMode) ? state.detailMode : "overview";
         await openDetails(state.botId, mode, { skipHistory: true });
         detailModeHistory = Array.isArray(state.detailModeHistory)
-            ? state.detailModeHistory.filter(item => ["overview", "logs", "terminal", "files", "deployments"].includes(item)).slice(-20)
+            ? state.detailModeHistory.filter(item => ["overview", "logs", "terminal", "files", "deployments", "startup"].includes(item)).slice(-20)
             : [];
         if (mode === "files" && editingFilePath) await openFileEditor(editingFilePath);
     } else {
@@ -3269,10 +3269,11 @@ async function deleteBotEnvironmentVariable(name) {
 async function loadBotConfig() {
     const target = $("#details-content");
     const botId = activeBotId;
-    const result = await api(`/bots/${encodeURIComponent(botId)}/config`);
-    if (activeBotId !== botId || detailMode !== "config") return;
+    const [result, filesResult] = await Promise.all([api(`/bots/${encodeURIComponent(botId)}/config`), api(`/bots/${encodeURIComponent(botId)}/files`)]);
+    if (activeBotId !== botId || !["config", "startup"].includes(detailMode)) return;
 
     const config = result.config || result;
+    const startupCandidates = (filesResult.files || []).filter(file => file.type === "file" && /\.(?:js|cjs|mjs|py)$/i.test(file.name));
     const runtime = config.runtime === "python" ? "python" : "node";
     const entryFile = config.entryFile || (runtime === "python" ? "main.py" : "index.js");
     const args = Array.isArray(config.startupArgs) ? config.startupArgs.filter(argument =>
@@ -3328,7 +3329,8 @@ async function loadBotConfig() {
                             </select>
                         </div>
                         <div>
-                            <label for="config-entry-file">Entry file</label>
+                            <label for="config-entry-file">Startup file</label>
+                            <select id="config-entry-picker"><option value="">Choose a detected file…</option>${startupCandidates.map(file => `<option value="${escapeHTML(file.name)}" ${file.name === (config.entryFile || "") ? "selected" : ""}>${escapeHTML(file.name)}</option>`).join("")}</select>
                             <input id="config-entry-file" required maxlength="255"
                                 value="${escapeHTML(config.entryFile || (runtime === "python" ? "main.py" : "index.js"))}"
                                 placeholder="${runtime === "python" ? "main.py" : "index.js"}">
@@ -3419,6 +3421,7 @@ async function loadBotConfig() {
 
     const runtimeSelect = $("#config-runtime");
     const entryInput = $("#config-entry-file");
+    const entryPicker = $("#config-entry-picker");
     const updateRuntimeFields = () => {
         const isPython = runtimeSelect.value === "python";
         $("#node-version-field").classList.toggle("hidden", isPython);
@@ -3433,6 +3436,7 @@ async function loadBotConfig() {
             command + entry +
             (argsText.length ? " " + argsText.map(value => JSON.stringify(value)).join(" ") : "");
     };
+    entryPicker?.addEventListener("change", () => { if (entryPicker.value) entryInput.value = entryPicker.value; updateRuntimeFields(); });
     runtimeSelect.addEventListener("change", () => {
         const isPython = runtimeSelect.value === "python";
         if (isPython && !/\.py$/i.test(entryInput.value)) entryInput.value = "main.py";
@@ -3973,6 +3977,8 @@ Each command starts in /app. Use: cd folder && command
                 : `<p class="muted">No deployments found.</p>`);
         } else if (detailMode === "files") {
             await loadFileManager();
+        } else if (detailMode === "startup") {
+            await loadBotConfig();
         
 
     }
@@ -4307,7 +4313,7 @@ document.addEventListener("click", async event => {
             ["logs", "terminal"].includes(detailMode)
         ) {
             const previousMode = detailModeHistory.pop();
-            if (previousMode && ["overview", "logs", "terminal", "files", "deployments"].includes(previousMode)) {
+            if (previousMode && ["overview", "logs", "terminal", "files", "deployments", "startup"].includes(previousMode)) {
                 detailMode = previousMode;
             } else {
                 $("#details-modal").classList.add("hidden");
