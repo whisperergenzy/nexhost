@@ -181,7 +181,7 @@ async function showDashboard() {
         if (savedWorkspace) {
             fileManagerPath = typeof savedWorkspace.fileManagerPath === "string" ? savedWorkspace.fileManagerPath : "";
             editingFilePath = typeof savedWorkspace.editingFilePath === "string" ? savedWorkspace.editingFilePath : "";
-            if (["logs", "terminal", "files", "deployments", "environment"].includes(savedWorkspace.detailMode)) {
+            if (["overview", "logs", "terminal", "files", "deployments", "config"].includes(savedWorkspace.detailMode)) {
                 detailMode = savedWorkspace.detailMode;
             }
         }
@@ -198,6 +198,9 @@ async function showDashboard() {
         if (restoreBotId) {
             try {
                 await openDetails(restoreBotId, detailMode);
+                detailModeHistory = Array.isArray(savedWorkspace.detailModeHistory)
+                    ? savedWorkspace.detailModeHistory.filter(mode => ["overview", "logs", "terminal", "files", "deployments", "config"].includes(mode)).slice(-20)
+                    : [];
                 if (detailMode === "files" && editingFilePath) {
                     await openFileEditor(editingFilePath);
                 }
@@ -3609,6 +3612,7 @@ function saveRefreshWorkspace() {
             botId: detailsOpen ? activeBotId : null,
             detailsOpen,
             detailMode,
+            detailModeHistory: detailModeHistory.slice(-20),
             fileManagerPath,
             editingFilePath,
             pageScrollY: window.scrollY || document.documentElement.scrollTop || 0,
