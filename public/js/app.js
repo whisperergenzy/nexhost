@@ -4088,6 +4088,28 @@ function toggleMobileNav() {
     }
 }
 
+document.addEventListener("submit", async event => {
+    const form = event.target.closest("#server-git-branch-form");
+    if (!form) return;
+    event.preventDefault();
+    const branchInput = form.querySelector("[name='branch']");
+    const saveButton = form.querySelector("button[type='submit']");
+    saveButton.disabled = true;
+    try {
+        const result = await api("/servers/" + encodeURIComponent(activeBotId) + "/source/branch", {
+            method: "PATCH",
+            body: JSON.stringify({ branch: branchInput.value.trim() })
+        });
+        notify(result.message || "GitHub branch saved.", "success");
+        await Promise.all([loadServers(), loadBots()]);
+        await loadDetails();
+    } catch (error) {
+        notify(error.message || "Unable to save GitHub branch.", "error");
+    } finally {
+        saveButton.disabled = false;
+    }
+});
+
 document.addEventListener("input", event => {
     if (event.target.id === "console-log-search") {
         consoleLogQuery = event.target.value || "";
@@ -4190,27 +4212,6 @@ document.addEventListener("click", async event => {
     const retryButton = event.target.closest("[data-server-retry]");
     if (retryButton) {
         retryServerInstallation(retryButton.dataset.serverRetry);
-        return;
-    }
-    const branchForm = event.target.closest("#server-git-branch-form");
-    if (branchForm) {
-        event.preventDefault();
-        const branchInput = branchForm.querySelector("[name='branch']");
-        const saveButton = branchForm.querySelector("button[type='submit']");
-        saveButton.disabled = true;
-        try {
-            const result = await api("/servers/" + encodeURIComponent(activeBotId) + "/source/branch", {
-                method: "PATCH",
-                body: JSON.stringify({ branch: branchInput.value.trim() })
-            });
-            notify(result.message || "GitHub branch saved.", "success");
-            await Promise.all([loadServers(), loadBots()]);
-            await loadDetails();
-        } catch (error) {
-            notify(error.message || "Unable to save GitHub branch.", "error");
-        } finally {
-            saveButton.disabled = false;
-        }
         return;
     }
     const redeployButton = event.target.closest("[data-redeploy-latest]");
