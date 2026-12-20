@@ -154,10 +154,10 @@ async function updateRuntimeSettings(botId, actorId, settings) {
         entryFile,
         nodeVersion = "22",
         pythonVersion = "3.12",
-        startupArgs = []
+        startupArgs
     } = settings || {};
     validateRuntimeSettings(runtime, entryFile, nodeVersion, pythonVersion);
-    validateStartupArgs(startupArgs);
+    if (startupArgs !== undefined) validateStartupArgs(startupArgs);
 
     await withTransaction(async client => {
         const result = await client.query(
@@ -173,7 +173,8 @@ async function updateRuntimeSettings(botId, actorId, settings) {
         if (String(current.node_version || "22") !== nodeVersion) changed.push("nodeVersion");
         if (String(current.python_version || "3.12") !== pythonVersion) changed.push("pythonVersion");
         const previousArgs = JSON.parse(current.startup_args || "[]");
-        const argsChanged = JSON.stringify(previousArgs) !== JSON.stringify(startupArgs);
+        const nextArgs = startupArgs === undefined ? previousArgs : startupArgs;
+        const argsChanged = JSON.stringify(previousArgs) !== JSON.stringify(nextArgs);
 
         if (!changed.length && !argsChanged) return;
 
@@ -183,7 +184,7 @@ async function updateRuntimeSettings(botId, actorId, settings) {
                  startup_args = $5, config_revision = config_revision + 1,
                  updated_at = CURRENT_TIMESTAMP
              WHERE id = $6`,
-            [runtime, entryFile, nodeVersion, pythonVersion, JSON.stringify(startupArgs), botId]
+            [runtime, entryFile, nodeVersion, pythonVersion, JSON.stringify(nextArgs), botId]
         );
         if (changed.length) {
             await recordHistory(client, botId, actorId, "runtime", {
