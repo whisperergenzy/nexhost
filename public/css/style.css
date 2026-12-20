@@ -5295,3 +5295,23 @@ html.reduce-motion *::after {
 .console-startup-progress.is-unavailable .console-startup-steps li {
     color: var(--muted);
 }
+
+
+/* Compact, fully clickable server cards */
+.server-card-compact {
+    position: relative; display: flex; flex-direction: column; gap: 12px;
+    min-height: 112px; padding: 18px; cursor: pointer;
+    transition: border-color .18s ease, transform .18s ease, background .18s ease;
+}
+.server-card-compact:hover, .server-card-compact:focus-visible {
+    border-color: var(--accent); background: var(--panel2); outline: none;
+}
+.server-card-compact:active { transform: translateY(1px); }
+.server-card-compact .server-card-header {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+}
+.server-card-compact .server-card-identity { min-width: 0; }
+.server-card-compact .server-card-identity h3 { margin: 0 0 7px; overflow-wrap: anywhere; }
+.server-card-compact .server-card-meta { display: flex; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 12px; }
+.server-card-open-hint { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; margin-top: auto; }
+.server-card-progress-note { margin: 0; color: var(--muted); font-size: 12px; }
