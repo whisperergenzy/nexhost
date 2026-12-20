@@ -901,7 +901,11 @@ function getNexhostNavigationState() {
 
 function pushNexhostNavigationState() {
     try {
-        window.history.pushState(getNexhostNavigationState(), "", window.location.href);
+        const currentState = getNexhostNavigationState();
+        if (!window.history.state?.nexhostNavigation) {
+            window.history.replaceState(currentState, "", window.location.href);
+        }
+        window.history.pushState(currentState, "", window.location.href);
     } catch (_) {}
 }
 
@@ -942,6 +946,7 @@ function switchView(view, options = {}) {
 
     if (!allowedViews.includes(view)) view = "overview";
     if (view === "owner" && currentUser?.role !== "admin") view = "overview";
+    if (options.pushHistory) pushNexhostNavigationState();
 
     const targetView = $(`#view-${view}`);
     if (!targetView) view = "overview";
@@ -952,7 +957,6 @@ function switchView(view, options = {}) {
 
     $(`#view-${view}`).classList.remove("hidden");
     localStorage.setItem("nexhost_current_view", view);
-    if (options.pushHistory) pushNexhostNavigationState();
 
     document.querySelectorAll(".nav-item").forEach(button => {
         const active = button.dataset.view === view;
@@ -2961,6 +2965,7 @@ async function openDetails(id, mode = "logs", options = {}) {
     if (activeBotId !== id || $("#details-modal").classList.contains("hidden")) {
         detailModeHistory = [];
     }
+    if (!options.skipHistory) pushNexhostNavigationState();
     if (activeBotId !== id) {
         terminalCommandHistory = [];
         terminalHistoryIndex = 0;
@@ -2968,7 +2973,6 @@ async function openDetails(id, mode = "logs", options = {}) {
     activeBotId = id;
     detailMode = mode;
     saveRefreshWorkspace();
-    if (!options.skipHistory) pushNexhostNavigationState();
 
     const bot = bots.find(item => item.id === id);
     $("#details-title").textContent = bot ? bot.name : "Server details";
@@ -4446,9 +4450,11 @@ document.addEventListener("click", async event => {
     const detailTab = event.target.closest("[data-detail]");
     if (detailTab) {
         const nextMode = detailTab.dataset.detail;
-        if (nextMode !== detailMode) detailModeHistory.push(detailMode);
+        if (nextMode !== detailMode) {
+            pushNexhostNavigationState();
+            detailModeHistory.push(detailMode);
+        }
         detailMode = nextMode;
-        pushNexhostNavigationState();
         document.querySelectorAll(".detail-tab").forEach(button => {
             const active = button.dataset.detail === detailMode;
             button.classList.toggle("active", active);
