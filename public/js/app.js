@@ -161,7 +161,7 @@ async function showDashboard() {
         renderAccount();
 
         const savedView = localStorage.getItem("nexhost_current_view");
-        const allowedViews = ["overview", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
+        const allowedViews = ["overview", "notifications", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
         const initialView =
             allowedViews.includes(savedView) &&
             (savedView !== "owner" || currentUser.role === "admin")
@@ -906,6 +906,7 @@ function switchView(view) {
 
     const titles = {
         overview: "Dashboard",
+        notifications: "Notifications",
         bots: "My Servers",
         deployments: "Deployments",
         "server-hosting": "Server Hosting",
@@ -922,6 +923,7 @@ function switchView(view) {
 
     $("#page-title").textContent = titles[view] || "Overview";
 
+    if (view === "notifications") loadNotifications();
     if (view === "deployments") loadAllDeployments();
     if (view === "billing") loadBilling();
     if (view === "server-hosting") loadServerBilling().catch(error => {
@@ -4202,7 +4204,7 @@ document.addEventListener("change", event => {
 
 document.addEventListener("click", async event => {
     if (event.target.closest("#notification-center-btn")) {
-        $("#dashboard-notifications-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        switchView("notifications");
         await loadNotifications();
         return;
     }
