@@ -3685,6 +3685,12 @@ async function loadBotOverview() {
         ? Number(resource.memoryMB) : null;
     const cpuWidth = cpu == null ? 0 : Math.min(100, Math.max(0, cpu));
     const latest = deployments[0] || null;
+    const capacity = servers.find(item => item.id === botId) || {};
+    const cpuLimit = capacity.cpu_limit != null ? String(capacity.cpu_limit) + " vCPU" : "Not available";
+    const memoryLimit = capacity.memory_limit_mb != null
+        ? (Number(capacity.memory_limit_mb) >= 1024 ? (Number(capacity.memory_limit_mb) / 1024).toFixed(1) + " GB" : String(capacity.memory_limit_mb) + " MB")
+        : "Not available";
+    const storageLimit = capacity.storage_limit_bytes != null ? formatUsageBytes(capacity.storage_limit_bytes) : "Not available";
     const sourceLabel = bot.source_type === "github" ? "GitHub" :
         bot.source_type === "zip" ? "File upload" : "No source connected";
     const created = bot.created_at ? new Date(bot.created_at) : null;
@@ -3727,6 +3733,9 @@ async function loadBotOverview() {
                 <div class="server-overview-section-heading"><h3>Server information</h3><span class="muted">Configuration summary</span></div>
                 <div class="server-overview-info-grid">
                     <div><span>Runtime</span><strong>${bot.runtime === "python" ? "Python" : "Node.js"}</strong></div>
+                    <div><span>CPU capacity</span><strong>${escapeHTML(cpuLimit)}</strong></div>
+                    <div><span>Memory capacity</span><strong>${escapeHTML(memoryLimit)}</strong></div>
+                    <div><span>Storage capacity</span><strong>${escapeHTML(storageLimit)}</strong></div>
                     <div><span>Entry file</span><strong>${escapeHTML(bot.entry_file || "Not configured")}</strong></div>
                     <div><span>Application source</span><strong>${escapeHTML(sourceLabel)}</strong></div>
                     <div><span>Branch</span><strong>${escapeHTML(bot.source_branch || bot.last_git_branch || "—")}</strong></div>
@@ -3886,11 +3895,33 @@ Each command starts in /app. Use: cd folder && command
                 `/bots/${encodeURIComponent(activeBotId)}/deployments`
             );
 
+            const serverSource = servers.find(item => item.id === activeBotId) || {};
+            const githubSource = serverSource.source_type === "github";
             target.innerHTML = `
                 <div class="deployments-history-heading">
-                    <h3>Deployment History</h3>
-                    <p class="muted">Connect or change your application source from the server dashboard.</p>
+                    <h3>Deployments</h3>
+                    <p class="muted">Review deployment records and manage the connected GitHub branch.</p>
                 </div>
+                ${githubSource ? `
+                    <section class="server-overview-section deployment-settings-panel">
+                        <div class="server-overview-section-heading"><h3>Git deployment settings</h3><span class="muted">Saved to this server</span></div>
+                        <form id="server-git-branch-form" class="server-git-branch-form">
+                            <label for="server-git-branch">GitHub branch</label>
+                            <div class="server-git-branch-controls">
+                                <input id="server-git-branch" name="branch" maxlength="120" value="${escapeHTML(serverSource.source_branch || "main")}" required>
+                                <button class="primary-btn" type="submit">Save branch</button>
+                            </div>
+                            <p class="muted">NEXHOST verifies that the branch exists before saving it. Redeployment is manual and requires the server to be stopped.</p>
+                        </form>
+                        <button class="secondary-btn" type="button" data-redeploy-latest="${escapeHTML(activeBotId)}">↻ Redeploy latest commit</button>
+                    </section>
+                ` : `
+                    <section class="server-overview-section">
+                        <h3>Git deployment settings</h3>
+                        <p class="muted">Connect a GitHub repository to enable branch selection and latest-commit redeployment.</p>
+                        <button class="primary-btn" type="button" data-server-connect-github="${escapeHTML(activeBotId)}">Connect GitHub repository</button>
+                    </section>
+                `}
             ` + (result.deployments.length
                 ? result.deployments.map(deployment => `
                     <div class="deployment-row">
@@ -4159,6 +4190,27 @@ document.addEventListener("click", async event => {
     const retryButton = event.target.closest("[data-server-retry]");
     if (retryButton) {
         retryServerInstallation(retryButton.dataset.serverRetry);
+        return;
+    }
+    const branchForm = event.target.closest("#server-git-branch-form");
+    if (branchForm) {
+        event.preventDefault();
+        const branchInput = branchForm.querySelector("[name='branch']");
+        const saveButton = branchForm.querySelector("button[type='submit']");
+        saveButton.disabled = true;
+        try {
+            const result = await api("/servers/" + encodeURIComponent(activeBotId) + "/source/branch", {
+                method: "PATCH",
+                body: JSON.stringify({ branch: branchInput.value.trim() })
+            });
+            notify(result.message || "GitHub branch saved.", "success");
+            await Promise.all([loadServers(), loadBots()]);
+            await loadDetails();
+        } catch (error) {
+            notify(error.message || "Unable to save GitHub branch.", "error");
+        } finally {
+            saveButton.disabled = false;
+        }
         return;
     }
     const redeployButton = event.target.closest("[data-redeploy-latest]");
