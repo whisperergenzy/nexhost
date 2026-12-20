@@ -4205,7 +4205,6 @@ document.addEventListener("change", event => {
 document.addEventListener("click", async event => {
     if (event.target.closest("#notification-center-btn")) {
         switchView("notifications");
-        await loadNotifications();
         return;
     }
 
