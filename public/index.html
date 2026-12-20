@@ -4,6 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0b0f14">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="NEXHOST">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application Hosting</title>
     <link rel="stylesheet" href="/css/style.css?v=20261213-server-hosting-selection-flow">
     <script>
@@ -32,6 +39,16 @@
         });
     </script>
     <script src="/js/app.js?v=20261213-account-plan-usage-limits" defer></script>
+    <script>
+        // Register the root-scoped PWA worker. The worker only caches public
+        // static assets and never intercepts API or authenticated data.
+        if ("serviceWorker" in navigator) {
+            window.addEventListener("load", () => {
+                navigator.serviceWorker.register("/service-worker.js", { scope: "/" })
+                    .catch(error => console.warn("[NEXHOST] PWA service worker registration failed:", error));
+            });
+        }
+    </script>
 </head>
 <body>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
