@@ -2033,220 +2033,35 @@ function renderServers() {
         target.innerHTML = '<div class="empty-state">No servers yet. Create your first server to get started.</div>';
         return;
     }
-
     target.innerHTML = servers.map(server => {
-        const progress = Math.max(0, Math.min(100, Number(server.progress) || 0));
-        const active = ["queued", "provisioning", "installing"].includes(server.status);
-        const failure = server.failure_message
-            ? `<p class="muted">${escapeHTML(server.failure_message)}</p>`
-            : "";
+        const status = String(server.status || "queued");
+        const cpu = server.cpu_limit ?? server.cpu_limit_cores ?? server.cpu;
+        const memory = server.memory_limit_mb ?? server.memory_mb ?? server.memory;
+        const storage = server.storage_limit_bytes ?? server.storage_bytes;
+        const capacity = [
+            cpu != null ? String(cpu) + " vCPU" : null,
+            memory != null ? (Number(memory) >= 1024 ? (Number(memory) / 1024).toFixed(1) + " GB RAM" : String(memory) + " MB RAM") : null,
+            storage != null ? formatUsageBytes(storage) + " storage" : null
+        ].filter(Boolean);
+        const runtime = server.runtime === "python" ? "Python" : "Node.js";
+        const busy = ["queued", "provisioning", "installing"].includes(status);
         return `
-            <article class="server-card" data-server-card="${escapeHTML(server.id)}">
+            <article class="server-card server-card-compact" data-server-card="${escapeHTML(server.id)}"
+                role="button" tabindex="0" aria-label="Open ${escapeHTML(server.name)} server workspace">
                 <div class="server-card-header">
-                    <h3>${escapeHTML(server.name)}</h3>
-                    <div class="server-card-header-actions">
-                        <span class="server-status ${escapeHTML(server.status)}">${escapeHTML(serverStatusLabel(server.status))}</span>
-                        <div class="server-menu-wrap">
-                            <button type="button" class="server-menu-trigger" data-server-menu-toggle aria-label="Server options" aria-expanded="false">⋮</button>
-                            <div class="server-menu hidden">
-                                <button type="button" data-server-rename="${escapeHTML(server.id)}">Rename server</button>
-                                <button type="button" class="danger" data-server-delete="${escapeHTML(server.id)}">Delete server</button>
-                            </div>
-                        </div>
+                    <div class="server-card-identity">
+                        <h3>${escapeHTML(server.name)}</h3>
+                        <div class="server-card-meta"><span>${runtime}</span>${capacity.length ? '<span aria-hidden="true">·</span><span>' + escapeHTML(capacity.join(' · ')) + '</span>' : ''}</div>
                     </div>
+                    <span class="server-status ${escapeHTML(status)}">${escapeHTML(serverStatusLabel(status))}</span>
                 </div>
-                <div class="server-card-meta">
-                    <span>SERVER</span>
-                    <span>·</span>
-                    <span>${server.runtime === "python" ? "Python" : "Node.js"}</span>
-                    <span>·</span>
-                    <span>${escapeHTML(server.source_type === "github" ? "GitHub" : server.source_type === "zip" ? "ZIP upload" : "No source connected")}</span>
-                </div>
-                ${active ? `
-                    <div class="server-progress-heading">
-                        <span class="muted">${escapeHTML(server.name)} is in the ${server.source_type === "none" ? "server installation" : "source import"} process</span>
-                        <strong>${progress}%</strong>
-                    </div>
-                    <p class="muted server-progress-message">${escapeHTML(server.status_message || "Preparing server")}</p>
-                    <div class="server-progress" role="progressbar" aria-label="${escapeHTML(server.name)} progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}">
-                        <div class="server-progress-fill" style="width:${progress}%"></div>
-                    </div>
-                ` : `<p class="muted">${escapeHTML(server.status_message || "")}</p>`}
-                ${failure}
-                ${server.status === "awaiting_source" ? '<p class="muted">Server installation is complete. Connect your application source when you are ready.</p><div class="server-card-actions"><button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Clone GitHub Repository</button><button class="small-btn" data-server-upload-trigger>Upload Files</button><input class="hidden" type="file" multiple data-server-source-upload></div>' : ""}
-                ${server.status === "failed" ? '<div class="server-card-actions"><button class="small-btn" data-server-retry="' + escapeHTML(server.id) + '">' + (server.source_type === "none" ? "Retry server installation" : "Retry source import") + '</button>' + (server.source_type !== "none" ? '<button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Change GitHub Source</button><button class="small-btn" data-server-upload-trigger>Upload Files</button><input class="hidden" type="file" multiple data-server-source-upload>' : '') + '</div>' : ""}
-                <div class="server-card-actions">
-                    ${bots.some(bot => bot.id === server.id) ? '<button class="small-btn primary" data-server-overview="' + escapeHTML(server.id) + '">Manage Server</button>' : ""}
-                    ${server.source_type !== "none" ? '<button class="small-btn" data-server-files="' + escapeHTML(server.id) + '">Manage Files</button>' : ""}
-                    <button class="small-btn" data-server-console="${escapeHTML(server.id)}">Open Console</button>
-                </div>
+                ${busy ? '<p class="server-card-progress-note">Server setup is in progress…</p>' : ''}
+                ${status === "failed" && server.failure_message ? '<p class="server-card-progress-note error-text">' + escapeHTML(server.failure_message) + '</p>' : ''}
+                <span class="server-card-open-hint">Open server <span aria-hidden="true">→</span></span>
             </article>
         `;
     }).join("");
 }
-
-function activityTimestamp(value) {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "Time unavailable";
-    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
-}
-
-function activitySymbol(eventType, severity) {
-    const symbols = {
-        server_created: "+", server_ready: "✓", source_github: "⑂",
-        source_zip: "⇧", source_imported: "✓", provisioning_failed: "!",
-        server_started: "▶", server_start_failed: "!", server_crashed: "!",
-        server_stopped: "■", server_restarted: "↻", server_retry: "↻",
-        server_renamed: "✎", server_deleted: "×", server_redeploy: "↻"
-    };
-    return symbols[eventType] || (severity === "error" ? "!" : "•");
-}
-
-let activityEvents = [];
-let activityLoading = false;
-
-function renderActivity() {
-    const target = $("#server-activity-list");
-    if (!target) return;
-    const queryText = ($("#activity-search")?.value || "").trim().toLowerCase();
-    const serverFilter = $("#activity-server-filter")?.value || "all";
-    const severityFilter = $("#activity-severity-filter")?.value || "all";
-    const events = activityEvents.filter(item => {
-        if (serverFilter !== "all" && String(item.server_id || "") !== serverFilter) return false;
-        if (severityFilter !== "all" && item.severity !== severityFilter) return false;
-        if (queryText) {
-            const haystack = [item.title, item.description, item.server_name, item.event_type].join(" ").toLowerCase();
-            if (!haystack.includes(queryText)) return false;
-        }
-        return true;
-    });
-    const count = $("#activity-result-count");
-    if (count) count.textContent = events.length + " of " + activityEvents.length + " events";
-    if (!events.length) {
-        target.innerHTML = '<div class="activity-empty"><span aria-hidden="true">◷</span><strong>No matching activity</strong><p class="muted">Change the filters or search terms to see other events.</p></div>';
-        return;
-    }
-    target.innerHTML = events.map(item => {
-        const severity = ["success", "warning", "error"].includes(item.severity) ? item.severity : "info";
-        const date = new Date(item.created_at);
-        const exactTime = Number.isNaN(date.getTime()) ? "Time unavailable" : date.toLocaleString();
-        return '<article class="activity-item">' +
-            '<span class="activity-marker ' + severity + '" aria-hidden="true">' + escapeHTML(activitySymbol(item.event_type, severity)) + '</span>' +
-            '<div class="activity-copy"><div class="activity-title-row"><strong>' + escapeHTML(item.title) + '</strong><time datetime="' + escapeHTML(item.created_at) + '" title="' + escapeHTML(exactTime) + '">' + escapeHTML(activityTimestamp(item.created_at)) + '</time></div>' +
-            '<span class="activity-server">' + escapeHTML(item.server_name) + '</span>' +
-            (item.description ? '<p>' + escapeHTML(item.description) + '</p>' : '') +
-            '<span class="activity-severity ' + severity + '">' + escapeHTML(severity) + '</span>' +
-            '</div></article>';
-    }).join("");
-}
-
-async function loadActivity() {
-    const target = $("#server-activity-list");
-    if (!target || activityLoading) return;
-    activityLoading = true;
-    target.innerHTML = '<p class="muted">Loading recent activity…</p>';
-    try {
-        const limit = $("#activity-limit")?.value || "50";
-        const result = await api("/servers/activity?limit=" + encodeURIComponent(limit));
-        activityEvents = result.events || [];
-        const serverSelect = $("#activity-server-filter");
-        if (serverSelect) {
-            const selected = serverSelect.value || "all";
-            const unique = new Map();
-            activityEvents.forEach(item => { if (item.server_id) unique.set(String(item.server_id), String(item.server_name || "Server")); });
-            serverSelect.innerHTML = '<option value="all">All servers</option>' + Array.from(unique.entries()).map(([id, name]) => '<option value="' + escapeHTML(id) + '">' + escapeHTML(name) + '</option>').join("");
-            serverSelect.value = unique.has(selected) ? selected : "all";
-        }
-        renderActivity();
-    } catch (error) {
-        target.innerHTML = '<div class="activity-empty"><strong>Activity is temporarily unavailable</strong><p class="muted">' + escapeHTML(error.message) + '</p><button type="button" class="text-btn" id="retry-activity-btn">Try again</button></div>';
-    } finally {
-        activityLoading = false;
-    }
-}
-let uptimeRequestRunning = false;
-let uptimeLastRequestedAt = 0;
-let uptimeRange = "30d";
-
-function formatUptimeDuration(seconds) {
-    const value = Math.max(0, Number(seconds) || 0);
-    const days = Math.floor(value / 86400);
-    const hours = Math.floor((value % 86400) / 3600);
-    const minutes = Math.floor((value % 3600) / 60);
-    if (days) return days + "d " + hours + "h";
-    if (hours) return hours + "h " + minutes + "m";
-    return minutes + "m";
-}
-
-function formatUptimeDate(value) {
-    if (!value) return "Not recorded yet";
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "Unknown time" : date.toLocaleString();
-}
-
-function renderServerUptime(data) {
-    const list = $("#server-uptime-list");
-    const incidentList = $("#server-uptime-incidents");
-    if (!list || !incidentList) return;
-    const items = data.servers || [];
-    if (!items.length) {
-        list.innerHTML = '<div class="empty-state">Create a server to start tracking uptime.</div>';
-    } else {
-        list.innerHTML = items.map(server => {
-            const state = ["up", "down", "paused"].includes(server.current_state) ? server.current_state : "unknown";
-            const percent = server.uptime_percent == null ? null : Math.max(0, Math.min(100, Number(server.uptime_percent)));
-            const uptimeText = percent == null ? "Collecting data" : percent.toFixed(2) + "%";
-            const openSince = server.open_incident_started_at
-                ? '<span class="uptime-open-incident">Incident since ' + escapeHTML(formatUptimeDate(server.open_incident_started_at)) + '</span>'
-                : "";
-            return '<article class="server-uptime-card">' +
-                '<div class="server-uptime-card-top"><div><strong>' + escapeHTML(server.name) + '</strong>' +
-                '<small>Last check: ' + escapeHTML(formatUptimeDate(server.last_checked_at)) + '</small></div>' +
-                '<span class="uptime-state ' + state + '">' + (state === "up" ? "● Online" : state === "down" ? "● Down" : state === "paused" ? "Ⅱ Paused" : "◷ Waiting") + '</span></div>' +
-                '<div class="server-uptime-stats"><div><span>Observed uptime</span><strong>' + uptimeText + '</strong></div>' +
-                '<div><span>Incidents</span><strong>' + Number(server.incident_count || 0) + '</strong></div>' +
-                '<div><span>Checks</span><strong>' + Number(server.observed_checks || 0).toLocaleString() + '</strong></div></div>' +
-                '<div class="uptime-progress" role="img" aria-label="Observed uptime ' + escapeHTML(uptimeText) + '"><span style="width:' + (percent == null ? 0 : percent) + '%"></span></div>' +
-                openSince + '</article>';
-        }).join("");
-    }
-    const incidents = data.incidents || [];
-    incidentList.innerHTML = incidents.length ? incidents.map(incident => {
-        const open = !incident.resolved_at;
-        const seconds = open
-            ? Math.max(0, Math.floor((Date.now() - new Date(incident.started_at).getTime()) / 1000))
-            : Number(incident.duration_seconds || 0);
-        return '<article class="uptime-incident ' + (open ? "open" : "resolved") + '">' +
-            '<span class="uptime-incident-marker" aria-hidden="true"></span>' +
-            '<div class="uptime-incident-copy"><strong>' + escapeHTML(incident.server_name) + (open ? " · Ongoing incident" : " · Resolved") + '</strong>' +
-            '<small>Started ' + escapeHTML(formatUptimeDate(incident.started_at)) +
-            (incident.resolved_at ? ' · Resolved ' + escapeHTML(formatUptimeDate(incident.resolved_at)) : "") + '</small>' +
-            (incident.resolution ? '<small>' + escapeHTML(incident.resolution) + '</small>' : "") +
-            '</div><span class="uptime-incident-duration">' + formatUptimeDuration(seconds) + '</span></article>';
-    }).join("") : '<p class="muted">No incidents recorded in the monitor yet.</p>';
-}
-
-async function loadServerUptime(force = false) {
-    if (uptimeRequestRunning || !token || $("#dashboard").classList.contains("hidden")) return;
-    if (!force && Date.now() - uptimeLastRequestedAt < 60000) return;
-    uptimeRequestRunning = true;
-    uptimeLastRequestedAt = Date.now();
-    try {
-        const result = await api("/servers/uptime?range=" + encodeURIComponent(uptimeRange));
-        renderServerUptime(result);
-    } catch (error) {
-        const target = $("#server-uptime-list");
-        if (target) target.innerHTML = '<p class="muted">Uptime data is temporarily unavailable: ' + escapeHTML(error.message) + '</p>';
-    } finally {
-        uptimeRequestRunning = false;
-    }
-}
-
-$("#uptime-range")?.addEventListener("change", event => {
-    uptimeRange = ["24h", "7d", "30d"].includes(event.target.value) ? event.target.value : "30d";
-    uptimeLastRequestedAt = 0;
-    loadServerUptime(true);
-});
 
 async function loadServers() {
     try {
@@ -5180,3 +4995,17 @@ document.addEventListener("click", event => {
     openDetails(selectedBot.id, button.dataset.openBotView);
 });
 
+
+document.addEventListener("click", event => {
+    const card = event.target.closest("[data-server-card]");
+    if (!card || event.target.closest("button, a, input, select, textarea")) return;
+    const id = card.dataset.serverCard;
+    if (id && bots.some(bot => bot.id === id)) openDetails(id, "overview");
+});
+document.addEventListener("keydown", event => {
+    const card = event.target.closest("[data-server-card]");
+    if (!card || !["Enter", " "].includes(event.key)) return;
+    event.preventDefault();
+    const id = card.dataset.serverCard;
+    if (id && bots.some(bot => bot.id === id)) openDetails(id, "overview");
+});
