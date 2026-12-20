@@ -38,6 +38,33 @@ async function listServers(ownerId) {
     const result = await query(`
         SELECT s.id, s.owner_id, s.name, s.application_type, s.runtime,
                s.entry_file, s.source_type, s.source_url, s.source_branch,
+               COALESCE(sp.cpu_cores,
+                   (SELECT NULLIF(p.features->>'cpu_limit', '')::numeric
+                    FROM subscriptions sub JOIN payment_plans p ON p.id = sub.plan_id
+                    WHERE sub.owner_id = s.owner_id AND sub.status IN ('trialing','active')
+                      AND sub.starts_at <= CURRENT_TIMESTAMP
+                      AND (sub.ends_at IS NULL OR sub.ends_at > CURRENT_TIMESTAMP)
+                    ORDER BY sub.starts_at DESC, sub.created_at DESC LIMIT 1), 0.5) AS cpu_limit,
+               COALESCE(sp.memory_mb,
+                   (SELECT NULLIF(p.features->>'memory_limit_mb', '')::integer
+                    FROM subscriptions sub JOIN payment_plans p ON p.id = sub.plan_id
+                    WHERE sub.owner_id = s.owner_id AND sub.status IN ('trialing','active')
+                      AND sub.starts_at <= CURRENT_TIMESTAMP
+                      AND (sub.ends_at IS NULL OR sub.ends_at > CURRENT_TIMESTAMP)
+                    ORDER BY sub.starts_at DESC, sub.created_at DESC LIMIT 1), 512) AS memory_limit_mb,
+               COALESCE(sp.included_storage_bytes,
+                   (SELECT p.storage_limit_bytes
+                    FROM subscriptions sub JOIN payment_plans p ON p.id = sub.plan_id
+                    WHERE sub.owner_id = s.owner_id AND sub.status IN ('trialing','active')
+                      AND sub.starts_at <= CURRENT_TIMESTAMP
+                      AND (sub.ends_at IS NULL OR sub.ends_at > CURRENT_TIMESTAMP)
+                    ORDER BY sub.starts_at DESC, sub.created_at DESC LIMIT 1), 536870912)
+                 + COALESCE((SELECT SUM(addon.storage_gb)::bigint * 1073741824
+                    FROM server_subscriptions ss2
+                    JOIN server_storage_addons addon ON addon.subscription_id = ss2.id
+                    WHERE ss2.server_id = s.id AND ss2.status = 'active' AND addon.status = 'active'), 0)
+                 AS storage_limit_bytes,
+               sp.name AS product_name,
                CASE
                    WHEN s.status IN ('ready', 'running', 'stopped') AND b.status = 'crashed' THEN 'failed'
                    WHEN s.status IN ('ready', 'running') AND b.status = 'stopped' THEN 'stopped'
@@ -57,6 +84,9 @@ async function listServers(ownerId) {
                s.failure_message, s.created_at, s.updated_at, s.ready_at
         FROM servers s
         JOIN bots b ON b.id = s.bot_id
+        LEFT JOIN server_subscriptions ss
+            ON ss.server_id = s.id AND ss.status IN ('active','past_due','grace_period')
+        LEFT JOIN server_products sp ON sp.id = ss.product_id
         WHERE s.owner_id = $1
         ORDER BY s.created_at DESC
     `, [ownerId]);
