@@ -199,7 +199,7 @@ async function showDashboard() {
             try {
                 await openDetails(restoreBotId, detailMode);
                 detailModeHistory = Array.isArray(savedWorkspace.detailModeHistory)
-                    ? savedWorkspace.detailModeHistory.filter(mode => ["overview", "logs", "terminal", "files", "deployments", "config"].includes(mode)).slice(-20)
+                    ? savedWorkspace.detailModeHistory.filter(mode => ["overview", "logs", "terminal", "files", "deployments"].includes(mode)).slice(-20)
                     : [];
                 if (detailMode === "files" && editingFilePath) {
                     await openFileEditor(editingFilePath);
@@ -917,10 +917,10 @@ async function restoreNexhostNavigationState(state) {
     if (state.detailsOpen && typeof state.botId === "string" && bots.some(bot => bot.id === state.botId)) {
         fileManagerPath = typeof state.fileManagerPath === "string" ? state.fileManagerPath : "";
         editingFilePath = typeof state.editingFilePath === "string" ? state.editingFilePath : "";
-        const mode = ["overview", "logs", "terminal", "files", "deployments", "config"].includes(state.detailMode) ? state.detailMode : "overview";
+        const mode = ["overview", "logs", "terminal", "files", "deployments"].includes(state.detailMode) ? state.detailMode : "overview";
         await openDetails(state.botId, mode, { skipHistory: true });
         detailModeHistory = Array.isArray(state.detailModeHistory)
-            ? state.detailModeHistory.filter(item => ["overview", "logs", "terminal", "files", "deployments", "config"].includes(item)).slice(-20)
+            ? state.detailModeHistory.filter(item => ["overview", "logs", "terminal", "files", "deployments"].includes(item)).slice(-20)
             : [];
         if (mode === "files" && editingFilePath) await openFileEditor(editingFilePath);
     } else {
