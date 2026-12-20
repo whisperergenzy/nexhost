@@ -5323,3 +5323,9 @@ html.reduce-motion *::after {
 .server-git-branch-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .server-git-branch-controls input { flex: 1 1 180px; min-width: 0; }
 .deployment-settings-panel { margin-bottom: 18px; }
+
+
+/* The source dialog must appear above the already-open server workspace. */
+#server-source-modal {
+    z-index: 120 !important;
+}
