@@ -3273,7 +3273,7 @@ async function loadBotConfig() {
     if (activeBotId !== botId || !["config", "startup"].includes(detailMode)) return;
 
     const config = result.config || result;
-    const startupCandidates = (filesResult.files || []).filter(file => file.type === "file" && /\.(?:js|cjs|mjs|py)$/i.test(file.name));
+    const startupCandidates = (filesResult.files || []).filter(file => file.type === "file" && (runtime === "python" ? /\.py$/i.test(file.name) : /\.(?:js|cjs|mjs)$/i.test(file.name)));
     const runtime = config.runtime === "python" ? "python" : "node";
     const entryFile = config.entryFile || (runtime === "python" ? "main.py" : "index.js");
     const args = Array.isArray(config.startupArgs) ? config.startupArgs.filter(argument =>
@@ -3426,14 +3426,14 @@ async function loadBotConfig() {
         const isPython = runtimeSelect.value === "python";
         $("#node-version-field").classList.toggle("hidden", isPython);
         $("#python-version-field").classList.toggle("hidden", !isPython);
-        entryInput.placeholder = isPython ? "main.py" : "index.js";
+        entryInput.placeholder = isPython ? "Choose a .py file" : "Choose a .js, .cjs or .mjs file";
         const command = isPython ? "python " : "node ";
-        const entry = entryInput.value || (isPython ? "main.py" : "index.js");
+        const entry = entryInput.value.trim();
         const argsText = $("#startup-args").value.split(/\r?\n/)
             .map(value => value.trim()).filter(Boolean)
             .filter(value => value !== command.trim() + " " + entry);
         $("#config-command-preview").textContent =
-            command + entry +
+            (entry ? command + entry : "Choose a startup file") +
             (argsText.length ? " " + argsText.map(value => JSON.stringify(value)).join(" ") : "");
     };
     entryPicker?.addEventListener("change", () => { if (entryPicker.value) entryInput.value = entryPicker.value; updateRuntimeFields(); });
