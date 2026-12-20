@@ -3296,7 +3296,7 @@ async function loadBotConfig() {
             <header class="config-intro">
                 <div>
                     <span class="eyebrow">APPLICATION SETTINGS</span>
-                    <h3>Configuration</h3>
+                    <h3>Startup &amp; Configuration</h3>
                     <p class="muted">Changes are saved as a staged configuration. A running process keeps its current settings until you restart it.</p>
                 </div>
                 <span class="config-state ${restartRequired ? "pending" : "saved"}">${restartRequired ? "Restart required" : "Settings applied"}</span>
@@ -3317,7 +3317,7 @@ async function loadBotConfig() {
             <section class="settings-section config-card">
                 <div class="config-section-title">
                     <span class="config-icon">⌘</span>
-                    <div><h3>Runtime & startup</h3><p class="muted">Choose how your application is launched.</p></div>
+                    <div><h3>Runtime & startup</h3><p class="muted">Choose the runtime and exact application file to launch.</p></div>
                 </div>
                 <form id="runtime-config-form">
                     <div class="config-form-grid">
@@ -3439,8 +3439,8 @@ async function loadBotConfig() {
     entryPicker?.addEventListener("change", () => { if (entryPicker.value) entryInput.value = entryPicker.value; updateRuntimeFields(); });
     runtimeSelect.addEventListener("change", () => {
         const isPython = runtimeSelect.value === "python";
-        if (isPython && !/\.py$/i.test(entryInput.value)) entryInput.value = "main.py";
-        if (!isPython && !/\.(?:js|cjs|mjs)$/i.test(entryInput.value)) entryInput.value = "index.js";
+        if (isPython && !/\.py$/i.test(entryInput.value)) entryInput.value = "";
+        if (!isPython && !/\.(?:js|cjs|mjs)$/i.test(entryInput.value)) entryInput.value = "";
         updateRuntimeFields();
     });
     entryInput.addEventListener("input", updateRuntimeFields);
