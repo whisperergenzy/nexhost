@@ -391,7 +391,26 @@
                 <div id="recent-bots" class="bot-grid"></div>
             </section>
 
-            <section id="view-bots" class="view hidden">
+            <section id="view-notifications" class="view hidden">
+        <section class="dashboard-notifications-panel panel" aria-labelledby="notifications-page-heading">
+            <div class="dashboard-notifications-header">
+                <div>
+                    <span class="eyebrow">ACCOUNT UPDATES</span>
+                    <h2 id="notifications-page-heading">Notification Center</h2>
+                    <p class="muted">Important server failures and lifecycle updates.</p>
+                </div>
+                <div class="notification-panel-actions">
+                    <span id="notification-panel-unread" class="notification-panel-count">0 unread</span>
+                    <button type="button" class="text-btn" id="mark-all-notifications-read">Mark all read</button>
+                </div>
+            </div>
+            <div id="dashboard-notification-list" class="dashboard-notification-list" aria-live="polite">
+                <p class="muted">Loading notifications…</p>
+            </div>
+        </section>
+    </section>
+
+    <section id="view-bots" class="view hidden">
                 <div class="section-heading">
                     <div>
                         <h2>My Servers</h2>
