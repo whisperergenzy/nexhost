@@ -1,4 +1,5 @@
 const fs = require("node:fs");
+const path = require("node:path");
 const crypto = require("node:crypto");
 const { query, withTransaction } = require("../../database/postgres");
 const storage = require("../../storage/paths");
@@ -80,11 +81,13 @@ function validateRuntimeSettings(runtime, entryFile, nodeVersion, pythonVersion)
     if (!["node", "python"].includes(runtime)) throw new Error("Choose Node.js or Python runtime.");
     const extension = runtime === "python" ? /\.py$/i : /\.(?:js|cjs|mjs)$/i;
     if (typeof entryFile !== "string" || entryFile.length > 255 ||
-        entryFile.includes("/") || entryFile.includes("\\") ||
-        entryFile === "." || entryFile === ".." || !extension.test(entryFile)) {
+        !entryFile.trim() || entryFile.includes("\\") || entryFile.includes("\0") ||
+        path.posix.isAbsolute(entryFile) ||
+        entryFile.split("/").some(part => !part || part === "." || part === "..") ||
+        !extension.test(entryFile)) {
         throw new Error(runtime === "python"
-            ? "Python entry file must be a .py filename."
-            : "Node.js entry file must be a .js, .cjs or .mjs filename.");
+            ? "Python startup file must be a .py file path inside the server directory."
+            : "Node.js startup file must be a .js, .cjs or .mjs file path inside the server directory.");
     }
     if (!["18", "20", "22", "24"].includes(nodeVersion)) {
         throw new Error("Choose Node.js 18, 20, 22 or 24.");
