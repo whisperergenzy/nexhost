@@ -4346,6 +4346,26 @@ document.addEventListener("click", async event => {
 
     const close = event.target.closest("[data-close]");
     if (close) {
+        // Console and Terminal are focused screens inside the server workspace.
+        // Their own X controls should return to the server section overview,
+        // keeping the Files, Console, Terminal, Deployments and Configuration
+        // tabs available instead of closing the entire workspace.
+        if (
+            close.dataset.close === "details-modal" &&
+            close.classList.contains("console-screen-close") &&
+            ["logs", "terminal"].includes(detailMode)
+        ) {
+            detailMode = "overview";
+            document.querySelectorAll(".detail-tab").forEach(button => {
+                const active = button.dataset.detail === detailMode;
+                button.classList.toggle("active", active);
+                button.setAttribute("aria-selected", String(active));
+            });
+            loadDetails();
+            saveRefreshWorkspace();
+            return;
+        }
+
         $(`#${close.dataset.close}`).classList.add("hidden");
         if (close.dataset.close === "details-modal") saveRefreshWorkspace();
     }
