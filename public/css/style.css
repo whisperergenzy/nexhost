@@ -5315,3 +5315,11 @@ html.reduce-motion *::after {
 .server-card-compact .server-card-meta { display: flex; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 12px; }
 .server-card-open-hint { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; margin-top: auto; }
 .server-card-progress-note { margin: 0; color: var(--muted); font-size: 12px; }
+
+
+/* Git deployment branch settings */
+.server-git-branch-form { display: grid; gap: 8px; margin: 12px 0; }
+.server-git-branch-form label { font-weight: 600; font-size: 13px; }
+.server-git-branch-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.server-git-branch-controls input { flex: 1 1 180px; min-width: 0; }
+.deployment-settings-panel { margin-bottom: 18px; }
