@@ -885,7 +885,59 @@ $("#command-palette")?.addEventListener("click", event => {
 });
 
 
-function switchView(view) {
+function getNexhostNavigationState() {
+    const detailsOpen = !$("#details-modal")?.classList.contains("hidden");
+    return {
+        nexhostNavigation: true,
+        view: localStorage.getItem("nexhost_current_view") || "overview",
+        botId: detailsOpen ? activeBotId : null,
+        detailsOpen,
+        detailMode,
+        detailModeHistory: detailModeHistory.slice(-20),
+        fileManagerPath,
+        editingFilePath
+    };
+}
+
+function pushNexhostNavigationState() {
+    try {
+        window.history.pushState(getNexhostNavigationState(), "", window.location.href);
+    } catch (_) {}
+}
+
+async function restoreNexhostNavigationState(state) {
+    if (!state?.nexhostNavigation) return;
+    const allowedViews = ["overview", "notifications", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
+    const view = allowedViews.includes(state.view) ? state.view : "overview";
+    switchView(view);
+    if (state.detailsOpen && typeof state.botId === "string" && bots.some(bot => bot.id === state.botId)) {
+        fileManagerPath = typeof state.fileManagerPath === "string" ? state.fileManagerPath : "";
+        editingFilePath = typeof state.editingFilePath === "string" ? state.editingFilePath : "";
+        const mode = ["overview", "logs", "terminal", "files", "deployments", "config"].includes(state.detailMode) ? state.detailMode : "overview";
+        await openDetails(state.botId, mode, { skipHistory: true });
+        detailModeHistory = Array.isArray(state.detailModeHistory)
+            ? state.detailModeHistory.filter(item => ["overview", "logs", "terminal", "files", "deployments", "config"].includes(item)).slice(-20)
+            : [];
+        if (mode === "files" && editingFilePath) await openFileEditor(editingFilePath);
+    } else {
+        $("#details-modal")?.classList.add("hidden");
+        detailModeHistory = [];
+    }
+}
+
+window.addEventListener("popstate", event => {
+    if (event.state?.nexhostNavigation) {
+        restoreNexhostNavigationState(event.state).catch(error => {
+            console.error("[NAVIGATION] Unable to restore previous page:", error);
+        });
+    } else {
+        $("#details-modal")?.classList.add("hidden");
+        const savedView = localStorage.getItem("nexhost_current_view") || "overview";
+        switchView(savedView);
+    }
+});
+
+function switchView(view, options = {}) {
     const allowedViews = ["overview", "notifications", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
 
     if (!allowedViews.includes(view)) view = "overview";
@@ -900,6 +952,7 @@ function switchView(view) {
 
     $(`#view-${view}`).classList.remove("hidden");
     localStorage.setItem("nexhost_current_view", view);
+    if (options.pushHistory) pushNexhostNavigationState();
 
     document.querySelectorAll(".nav-item").forEach(button => {
         const active = button.dataset.view === view;
@@ -2895,7 +2948,7 @@ async function rollbackBot(botId, deploymentId) {
     }
 }
 
-async function openDetails(id, mode = "logs") {
+async function openDetails(id, mode = "logs", options = {}) {
     if (
         terminalAbortController &&
         (activeBotId !== id || (detailMode === "terminal" && mode !== "terminal"))
@@ -2915,6 +2968,7 @@ async function openDetails(id, mode = "logs") {
     activeBotId = id;
     detailMode = mode;
     saveRefreshWorkspace();
+    if (!options.skipHistory) pushNexhostNavigationState();
 
     const bot = bots.find(item => item.id === id);
     $("#details-title").textContent = bot ? bot.name : "Server details";
@@ -4349,7 +4403,7 @@ document.addEventListener("click", async event => {
     if (authTab) setAuthMode(authTab.dataset.auth);
 
     const nav = event.target.closest("[data-view]");
-    if (nav) switchView(nav.dataset.view);
+    if (nav) switchView(nav.dataset.view, { pushHistory: true });
     if (nav) closeMobileNav();
 
     const close = event.target.closest("[data-close]");
@@ -4394,6 +4448,7 @@ document.addEventListener("click", async event => {
         const nextMode = detailTab.dataset.detail;
         if (nextMode !== detailMode) detailModeHistory.push(detailMode);
         detailMode = nextMode;
+        pushNexhostNavigationState();
         document.querySelectorAll(".detail-tab").forEach(button => {
             const active = button.dataset.detail === detailMode;
             button.classList.toggle("active", active);
