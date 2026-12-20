@@ -1,7 +1,7 @@
 "use strict";
 
 const CACHE_PREFIX = "nexhost-static-";
-const CACHE_NAME = `${CACHE_PREFIX}20261220-5`;
+const CACHE_NAME = `${CACHE_PREFIX}20261220-6`;
 const OFFLINE_URL = "/offline.html";
 const STATIC_ASSETS = [
   OFFLINE_URL,
