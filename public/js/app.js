@@ -3536,7 +3536,7 @@ Each command starts in /app. Use: cd folder && command
                 ${githubSource ? "" : `
                     <section class="server-overview-section">
                         <h3>Git deployment settings</h3>
-                        <p class="muted">Connect a GitHub repository to enable branch selection and latest-commit redeployment.</p>
+                        <p class="muted">Connect a GitHub repository to enable Git deployments, commit history and rollback.</p>
                         <button class="primary-btn" type="button" data-server-connect-github="${escapeHTML(activeBotId)}">Connect GitHub repository</button>
                     </section>
                 `}

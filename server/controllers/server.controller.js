@@ -8,7 +8,6 @@ const { query, withTransaction } = require("../../database/postgres");
 const runtimeManager = require("../runtimes");
 const botDeletionService = require("../services/bot-deletion.service");
 const botConfigService = require("../services/bot-config.service");
-const { getGitHubBranchCommit } = require("../services/github-import.service");
 const dependencyInstaller = require("../services/dependency-installer.service");
 const { createNotification } = require("../services/notification.service");
 
@@ -375,89 +374,6 @@ async function restartServer(req, res) {
 
 
 
-async function previewLatestGitHubCommit(req, res) {
-    try {
-        const source = await provisioning.getGitHubRedeploySource(req.params.id, req.user.id);
-        if (!source) return res.status(404).json({ success: false, message: "Server not found." });
-        if (source.source_type !== "github" || !source.source_url) {
-            return res.status(409).json({ success: false, message: "This server does not have a GitHub source connected." });
-        }
-        const token = source.source_token_ciphertext
-            ? botConfigService.decryptSecret({
-                iv: source.source_token_iv,
-                auth_tag: source.source_token_auth_tag,
-                ciphertext: source.source_token_ciphertext
-            })
-            : "";
-        const commit = await getGitHubBranchCommit(source.source_url, source.source_branch || "main", token);
-        return res.json({ success: true, commit });
-    } catch (error) {
-        console.error("[GITHUB REDEPLOY PREVIEW]", error.message);
-        return res.status(502).json({
-            success: false,
-            message: error.message || "Unable to check the latest GitHub commit."
-        });
-    }
-}
-
-async function redeployLatestGitHubSource(req, res) {
-    try {
-        const result = await provisioning.enqueueLatestGitHubRedeploy(req.params.id, req.user.id);
-        if (!result) return res.status(404).json({ success: false, message: "Server not found." });
-        const server = await provisioning.getServer(req.params.id, req.user.id);
-        await recordServerActivity(
-            req.user.id, req.params.id, server?.name,
-            "server_redeploy", "Latest GitHub redeploy queued",
-            `Repository: ${result.sourceUrl} · branch: ${result.branch}`, "info"
-        );
-        return res.status(202).json({
-            success: true,
-            message: `Redeployment queued from the latest commit on ${result.branch}. The commit SHA will appear in deployment history when import completes.`,
-            jobId: result.jobId,
-            branch: result.branch
-        });
-    } catch (error) {
-        const status = error.code === "SERVER_GITHUB_SOURCE_REQUIRED" ? 409 :
-            error.code === "SERVER_REDEPLOY_REQUIRES_STOPPED" ||
-            error.code === "SERVER_OPERATION_IN_PROGRESS" ? 409 : 500;
-        return res.status(status).json({
-            success: false,
-            message: error.message || "Unable to queue GitHub redeployment."
-        });
-    }
-}
-
-async function updateGitHubBranch(req, res) {
-    try {
-        const branch = typeof req.body?.branch === "string" ? req.body.branch.trim() : "";
-        if (!/^[A-Za-z0-9._/-]{1,120}$/.test(branch) || branch.includes("..") || branch.startsWith("/") || branch.endsWith("/")) {
-            return res.status(400).json({ success: false, message: "Enter a valid Git branch name." });
-        }
-        const source = await provisioning.getGitHubRedeploySource(req.params.id, req.user.id);
-        if (!source) return res.status(404).json({ success: false, message: "Server not found." });
-        if (source.source_type !== "github" || !source.source_url) {
-            return res.status(409).json({ success: false, message: "Connect a GitHub repository before changing its branch." });
-        }
-        const token = source.source_token_ciphertext
-            ? botConfigService.decryptSecret({
-                iv: source.source_token_iv,
-                auth_tag: source.source_token_auth_tag,
-                ciphertext: source.source_token_ciphertext
-            })
-            : "";
-        await getGitHubBranchCommit(source.source_url, branch, token);
-        await query("UPDATE servers SET source_branch = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND owner_id = $3",
-            [branch, req.params.id, req.user.id]);
-        const server = await provisioning.getServer(req.params.id, req.user.id);
-        await recordServerActivity(req.user.id, req.params.id, server?.name, "github_branch_updated",
-            "Git deployment branch updated", "GitHub deployment branch changed to " + branch + ".", "success");
-        return res.json({ success: true, message: "GitHub deployment branch updated.", branch });
-    } catch (error) {
-        console.error("[GITHUB BRANCH UPDATE]", error.message);
-        return res.status(400).json({ success: false, message: error.message || "Unable to update GitHub branch." });
-    }
-}
-
 async function retryServer(req, res) {
     try {
         const result = await provisioning.retryServer(req.params.id, req.user.id);
@@ -572,4 +488,4 @@ async function deleteServer(req, res) {
     }
 }
 
-module.exports = { createServer, listServers, listActivity, listUptime, getServer, getInstallation, connectGitHubSource, updateGitHubBranch, previewLatestGitHubCommit, redeployLatestGitHubSource, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer, renameServer };
+module.exports = { createServer, listServers, listActivity, listUptime, getServer, getInstallation, connectGitHubSource, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer, renameServer };
