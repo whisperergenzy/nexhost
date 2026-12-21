@@ -8,6 +8,7 @@ const { query, withTransaction } = require("../../database/postgres");
 const runtimeManager = require("../runtimes");
 const botDeletionService = require("../services/bot-deletion.service");
 const botConfigService = require("../services/bot-config.service");
+const github = require("../services/github-import.service");
 const dependencyInstaller = require("../services/dependency-installer.service");
 const { createNotification } = require("../services/notification.service");
 
@@ -255,6 +256,28 @@ async function connectGitHubSource(req, res) {
         if (typeof sourceToken !== "string" || sourceToken.length > 500 ||
             /[\x00-\x20\x7f]/.test(sourceToken)) {
             return res.status(400).json({ success: false, message: "Invalid GitHub access token." });
+        }
+        // Check access with GitHub now, so a private repository without a usable
+        // token is reported on the form instead of failing later in the background.
+        try {
+            await github.getRepositoryAccess(sourceUrl.trim(), sourceToken);
+            await github.assertBranchExists(sourceUrl.trim(), sourceBranch.trim(), sourceToken);
+        } catch (error) {
+            if (error.code === "GITHUB_API_ERROR") {
+                return res.status(400).json({
+                    success: false,
+                    code: "GITHUB_ACCESS",
+                    field: error.needsToken ? "token" : "url",
+                    message: error.message
+                });
+            }
+            if (error.code === "GIT_BRANCH_NOT_FOUND") {
+                return res.status(400).json({ success: false, code: "GIT_BRANCH_NOT_FOUND", field: "branch", message: error.message });
+            }
+            if (error.code === "GITHUB_UNREACHABLE") {
+                return res.status(502).json({ success: false, code: "GITHUB_UNREACHABLE", message: error.message });
+            }
+            throw error;
         }
         const encryptedToken = sourceToken
             ? botConfigService.encryptSecret(sourceToken)

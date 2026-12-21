@@ -2331,8 +2331,11 @@ async function connectGitHubSource(event) {
     event.preventDefault();
     const button = $("#connect-github-form button[type='submit']");
     const serverId = $("#connect-github-server-id").value;
+    const errorBox = $("#connect-github-error");
+    const showError = message => { if (errorBox) { errorBox.textContent = message || ""; errorBox.classList.toggle("hidden", !message); } };
+    showError("");
     button.disabled = true;
-    button.textContent = "Connecting…";
+    button.textContent = "Checking repository…";
     try {
         const result = await api("/servers/" + encodeURIComponent(serverId) + "/source/github", {
             method: "POST",
@@ -2345,10 +2348,14 @@ async function connectGitHubSource(event) {
         $("#connect-github-form").reset();
         $("#connect-github-token").value = "";
         $("#server-source-modal").classList.add("hidden");
+        showError("");
         notify(result.message || "Repository clone queued. The server will stay stopped until you press Start.");
         await loadServers();
     } catch (error) {
-        notify(error.message);
+        // Keep the form open and explain the problem next to the field that needs fixing.
+        showError(error.message);
+        const field = { token: "#connect-github-token", url: "#connect-github-url", branch: "#connect-github-branch" }[error.data?.field];
+        if (field) $(field)?.focus();
     } finally {
         button.disabled = false;
         button.textContent = "Clone Repository";
@@ -4251,6 +4258,10 @@ document.querySelectorAll("[data-auth-back]").forEach(button => {
 
 $("#create-server-form").addEventListener("submit", createServer);
 $("#connect-github-form").addEventListener("submit", connectGitHubSource);
+$("#connect-github-form").addEventListener("input", () => {
+    const box = $("#connect-github-error");
+    if (box) box.classList.add("hidden");
+});
 $("#support-ticket-form").addEventListener("submit", submitSupportTicket);
 $("#refresh-support-tickets").addEventListener("click", loadSupportTickets);
 

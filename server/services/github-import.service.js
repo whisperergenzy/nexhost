@@ -64,7 +64,7 @@ async function downloadArchive(url, token, onProgress) {
     });
 
     if (!response.ok) {
-        throw new Error(`GitHub archive download failed (${response.status}).`);
+        throw githubError(response.status, `GitHub archive download failed (${response.status}).`, Boolean(token));
     }
 
     const finalUrl = new URL(response.url);
@@ -134,7 +134,7 @@ async function getGitHubBranchCommit(repoUrl, branch = "main", token = "") {
         signal: AbortSignal.timeout(30000)
     });
     if (!response.ok) {
-        throw new Error(`GitHub could not resolve the repository branch (${response.status}).`);
+        throw githubError(response.status, `GitHub could not resolve the repository branch (${response.status}).`, Boolean(token));
     }
     const commit = await response.json();
     if (!commit.sha || !/^[a-f0-9]{40,64}$/i.test(commit.sha)) {
@@ -174,15 +174,36 @@ function encodeRefPath(ref) {
     return String(ref).split("/").map(encodeURIComponent).join("/");
 }
 
-function githubError(status, fallback) {
+const TOKEN_HELP =
+    'Create a GitHub personal access token: a classic token with the "repo" scope, or a fine-grained token ' +
+    "with this repository selected and Contents set to Read-only.";
+
+// Plain-language explanation of a GitHub access failure. GitHub answers 404 for
+// a private repository it will not show to the caller, so "not found" without
+// a token usually means "private".
+function githubError(status, fallback, hasToken = false) {
     let message = fallback;
-    if (status === 401) message = "GitHub rejected the saved access token. Reconnect the repository with a valid token.";
-    else if (status === 403) message = "GitHub denied access or the rate limit was reached. Check the token permissions and try again later.";
-    else if (status === 404) message = "GitHub could not find that repository, branch, folder or commit, or the saved token cannot access it.";
-    else if (status === 422) message = "GitHub could not process that request.";
+    let needsToken = false;
+    if (status === 401) {
+        needsToken = true;
+        message = hasToken
+            ? `GitHub rejected the access token (it is invalid, expired or revoked). ${TOKEN_HELP}`
+            : `GitHub requires a personal access token for this repository. ${TOKEN_HELP}`;
+    } else if (status === 403) {
+        needsToken = true;
+        message = hasToken
+            ? "GitHub denied access with this token. It may lack permission for this repository, need SSO authorization for the organization, or the GitHub rate limit was reached. " + TOKEN_HELP
+            : "GitHub denied access. The repository is private or the GitHub rate limit was reached. " + TOKEN_HELP;
+    } else if (status === 404) {
+        needsToken = true;
+        message = hasToken
+            ? "GitHub cannot find this repository with the saved token. Check the owner and repository name, and make sure the token has access to this repository. " + TOKEN_HELP
+            : "Unable to deploy from this repository: it is private (or does not exist), and no GitHub access token was provided. " + TOKEN_HELP + " Add the token and try again. If the repository is public, check the owner and name.";
+    } else if (status === 422) message = "GitHub could not process that request.";
     const error = new Error(message);
     error.code = "GITHUB_API_ERROR";
     error.githubStatus = status;
+    error.needsToken = needsToken;
     return error;
 }
 
@@ -206,7 +227,7 @@ async function githubRequest(repoUrl, apiPath, token, options = {}) {
         wrapped.code = "GITHUB_UNREACHABLE";
         throw wrapped;
     }
-    if (!response.ok) throw githubError(response.status, `GitHub request failed (${response.status}).`);
+    if (!response.ok) throw githubError(response.status, `GitHub request failed (${response.status}).`, Boolean(token));
     if (response.status === 204) return null;
     return response.json();
 }
@@ -279,7 +300,14 @@ async function listBranchCommits(repoUrl, branch, token = "", { page = 1, perPag
         repoUrl,
         `/commits?sha=${encodeURIComponent(branch)}&per_page=${safePerPage}&page=${safePage}`,
         token
-    );
+    ).catch(async error => {
+        if (error.githubStatus !== 404) throw error;
+        // Repository reachable but branch unknown, or repository hidden from us?
+        await getRepositoryAccess(repoUrl, token);
+        const missing = new Error(`Branch "${branch}" does not exist in this repository.`);
+        missing.code = "GIT_BRANCH_NOT_FOUND";
+        throw missing;
+    });
     if (!Array.isArray(commits)) throw new Error("GitHub returned an unexpected commit list.");
     return commits.map(mapCommit).filter(commit => /^[a-f0-9]{40,64}$/i.test(commit.sha));
 }

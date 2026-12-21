@@ -12,7 +12,7 @@
     <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application Hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261221-adaptive">
+    <link rel="stylesheet" href="/css/style.css?v=20261221-repo-errors">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -38,7 +38,7 @@
             }, 15000);
         });
     </script>
-    <script src="/js/app.js?v=20261221-adaptive" defer></script>
+    <script src="/js/app.js?v=20261221-repo-errors" defer></script>
     <script src="/js/git-deployments.js?v=20261221-git-workspace" defer></script>
     <script>
         // Register the root-scoped PWA worker. The worker only caches public
@@ -1186,7 +1186,8 @@
                 <input id="connect-github-branch" value="main" required maxlength="120">
                 <label for="connect-github-token">GitHub personal access token (private repositories only)</label>
                 <input id="connect-github-token" type="password" autocomplete="off" maxlength="500" placeholder="Optional for public repositories">
-                <p class="muted">For a private repository, use a fine-grained token with read-only Contents access to that repository. The token is encrypted before it is stored.</p>
+                <p class="muted">A private repository needs a token: a classic token with the "repo" scope, or a fine-grained token with read-only Contents access to that repository. The token is encrypted before it is stored.</p>
+                <p id="connect-github-error" class="form-error hidden" role="alert" aria-live="assertive"></p>
                 <button class="primary-btn full-btn" type="submit">Clone Repository</button>
             </form>
         </div>
