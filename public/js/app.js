@@ -665,7 +665,7 @@ function loadSavedSettings() {
             const parsed = JSON.parse(stored);
 
             savedSettings = {
-                theme: parsed.theme === "light" ? "light" : "dark",
+                theme: ["light", "system"].includes(parsed.theme) ? parsed.theme : "dark",
                 resources: parsed.resources !== false,
                 hostingHealth: parsed.hostingHealth !== false,
                 resourceHistory: parsed.resourceHistory !== false,
@@ -685,9 +685,24 @@ function loadSavedSettings() {
     applySettings();
 }
 
+const systemThemeQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
+
+function effectiveTheme(choice) {
+    if (choice === "system") return systemThemeQuery && systemThemeQuery.matches ? "light" : "dark";
+    return choice === "light" ? "light" : "dark";
+}
+
+const followSystemTheme = () => { if (currentSettings && currentSettings.theme === "system") applySettings(); };
+if (systemThemeQuery) {
+    if (systemThemeQuery.addEventListener) systemThemeQuery.addEventListener("change", followSystemTheme);
+    else if (systemThemeQuery.addListener) systemThemeQuery.addListener(followSystemTheme);
+}
+
 function applySettings() {
-    document.documentElement.dataset.theme = currentSettings.theme;
-    document.documentElement.style.colorScheme = currentSettings.theme;
+    const theme = effectiveTheme(currentSettings.theme);
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f4f7fb" : "#0b0f14");
     document.body.classList.toggle("compact-dashboard", currentSettings.compactLayout);
     document.documentElement.classList.toggle("reduce-motion", currentSettings.reducedMotion);
 
@@ -4261,8 +4276,7 @@ $("#mobile-nav-overlay").addEventListener("click", closeMobileNav);
 
 
 $("#theme-select").addEventListener("change", event => {
-    currentSettings.theme =
-        event.target.value === "light" ? "light" : "dark";
+    currentSettings.theme = ["light", "system"].includes(event.target.value) ? event.target.value : "dark";
 
     applySettings();
     showSettingsFeedback("Theme preview changed. Save to keep it.");

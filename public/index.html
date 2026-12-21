@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#0b0f14">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,7 +12,7 @@
     <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application Hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261221-cleanup">
+    <link rel="stylesheet" href="/css/style.css?v=20261221-adaptive">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -38,7 +38,7 @@
             }, 15000);
         });
     </script>
-    <script src="/js/app.js?v=20261221-cleanup" defer></script>
+    <script src="/js/app.js?v=20261221-adaptive" defer></script>
     <script src="/js/git-deployments.js?v=20261221-git-workspace" defer></script>
     <script>
         // Register the root-scoped PWA worker. The worker only caches public
@@ -659,6 +659,7 @@
                         <select id="theme-select" class="settings-select">
                             <option value="dark">Dark</option>
                             <option value="light">Light</option>
+                            <option value="system">Match my device</option>
                         </select>
                     </div>
                 </div>

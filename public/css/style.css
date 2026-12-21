@@ -5387,8 +5387,8 @@ html.reduce-motion *::after {
 .git-settings-form{display:grid;gap:14px}
 .git-field{display:grid;gap:6px}
 .git-field input{width:100%;box-sizing:border-box}
-.git-toggle{display:flex;align-items:flex-start;gap:12px;cursor:pointer;padding:10px 0;border-top:1px solid var(--border)}
-.git-toggle input{position:absolute;opacity:0;width:1px;height:1px}
+.git-toggle{position:relative;display:flex;align-items:flex-start;gap:12px;cursor:pointer;padding:10px 0;border-top:1px solid var(--border)}
+.git-toggle input{position:absolute;left:0;top:12px;width:40px;height:22px;margin:0;opacity:0;cursor:pointer}
 .git-switch{flex:none;width:40px;height:22px;border-radius:20px;background:#323c52;position:relative;transition:background .15s;margin-top:2px}
 .git-switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
 .git-toggle input:checked+.git-switch{background:var(--accent)}
@@ -5421,3 +5421,39 @@ html.reduce-motion *::after {
 .server-delete-btn { color: #ff6b6b; border-color: rgba(255, 107, 107, .45); }
 .server-delete-btn:hover { background: rgba(255, 107, 107, .12); }
 .server-settings-note { margin: 10px 0 0; font-size: .85rem; }
+
+/* ---- Browser / device adaptation ---- */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+/* Mobile browsers: 100vh includes the hidden address bar, so use the
+   dynamic viewport height where the browser supports it. */
+@supports (height: 100dvh) {
+    .dashboard { min-height: 100dvh; }
+    .modal-card { max-height: min(88dvh, 900px); }
+    .details-content { max-height: 64dvh; }
+}
+
+/* Keep popups and scroll areas from scrolling the page behind them. */
+.modal, .modal-card, .details-content { overscroll-behavior: contain; }
+
+/* Notched phones / rounded screens. */
+.modal {
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+/* Touch screens: comfortable tap targets, and 16px inputs so iOS Safari
+   does not zoom the page when a field is focused. */
+@media (pointer: coarse) {
+    button, .small-btn, .secondary-btn, .primary-btn, .danger-btn, .text-btn, .detail-tab { min-height: 40px; }
+    input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; }
+}
+
+/* Browsers without backdrop-filter get a slightly darker backdrop instead. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .modal { background: rgba(3, 7, 13, .86); }
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
