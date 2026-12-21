@@ -206,81 +206,94 @@
             </header>
 
             <section id="view-overview" class="view">
-                <div class="welcome-panel">
+                <section id="hosting-health-summary" class="ov-status neutral" aria-label="Workspace status" aria-live="polite">
+                    <span class="ov-status-icon" id="hosting-health-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l2.7 2.7L16 9.8"></path></svg></span>
+                    <div class="ov-status-copy">
+                        <strong id="hosting-health-status" class="ov-status-title">Checking your servers…</strong>
+                        <p id="hosting-health-detail" class="ov-status-detail">Collecting status…</p>
+                    </div>
+                    <div id="hosting-health-actions" class="ov-status-actions"></div>
+                    <div id="hosting-health-alert-list" class="ov-alert-list" hidden></div>
+                    <span id="health-alert-count" class="ov-sr-only">0 alerts</span>
+                    <p id="hosting-health-updated" class="ov-status-updated">Waiting for the first resource sample…</p>
+                </section>
+
+                <nav class="ov-actions" aria-label="Quick actions">
+                    <button type="button" class="ov-btn primary" data-view="server-hosting"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg> Create server</button>
+                    <button type="button" class="ov-btn" data-view="deployments"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9c0 6-12 3-12 6"></path></svg> Deployments</button>
+                    <button type="button" class="ov-btn" data-view="bots"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01"></path></svg> My servers</button>
+                    <button type="button" class="ov-link" data-view="billing">Upgrade plan</button>
+                </nav>
+
+                <section class="ov-kpis" aria-label="Key numbers">
+                    <article class="ov-kpi">
+                        <span class="ov-kpi-label">Servers</span>
+                        <strong class="ov-kpi-value"><span id="total-bots">0</span><small id="kpi-servers-limit"></small></strong>
+                        <span class="ov-kpi-sub" id="kpi-servers-sub">Across your workspace</span>
+                        <div class="ov-bar" aria-hidden="true"><span id="kpi-servers-bar"></span></div>
+                    </article>
+                    <article class="ov-kpi">
+                        <span class="ov-kpi-label">Running</span>
+                        <strong class="ov-kpi-value"><span id="running-bots">0</span><small id="kpi-running-limit"></small></strong>
+                        <span class="ov-kpi-sub"><span id="stopped-bots">0</span> stopped</span>
+                        <div class="ov-bar ok" aria-hidden="true"><span id="kpi-running-bar"></span></div>
+                    </article>
+                    <article class="ov-kpi">
+                        <span class="ov-kpi-label">Average CPU</span>
+                        <strong class="ov-kpi-value"><span id="health-cpu-average">—</span></strong>
+                        <span class="ov-kpi-sub">Running servers, now</span>
+                        <svg class="ov-spark" id="kpi-cpu-spark" viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polyline points=""></polyline></svg>
+                    </article>
+                    <article class="ov-kpi">
+                        <span class="ov-kpi-label">Memory</span>
+                        <strong class="ov-kpi-value"><span id="health-memory-total">—</span></strong>
+                        <span class="ov-kpi-sub">Combined, running servers</span>
+                        <svg class="ov-spark ok" id="kpi-memory-spark" viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polyline points=""></polyline></svg>
+                    </article>
+                    <span id="health-running-count" class="ov-sr-only">0</span>
+                </section>
+
+                <section class="ov-detail panel" aria-label="Dashboard details">
+                    <div class="ov-tabs" role="tablist" aria-label="Dashboard details">
+                        <button type="button" role="tab" id="ov-tab-performance" class="ov-tab" aria-controls="ov-pane-performance" aria-selected="true" tabindex="0" data-ov-tab="performance">Performance</button>
+                        <button type="button" role="tab" id="ov-tab-reliability" class="ov-tab" aria-controls="ov-pane-reliability" aria-selected="false" tabindex="-1" data-ov-tab="reliability">Reliability</button>
+                        <button type="button" role="tab" id="ov-tab-activity" class="ov-tab" aria-controls="ov-pane-activity" aria-selected="false" tabindex="-1" data-ov-tab="activity">Activity</button>
+                        <button type="button" role="tab" id="ov-tab-usage" class="ov-tab" aria-controls="ov-pane-usage" aria-selected="false" tabindex="-1" data-ov-tab="usage">Plan &amp; limits</button>
+                    </div>
+                    <div id="ov-pane-performance" class="ov-pane" role="tabpanel" aria-labelledby="ov-tab-performance" tabindex="0">
+                <section id="resource-history-panel" class="resource-history-panel panel" aria-labelledby="resource-history-heading">
+                    <div class="resource-history-header">
+                        <div>
+                            <span class="eyebrow">RESOURCE TRENDS</span>
+                            <h2 id="resource-history-heading">Resource history</h2>
+                            <p class="muted">Your workspace CPU and memory usage over the last 24 hours.</p>
+                        </div>
+                        <span id="resource-history-count" class="resource-history-count">Waiting for samples</span>
+                    </div>
+                    <div class="resource-history-grid">
+                        <article class="resource-history-card">
+                            <div class="resource-history-card-heading"><strong>Average CPU</strong><span>Percent</span></div>
+                            <div id="resource-cpu-chart" class="resource-history-chart" role="img" aria-label="Average CPU usage history"><p class="muted">Collecting resource history…</p></div>
+                        </article>
+                        <article class="resource-history-card">
+                            <div class="resource-history-card-heading"><strong>Combined memory</strong><span>MB</span></div>
+                            <div id="resource-memory-chart" class="resource-history-chart" role="img" aria-label="Combined memory usage history"><p class="muted">Collecting resource history…</p></div>
+                        </article>
+                    </div>
+                    <p class="resource-history-footnote">Samples are stored securely on the NEXHOST server once per minute and follow your account across devices. History starts when monitoring is enabled and is not backfilled.</p>
+                </section>
+                <div class="section-heading">
                     <div>
-                        <span class="eyebrow">NEXHOST CONTROL PANEL</span>
-                        <h2>Your infrastructure at a glance.</h2>
-                        <p>Monitor server health, manage deployments and review activity from one workspace.</p>
+                        <h2>Live Resource Monitoring</h2>
+                        <p class="muted">Real-time CPU and memory usage.</p>
                     </div>
-                    <div class="welcome-symbol" aria-hidden="true"><span class="welcome-mark">N</span></div>
+                    <span class="status running">LIVE</span>
                 </div>
-
-                <div class="stats-grid">
-                    <div class="stat-card">
-                        <span>Total servers</span>
-                        <strong id="total-bots">0</strong>
-                        <small>Across your workspace</small>
-                    </div>
-                    <div class="stat-card">
-                        <span>Running servers</span>
-                        <strong id="running-bots">0</strong>
-                        <small>Currently online</small>
-                    </div>
-                    <div class="stat-card">
-                        <span>Stopped / attention</span>
-                        <strong id="stopped-bots">0</strong>
-                        <small>Not currently running</small>
-                    </div>
+                <div id="resource-grid" class="bot-grid">
+                    <div class="empty-state">Waiting for resource data...</div>
                 </div>
-
-                <section id="usage-limits-panel" class="usage-limits-panel panel" aria-labelledby="usage-limits-heading">
-                    <div class="usage-limits-header">
-                        <div>
-                            <span class="eyebrow">ACCOUNT CAPACITY</span>
-                            <h2 id="usage-limits-heading">Usage &amp; Limits</h2>
-                            <p class="muted">See your account allowances and measured application resource usage.</p>
-                        </div>
-                        <button type="button" class="text-btn" id="refresh-usage-btn">Refresh</button>
                     </div>
-                    <div id="usage-limits-grid" class="usage-limits-grid" aria-live="polite">
-                        <p class="muted">Loading account usage…</p>
-                    </div>
-                    <p id="usage-limits-footnote" class="usage-limits-footnote">Account limits reflect the current NEXHOST per-account configuration. Storage is measured from managed application files; no storage quota is currently enforced.</p>
-                </section>
-
-                <section id="hosting-health-summary" class="hosting-health-panel panel" aria-labelledby="hosting-health-heading">
-                    <div class="hosting-health-header">
-                        <div>
-                            <span class="eyebrow">WORKSPACE HEALTH</span>
-                            <h2 id="hosting-health-heading">Hosting Health</h2>
-                            <p class="muted">A live summary of your running applications and server alerts.</p>
-                        </div>
-                        <span id="hosting-health-status" class="health-pill neutral">Collecting status…</span>
-                    </div>
-                    <div class="hosting-health-metrics">
-                        <article class="hosting-health-metric">
-                            <span>Running processes</span>
-                            <strong id="health-running-count">—</strong>
-                            <small>Currently online</small>
-                        </article>
-                        <article class="hosting-health-metric">
-                            <span>Average CPU</span>
-                            <strong id="health-cpu-average">—</strong>
-                            <small>Across sampled running processes</small>
-                        </article>
-                        <article class="hosting-health-metric">
-                            <span>Combined memory</span>
-                            <strong id="health-memory-total">—</strong>
-                            <small>Resident memory across sampled processes</small>
-                        </article>
-                    </div>
-                    <div class="hosting-health-alerts">
-                        <div class="hosting-health-alert-heading"><strong>Needs attention</strong><span id="health-alert-count">0 alerts</span></div>
-                        <div id="hosting-health-alert-list" aria-live="polite"><p class="muted">Checking your servers…</p></div>
-                    </div>
-                    <p id="hosting-health-updated" class="hosting-health-updated">Waiting for the first resource sample…</p>
-                </section>
-
+                    <div id="ov-pane-reliability" class="ov-pane" role="tabpanel" aria-labelledby="ov-tab-reliability" tabindex="0" hidden>
                 <section id="server-uptime-panel" class="server-uptime-panel panel" aria-labelledby="server-uptime-heading">
                     <div class="server-uptime-header">
                         <div>
@@ -308,29 +321,8 @@
                     </div>
                     <p class="server-uptime-footnote">Checks run once per minute. Percentages use observed process states only; intentionally stopped time and unobserved time are excluded. This is process-state monitoring, not an external HTTP availability test. Samples are retained for 90 days.</p>
                 </section>
-
-                <section id="resource-history-panel" class="resource-history-panel panel" aria-labelledby="resource-history-heading">
-                    <div class="resource-history-header">
-                        <div>
-                            <span class="eyebrow">RESOURCE TRENDS</span>
-                            <h2 id="resource-history-heading">Resource history</h2>
-                            <p class="muted">Your workspace CPU and memory usage over the last 24 hours.</p>
-                        </div>
-                        <span id="resource-history-count" class="resource-history-count">Waiting for samples</span>
                     </div>
-                    <div class="resource-history-grid">
-                        <article class="resource-history-card">
-                            <div class="resource-history-card-heading"><strong>Average CPU</strong><span>Percent</span></div>
-                            <div id="resource-cpu-chart" class="resource-history-chart" role="img" aria-label="Average CPU usage history"><p class="muted">Collecting resource history…</p></div>
-                        </article>
-                        <article class="resource-history-card">
-                            <div class="resource-history-card-heading"><strong>Combined memory</strong><span>MB</span></div>
-                            <div id="resource-memory-chart" class="resource-history-chart" role="img" aria-label="Combined memory usage history"><p class="muted">Collecting resource history…</p></div>
-                        </article>
-                    </div>
-                    <p class="resource-history-footnote">Samples are stored securely on the NEXHOST server once per minute and follow your account across devices. History starts when monitoring is enabled and is not backfilled.</p>
-                </section>
-
+                    <div id="ov-pane-activity" class="ov-pane" role="tabpanel" aria-labelledby="ov-tab-activity" tabindex="0" hidden>
                 <section class="activity-panel panel" aria-labelledby="activity-heading">
                     <div class="activity-header">
                         <div>
@@ -353,21 +345,28 @@
                         <p class="muted">Loading recent activity…</p>
                     </div>
                 </section>
-
-                <div class="section-heading">
-                    <div>
-                        <h2>Live Resource Monitoring</h2>
-                        <p class="muted">Real-time CPU and memory usage.</p>
                     </div>
-                    <span class="status running">LIVE</span>
-                </div>
-                <div id="resource-grid" class="bot-grid">
-                    <div class="empty-state">Waiting for resource data...</div>
-                </div>
+                    <div id="ov-pane-usage" class="ov-pane" role="tabpanel" aria-labelledby="ov-tab-usage" tabindex="0" hidden>
+                <section id="usage-limits-panel" class="usage-limits-panel panel" aria-labelledby="usage-limits-heading">
+                    <div class="usage-limits-header">
+                        <div>
+                            <span class="eyebrow">ACCOUNT CAPACITY</span>
+                            <h2 id="usage-limits-heading">Usage &amp; Limits</h2>
+                            <p class="muted">See your account allowances and measured application resource usage.</p>
+                        </div>
+                        <button type="button" class="text-btn" id="refresh-usage-btn">Refresh</button>
+                    </div>
+                    <div id="usage-limits-grid" class="usage-limits-grid" aria-live="polite">
+                        <p class="muted">Loading account usage…</p>
+                    </div>
+                    <p id="usage-limits-footnote" class="usage-limits-footnote">Account limits reflect the current NEXHOST per-account configuration. Storage is measured from managed application files; no storage quota is currently enforced.</p>
+                </section>
+                    </div>
+                </section>
 
-                <div class="section-heading">
-                    <h2>Recent servers</h2>
-                    <button class="text-btn" data-view="bots">View all →</button>
+                <div class="section-heading ov-servers-heading">
+                    <h2>Your servers</h2>
+                    <button class="text-btn" data-view="bots" type="button">View all →</button>
                 </div>
                 <div id="recent-bots" class="bot-grid"></div>
             </section>
@@ -689,7 +688,7 @@
                     <div class="panel settings-item">
                         <div>
                             <strong>Hosting Health Summary</strong>
-                            <p class="muted">Show running process counts, average CPU, memory totals and alerts.</p>
+                            <p class="muted">Show the status banner at the top of your dashboard with server alerts and quick fixes.</p>
                         </div>
                         <label class="settings-switch">
                             <input type="checkbox" id="hosting-health-toggle" checked>
