@@ -1166,6 +1166,19 @@ function renderUsage() {
     const storageDetail = usage.storageBytes == null
         ? "Storage measurement is not available yet"
         : "Measured across " + usage.storageMeasuredServers + " of " + usage.servers + " servers";
+    const setKpi = (id, apply) => {
+        const element = $("#" + id);
+        if (element) apply(element);
+    };
+    setKpi("kpi-servers-limit", el => { el.textContent = serverLimit ? " / " + serverLimit : ""; });
+    setKpi("kpi-servers-bar", el => { el.style.width = serverPercent.toFixed(1) + "%"; });
+    setKpi("kpi-servers-sub", el => {
+        el.textContent = serverLimit
+            ? Math.max(0, serverLimit - usage.servers) + " slots available"
+            : "Across your workspace";
+    });
+    setKpi("kpi-running-limit", el => { el.textContent = runningLimit ? " / " + runningLimit : ""; });
+    setKpi("kpi-running-bar", el => { el.style.width = runningPercent.toFixed(1) + "%"; });
     const cpuLabel = usage.cpuAveragePercent == null ? "—" : Number(usage.cpuAveragePercent).toFixed(1) + "%";
     const memoryLabel = usage.memoryTotalMB == null
         ? "—"
@@ -1789,7 +1802,125 @@ function renderResourceHistory() {
     if (count) count.textContent = resourceHistory.length + (resourceHistory.length === 1 ? " sample" : " samples") + " · 24h";
     renderResourceHistoryChart("resource-cpu-chart", "cpu", "%", "No CPU history yet. Keep resource monitoring enabled to begin collecting samples.");
     renderResourceHistoryChart("resource-memory-chart", "memoryMB", " MB", "No memory history yet. Keep resource monitoring enabled to begin collecting samples.");
+    renderKpiSparklines();
 }
+
+const OVERVIEW_STATUS_ICONS = {
+    healthy: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l2.7 2.7L16 9.8",
+    attention: "M12 3l10 18H2zM12 10v5M12 18h.01",
+    progress: "M21 12a9 9 0 1 1-3-6.7M21 4v5h-5",
+    neutral: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 8v4M12 16h.01"
+};
+
+function renderOverviewStatus({ healthClass, healthLabel, alerts, inProgress, runningCount }) {
+    const strip = $("#hosting-health-summary");
+    if (!strip) return;
+    strip.className = "ov-status " + healthClass;
+
+    const icon = $("#hosting-health-icon");
+    if (icon) {
+        const path = OVERVIEW_STATUS_ICONS[healthClass] || OVERVIEW_STATUS_ICONS.neutral;
+        icon.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + path + '"></path></svg>';
+    }
+
+    let title = healthLabel;
+    let detail;
+    if (alerts.length === 1) {
+        title = alerts[0].title;
+        detail = alerts[0].detail;
+    } else if (alerts.length > 1) {
+        title = alerts.length + " issues need attention";
+        detail = "Review each issue below and open the affected server.";
+    } else if (inProgress.length) {
+        title = inProgress.length === 1 ? "1 server is being set up" : inProgress.length + " servers are being set up";
+        detail = "This page updates automatically when they finish.";
+    } else if (!bots.length && !servers.length) {
+        detail = "Create your first server to get started.";
+    } else {
+        detail = runningCount + " of " + bots.length + (bots.length === 1 ? " server is running." : " servers are running.");
+    }
+    const titleTarget = $("#hosting-health-status");
+    if (titleTarget) titleTarget.textContent = title;
+    const detailTarget = $("#hosting-health-detail");
+    if (detailTarget) detailTarget.textContent = detail;
+
+    const actions = $("#hosting-health-actions");
+    if (actions) {
+        actions.innerHTML = alerts.length === 1 && alerts[0].serverId != null
+            ? '<button type="button" class="ov-btn primary" data-server-overview="' + escapeHTML(alerts[0].serverId) + '">Open server</button>'
+            : !bots.length && !servers.length
+                ? '<button type="button" class="ov-btn primary" data-view="server-hosting">Create server</button>'
+                : "";
+    }
+
+    const list = $("#hosting-health-alert-list");
+    if (list) {
+        const showList = alerts.length > 1;
+        list.hidden = !showList;
+        list.innerHTML = showList
+            ? alerts.map(alert => '<div class="ov-alert ' + alert.type + '"><div><strong>' + escapeHTML(alert.title) + '</strong><p>' + escapeHTML(alert.detail) + '</p></div>' + (alert.serverId != null ? '<button type="button" class="ov-btn" data-server-overview="' + escapeHTML(alert.serverId) + '">Open</button>' : "") + '</div>').join("")
+            : "";
+    }
+}
+
+function renderKpiSparklines() {
+    const draw = (id, field) => {
+        const svg = $("#" + id);
+        const line = svg && svg.querySelector("polyline");
+        if (!line) return;
+        const values = resourceHistory
+            .map(point => (point[field] == null ? null : Number(point[field])))
+            .filter(value => value != null && Number.isFinite(value))
+            .slice(-36);
+        if (values.length < 2) {
+            line.setAttribute("points", "");
+            return;
+        }
+        const min = Math.min(...values);
+        const span = (Math.max(...values) - min) || 1;
+        line.setAttribute("points", values.map((value, index) => {
+            const x = (index / (values.length - 1)) * 120;
+            const y = 32 - ((value - min) / span) * 28;
+            return x.toFixed(1) + "," + y.toFixed(1);
+        }).join(" "));
+    };
+    draw("kpi-cpu-spark", "cpu");
+    draw("kpi-memory-spark", "memoryMB");
+}
+
+function setOverviewTab(id, { focus = false } = {}) {
+    const tabs = Array.from(document.querySelectorAll("[data-ov-tab]"));
+    if (!tabs.length) return;
+    if (!tabs.some(tab => tab.dataset.ovTab === id)) id = "performance";
+    for (const tab of tabs) {
+        const selected = tab.dataset.ovTab === id;
+        tab.setAttribute("aria-selected", String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        const pane = document.getElementById("ov-pane-" + tab.dataset.ovTab);
+        if (pane) pane.hidden = !selected;
+        if (selected && focus) tab.focus();
+    }
+    try { sessionStorage.setItem("nexhost_overview_tab", id); } catch { /* storage may be unavailable */ }
+}
+
+document.addEventListener("click", event => {
+    const tab = event.target.closest("[data-ov-tab]");
+    if (tab) setOverviewTab(tab.dataset.ovTab);
+});
+
+document.addEventListener("keydown", event => {
+    const tab = event.target.closest?.("[data-ov-tab]");
+    if (!tab || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    const tabs = Array.from(document.querySelectorAll("[data-ov-tab]"));
+    const current = tabs.indexOf(tab);
+    const next = event.key === "Home" ? 0
+        : event.key === "End" ? tabs.length - 1
+            : (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    event.preventDefault();
+    setOverviewTab(tabs[next].dataset.ovTab, { focus: true });
+});
+
+try { setOverviewTab(sessionStorage.getItem("nexhost_overview_tab") || "performance"); } catch { /* storage may be unavailable */ }
 
 function renderHostingHealth() {
     const root = $("#hosting-health-summary");
@@ -1836,19 +1967,22 @@ function renderHostingHealth() {
         ...failedServers.map(server => ({
             title: server.name + " needs attention",
             detail: server.failure_message || server.status_message || "The latest server operation failed.",
-            type: "error"
+            type: "error",
+            serverId: server.id
         })),
         ...crashedBots
             .filter(bot => !failedServers.some(server => server.id === bot.id))
             .map(bot => ({
                 title: bot.name + " is not running normally",
                 detail: "The application process reports a " + String(bot.status).toLowerCase() + " state.",
-                type: "error"
+                type: "error",
+                serverId: bot.id
             })),
         ...highCpuServers.map(item => ({
             title: item.bot.name + " has high CPU usage",
             detail: "CPU is currently " + Number(item.resource.cpuPercent).toFixed(1) + "%.",
-            type: "warning"
+            type: "warning",
+            serverId: item.bot.id
         }))
     ];
 
@@ -1865,23 +1999,20 @@ function renderHostingHealth() {
         healthClass = "progress";
     }
 
-    $("#hosting-health-status").textContent = healthLabel;
-    $("#hosting-health-status").className = "health-pill " + healthClass;
-    $("#health-running-count").textContent = String(running.length);
-    $("#health-cpu-average").textContent = averageCpu == null ? "—" : averageCpu.toFixed(1) + "%";
-    $("#health-memory-total").textContent = totalMemory == null
+    const setText = (selector, text) => {
+        const element = $(selector);
+        if (element) element.textContent = text;
+    };
+    setText("#health-running-count", String(running.length));
+    setText("#health-cpu-average", averageCpu == null ? "—" : averageCpu.toFixed(1) + "%");
+    setText("#health-memory-total", totalMemory == null
         ? "—"
         : totalMemory >= 1024
             ? (totalMemory / 1024).toFixed(2) + " GB"
-            : Math.round(totalMemory) + " MB";
+            : Math.round(totalMemory) + " MB");
+    setText("#health-alert-count", alerts.length + (alerts.length === 1 ? " alert" : " alerts"));
 
-    $("#health-alert-count").textContent = alerts.length + (alerts.length === 1 ? " alert" : " alerts");
-    const alertTarget = $("#hosting-health-alert-list");
-    if (alertTarget) {
-        alertTarget.innerHTML = alerts.length
-            ? alerts.map(alert => '<article class="hosting-health-alert ' + alert.type + '"><span class="hosting-health-alert-icon" aria-hidden="true">' + (alert.type === "error" ? "!" : "↑") + '</span><div><strong>' + escapeHTML(alert.title) + '</strong><p>' + escapeHTML(alert.detail) + '</p></div></article>').join("")
-            : '<p class="hosting-health-clear">✓ No server issues detected right now.</p>';
-    }
+    renderOverviewStatus({ healthClass, healthLabel, alerts, inProgress, runningCount: running.length });
 
     const updated = $("#hosting-health-updated");
     if (updated) {
