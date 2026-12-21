@@ -5413,3 +5413,11 @@ html.reduce-motion *::after {
   .git-ellipsis{flex-basis:100%;white-space:normal}
   .git-actions button{flex-basis:100%}
 }
+
+/* Server card actions (rename / delete) */
+.server-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.server-card-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.server-card-actions .small-btn { min-height: 36px; }
+.server-delete-btn { color: #ff6b6b; border-color: rgba(255, 107, 107, .45); }
+.server-delete-btn:hover { background: rgba(255, 107, 107, .12); }
+.server-settings-note { margin: 10px 0 0; font-size: .85rem; }

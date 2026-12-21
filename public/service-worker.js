@@ -1,13 +1,13 @@
 "use strict";
 
 const CACHE_PREFIX = "nexhost-static-";
-const CACHE_NAME = `${CACHE_PREFIX}20261221-1`;
+const CACHE_NAME = `${CACHE_PREFIX}20261221-2`;
 const OFFLINE_URL = "/offline.html";
 const STATIC_ASSETS = [
   OFFLINE_URL,
   "/manifest.webmanifest",
-  "/css/style.css?v=20261221-git-workspace",
-  "/js/app.js?v=20261221-git-workspace",
+  "/css/style.css?v=20261221-server-actions",
+  "/js/app.js?v=20261221-server-actions",
   "/js/git-deployments.js?v=20261221-git-workspace",
   "/icons/icon-192.svg",
   "/icons/icon-512.svg",

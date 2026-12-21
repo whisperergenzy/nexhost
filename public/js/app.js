@@ -2075,7 +2075,13 @@ function renderServers() {
                 </div>
                 ${busy ? '<p class="server-card-progress-note">Server setup is in progress…</p>' : ''}
                 ${status === "failed" && server.failure_message ? '<p class="server-card-progress-note error-text">' + escapeHTML(server.failure_message) + '</p>' : ''}
-                <span class="server-card-open-hint">Open server <span aria-hidden="true">→</span></span>
+                <div class="server-card-footer">
+                    <span class="server-card-open-hint">Open server <span aria-hidden="true">→</span></span>
+                    <div class="server-card-actions">
+                        <button class="small-btn" type="button" data-server-rename="${escapeHTML(server.id)}" aria-label="Rename ${escapeHTML(server.name)}">✎ Rename</button>
+                        <button class="small-btn server-delete-btn" type="button" data-server-delete="${escapeHTML(server.id)}" aria-label="Delete ${escapeHTML(server.name)}">🗑 Delete</button>
+                    </div>
+                </div>
             </article>
         `;
     }).join("");
@@ -2116,13 +2122,28 @@ async function loadServers() {
 
 
 async function deleteServer(serverId) {
-    if (!confirm("Delete this server and its stored files? This cannot be undone.")) return;
+    const server = servers.find(item => item.id === serverId) || bots.find(item => item.id === serverId);
+    const name = server?.name || "this server";
+    const typed = prompt(
+        `Delete "${name}" and all of its files, configuration and deployment history?\n` +
+        `This cannot be undone. A running server will be stopped.\n\nType the server name to confirm:`
+    );
+    if (typed === null) return;
+    if (server && typed.trim() !== server.name) {
+        notify("The name you typed does not match. The server was not deleted.", "error");
+        return;
+    }
     try {
         const result = await api("/servers/" + encodeURIComponent(serverId), { method: "DELETE" });
         notify(result.message || "Server deleted.");
-        await loadServers();
+        if (activeBotId === serverId) {
+            $("#details-modal")?.classList.add("hidden");
+            activeBotId = null;
+            detailModeHistory = [];
+        }
+        await Promise.all([loadServers(), loadBots()]);
     } catch (error) {
-        notify(error.message);
+        notify(error.message, "error");
     }
 }
 
@@ -3773,6 +3794,14 @@ async function loadBotOverview() {
                     <button class="secondary-btn" type="button" data-detail="deployments">Deployments</button>
                 </div>
             </section>
+            <section class="server-overview-section">
+                <div class="server-overview-section-heading"><h3>Server settings</h3><span class="muted">Name and removal</span></div>
+                <div class="server-overview-actions">
+                    <button class="secondary-btn" type="button" data-server-rename="${botId}">✎ Rename server</button>
+                    <button class="danger-btn" type="button" data-server-delete="${botId}">🗑 Delete server</button>
+                </div>
+                <p class="muted server-settings-note">Deleting a server permanently removes its files, configuration and deployment history.</p>
+            </section>
             ${resourceResult.status === "rejected" ? '<p class="muted">Live resource measurements could not be loaded. Other server information is shown where available.</p>' : ""}
         </div>
     `;
@@ -4263,7 +4292,8 @@ document.addEventListener("click", async event => {
     }
     const renameButton = event.target.closest("[data-server-rename]");
     if (renameButton) {
-        const server = servers.find(item => item.id === renameButton.dataset.serverRename);
+        const server = servers.find(item => item.id === renameButton.dataset.serverRename) ||
+            bots.find(item => item.id === renameButton.dataset.serverRename);
         if (!server) return;
         const name = prompt("Enter a new server name (3–80 characters):", server.name);
         if (name === null || name.trim() === server.name) return;
@@ -4277,8 +4307,12 @@ document.addEventListener("click", async event => {
                 body: { name: name.trim() }
             });
             notify(result.message || "Server renamed.");
-            await loadServers();
-        } catch (error) { notify(error.message); }
+            await Promise.all([loadServers(), loadBots()]);
+            if (activeBotId === server.id) {
+                const title = $("#details-title");
+                if (title) title.textContent = name.trim();
+            }
+        } catch (error) { notify(error.message, "error"); }
         return;
     }
     if (!event.target.closest(".server-menu-wrap")) {
@@ -4833,7 +4867,6 @@ setInterval(() => {
     if (token && !$("#dashboard").classList.contains("hidden")) {
         loadBots();
         loadServers();
-        loadServerUptime();
     }
 }, 5000);
 
@@ -5139,7 +5172,7 @@ document.addEventListener("click", event => {
 });
 document.addEventListener("keydown", event => {
     const card = event.target.closest("[data-server-card]");
-    if (!card || !["Enter", " "].includes(event.key)) return;
+    if (!card || event.target !== card || !["Enter", " "].includes(event.key)) return;
     event.preventDefault();
     const id = card.dataset.serverCard;
     if (id && bots.some(bot => bot.id === id)) openDetails(id, "overview");
