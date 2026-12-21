@@ -3948,6 +3948,11 @@ Each command starts in /app. Use: cd folder && command
             `;
             await loadBotTerminalStatus(activeBotId);
         } else if (detailMode === "deployments") {
+            const gitServer = servers.find(item => item.id === activeBotId) || {};
+            if (gitServer.source_type === "github" && typeof window.loadGitWorkspace === "function") {
+                await window.loadGitWorkspace(target);
+                return;
+            }
             const result = await api(
                 `/bots/${encodeURIComponent(activeBotId)}/deployments`
             );

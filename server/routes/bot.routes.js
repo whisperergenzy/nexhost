@@ -9,7 +9,8 @@ const multer = require("multer");
 const fileUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 const processController = require("../controllers/process.controller");
 const uploadBotFile = require("../middleware/bot-upload");
-const { uploadLimiter, terminalLimiter } = require("../middleware/rate-limit");
+const gitDeployController = require("../controllers/git-deploy.controller");
+const { uploadLimiter, terminalLimiter, gitDeployLimiter } = require("../middleware/rate-limit");
 
 router.use(authenticate);
 
@@ -21,6 +22,17 @@ router.post("/:id/start", botMutationLock, processController.start);
 router.post("/:id/stop", botMutationLock, processController.stop);
 router.post("/:id/restart", botMutationLock, processController.restart);
 router.post("/:id/rollback/:deploymentId", botMutationLock, botController.rollbackDeployment);
+
+// Git deployment workspace. Deployments take the per-server lock themselves
+// (and hold it until they finish), so these routes do not use botMutationLock.
+router.get("/:id/git", gitDeployController.overview);
+router.put("/:id/git/settings", gitDeployLimiter, gitDeployController.updateSettings);
+router.post("/:id/git/webhook-secret", gitDeployLimiter, gitDeployController.regenerateSecret);
+router.get("/:id/git/commits", gitDeployController.commits);
+router.get("/:id/git/deployments", gitDeployController.history);
+router.get("/:id/git/deployments/:deploymentId", gitDeployController.deploymentStatus);
+router.post("/:id/git/deploy", gitDeployLimiter, gitDeployController.deploy);
+router.post("/:id/git/rollback", gitDeployLimiter, gitDeployController.rollback);
 
 router.get("/", botController.listBots);
 router.get("/:id", botController.getBot);

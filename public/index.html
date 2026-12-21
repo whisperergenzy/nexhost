@@ -12,7 +12,7 @@
     <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application Hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261213-server-hosting-selection-flow">
+    <link rel="stylesheet" href="/css/style.css?v=20261221-git-workspace">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -38,7 +38,8 @@
             }, 15000);
         });
     </script>
-    <script src="/js/app.js?v=20261220-startup-workspace" defer></script>
+    <script src="/js/app.js?v=20261221-git-workspace" defer></script>
+    <script src="/js/git-deployments.js?v=20261221-git-workspace" defer></script>
     <script>
         // Register the root-scoped PWA worker. The worker only caches public
         // static assets and never intercepts API or authenticated data.
@@ -1210,7 +1211,7 @@
                 <button class="detail-tab" data-detail="terminal" role="tab" aria-selected="false">Terminal</button>
                 <button class="detail-tab" data-detail="files" role="tab" aria-selected="false">Files</button>
                 <button class="detail-tab" data-detail="startup" role="tab" aria-selected="false">Startup</button>
-                <button class="detail-tab" data-detail="deployments" role="tab" aria-selected="false">Deployments</button>
+                <button class="detail-tab" data-detail="deployments" role="tab" aria-selected="false">Git Deployments</button>
             </div>
             <div id="details-content" class="details-content"></div>
         </div>

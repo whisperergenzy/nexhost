@@ -31,6 +31,17 @@ async function startServer() {
     console.log("[NEXHOST] Expired sessions cleaned.");
 
     await manager.recoverStaleBots();
+    // Git deployments run inside this process, so any still marked in flight
+    // at boot were interrupted by the previous shutdown.
+    const interrupted = await require("../database/postgres").query(`
+        UPDATE deployments
+        SET status = 'failed', finished_at = CURRENT_TIMESTAMP,
+            error_message = 'The deployment was interrupted by a server restart.'
+        WHERE source_type = 'git' AND status IN ('queued', 'installing', 'starting')
+    `);
+    if (interrupted.rowCount) {
+        console.log(`[NEXHOST] Closed ${interrupted.rowCount} interrupted Git deployment(s).`);
+    }
     await serverProvisioningWorker.start();
     await serverUptimeMonitor.start();
     console.log("[NEXHOST] Server provisioning and uptime monitors started.");
