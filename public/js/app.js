@@ -1089,43 +1089,6 @@ function statusBadge(status) {
     return `<span class="status ${escapeHTML(status)}">${escapeHTML(status)}</span>`;
 }
 
-function botCard(bot) {
-    const id = escapeHTML(bot.id);
-    const name = escapeHTML(bot.name);
-    const status = escapeHTML(bot.status);
-    const isGitHub = bot.source_type === "github";
-    const commit = typeof bot.last_git_commit_sha === "string" ? bot.last_git_commit_sha : "";
-    const shortCommit = commit ? commit.slice(0, 7) : "";
-    const branch = bot.last_git_branch || bot.source_branch || "main";
-    const redeployBusy = ["queued", "provisioning", "installing"].includes(String(bot.server_status || "").toLowerCase());
-    const canRedeploy = isGitHub && bot.status === "stopped" && !redeployBusy;
-    const gitDetails = isGitHub
-        ? `<div class="bot-git-deployment">
-            <span class="bot-meta">GITHUB · ${escapeHTML(branch)}</span>
-            <span class="bot-commit" title="${escapeHTML(commit || "No successful Git deployment recorded yet")}">${shortCommit ? "Commit " + escapeHTML(shortCommit) : "No deployed commit yet"}</span>
-        </div>`
-        : "";
-
-    return `
-        <article class="bot-card">
-            <div class="bot-card-top">
-                <span class="bot-meta">APPLICATION SERVER</span>
-                ${statusBadge(status)}
-            </div>
-            <h3>${name}</h3>
-            <div class="bot-meta">Entry: ${escapeHTML(bot.entry_file)}</div>
-            <div class="bot-meta">Created: ${escapeHTML(bot.created_at)}</div>
-            ${gitDetails}
-
-            <div class="bot-actions">
-                <button class="small-btn primary" data-server-overview="${id}">Manage Server</button>
-                ${isGitHub ? `<button class="small-btn" data-redeploy-latest="${id}" ${canRedeploy ? "" : "disabled"} title="${canRedeploy ? "Fetch and deploy the latest commit from the connected GitHub branch" : redeployBusy ? "A server operation is in progress" : "Stop the server before redeploying"}>${redeployBusy ? "Redeploy queued…" : "↻ Redeploy latest"}</button>` : ""}
-                <button class="small-btn" data-action="deployments" data-id="${id}">History</button>
-            </div>
-        </article>
-    `;
-}
-
 function renderBots() {
     const running = bots.filter(bot => bot.status === "running").length;
     const stopped = bots.filter(bot => bot.status === "stopped").length;
@@ -1137,21 +1100,6 @@ function renderBots() {
     if (runningTarget) runningTarget.textContent = running;
     if (stoppedTarget) stoppedTarget.textContent = stopped;
     renderHostingHealth();
-
-    const cards = bots.length
-        ? bots.map(botCard).join("")
-        : `<div class="empty-state">No servers yet. Create your first server to get started.</div>`;
-
-    const botList = $("#bot-list");
-    const recentBots = $("#recent-bots");
-    // These legacy overview containers are intentionally absent in the
-    // redesigned server workspace. Only render them on pages that contain them.
-    if (botList) botList.innerHTML = cards;
-    if (recentBots) {
-        recentBots.innerHTML = bots.length
-            ? bots.slice(0, 3).map(botCard).join("")
-            : cards;
-    }
 }
 
 async function loadBots() {
@@ -2147,45 +2095,6 @@ async function deleteServer(serverId) {
     }
 }
 
-async function redeployLatest(serverId, button) {
-    if (!serverId) return;
-    const bot = bots.find(item => item.id === serverId);
-    if (!bot || bot.source_type !== "github") {
-        notify("No GitHub source is connected to this server.");
-        return;
-    }
-    const branch = bot.source_branch || bot.last_git_branch || "main";
-    if (button) {
-        button.disabled = true;
-        button.textContent = "Checking GitHub…";
-    }
-    try {
-        const preview = await api("/servers/" + encodeURIComponent(serverId) + "/redeploy-preview");
-        const commit = preview.commit || {};
-        const shortSha = String(commit.commitSha || "").slice(0, 7);
-        const details = [
-            `Branch: ${commit.branch || branch}`,
-            `Commit: ${shortSha || "Unavailable"}`,
-            commit.commitMessage ? `Message: ${commit.commitMessage}` : "",
-            commit.author ? `Author: ${commit.author}` : ""
-        ].filter(Boolean).join("\n");
-        if (!confirm(`Redeploy this GitHub commit?\n\n${details}\n\nThe server must be stopped. Its current application files will be replaced.`)) return;
-        if (button) button.textContent = "Queueing redeploy…";
-        const result = await api("/servers/" + encodeURIComponent(serverId) + "/redeploy", {
-            method: "POST"
-        });
-        notify(result.message || `Redeployment queued for commit ${shortSha}.`, "success", "deployment");
-        await Promise.all([loadBots(), loadServers()]);
-    } catch (error) {
-        notify(error.message || "Unable to redeploy the latest GitHub commit.");
-    } finally {
-        if (button) {
-            button.disabled = false;
-            button.textContent = "↻ Redeploy latest";
-        }
-    }
-}
-
 async function retryServerInstallation(serverId) {
     try {
         const result = await api("/servers/" + encodeURIComponent(serverId) + "/retry", { method: "POST" });
@@ -2431,28 +2340,6 @@ async function connectGitHubSource(event) {
     }
 }
 
-async function createBot(event) {
-    event.preventDefault();
-
-    const name = $("#bot-name").value.trim();
-    const entryFile = $("#bot-entry").value.trim();
-
-    try {
-        await api("/bots", {
-            method: "POST",
-            body: JSON.stringify({ name, entryFile, runtime: "node" })
-        });
-
-        $("#create-bot-form").reset();
-        $("#bot-modal").classList.add("hidden");
-        notify("Bot created successfully.");
-        await loadBots();
-        switchView("bots");
-    } catch (error) {
-        notify(error.message);
-    }
-}
-
 function updateConsoleProcessControls(status, busyAction = null) {
     const controls = document.querySelectorAll("#details-modal .console-process-controls [data-action]");
     const normalized = String(status || "").toLowerCase();
@@ -2567,21 +2454,6 @@ async function processAction(id, action) {
     }
 }
 
-async function deleteBot(id) {
-    if (!confirm("Delete this bot and its deployment history?")) return;
-
-    try {
-        await api(`/bots/${encodeURIComponent(id)}`, {
-            method: "DELETE"
-        });
-
-        notify("Bot deleted.");
-        await loadBots();
-    } catch (error) {
-        notify(error.message);
-    }
-}
-
 let uploadInProgress = false;
 
 function showUploadProgress(file, percent, status, phase = "uploading", loaded = 0) {
@@ -2632,160 +2504,6 @@ function showUploadProgress(file, percent, status, phase = "uploading", loaded =
             if (!uploadInProgress) panel.remove();
             else notify("Please wait until the upload finishes.");
         });
-}
-
-async function uploadBot(id, selectedFiles) {
-    if (!selectedFiles || !selectedFiles.length || uploadInProgress) return;
-    let file;
-    try {
-        file = await createUploadArchive(selectedFiles, "bot-source.zip");
-        if (file.size > 20 * 1024 * 1024) {
-            throw new Error("The generated upload archive exceeds the 20 MB bot upload limit.");
-        }
-    } catch (error) {
-        notify(error.message);
-        return;
-    }
-
-    const form = new FormData();
-    form.append("file", file);
-
-    uploadInProgress = true;
-
-    const xhr = new XMLHttpRequest();
-    let uploadedBytes = 0;
-
-    showUploadProgress(file, 0, "Preparing upload...", "uploading", 0);
-
-    xhr.open("POST", `${API}/bots/${encodeURIComponent(id)}/upload`);
-
-    if (token) {
-        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-    }
-
-    xhr.upload.addEventListener("progress", event => {
-        if (!event.lengthComputable) return;
-
-        uploadedBytes = event.loaded;
-
-        if (event.loaded >= event.total) {
-            showUploadProgress(
-                file, 99,
-                "Upload received. Server is processing the archive...",
-                "processing", uploadedBytes
-            );
-            return;
-        }
-
-        const percent = event.total
-            ? event.loaded / event.total * 100
-            : 0;
-
-        showUploadProgress(
-            file, percent,
-            "Transferring ZIP archive...",
-            "uploading", uploadedBytes
-        );
-    });
-
-    xhr.addEventListener("load", async () => {
-        let result;
-
-        try {
-            result = JSON.parse(xhr.responseText || "{}");
-        } catch {
-            result = {};
-        }
-
-        if (xhr.status < 200 || xhr.status >= 300 || result.success === false) {
-            uploadInProgress = false;
-
-            const message = result.message || `Upload failed (${xhr.status}).`;
-
-            showUploadProgress(file, 0, message, "failed", uploadedBytes);
-            notify(message);
-            return;
-        }
-
-        if (!result.deployment) {
-            uploadInProgress = false;
-
-            showUploadProgress(
-                file, 0,
-                "Server response did not include deployment confirmation.",
-                "failed", uploadedBytes
-            );
-
-            notify("Deployment confirmation missing from server response.");
-            return;
-        }
-
-        showUploadProgress(
-            file, 100,
-            "Server confirmed deployment successfully!",
-            "success", file.size
-        );
-
-        notify(`Deployment version ${result.deployment.version} uploaded successfully.`, "success", "deployment");
-
-        try {
-            await loadBots();
-        } catch (error) {
-            console.error("[UPLOAD REFRESH]", error);
-        }
-
-        uploadInProgress = false;
-
-        setTimeout(() => {
-            document.getElementById("upload-progress-panel")?.remove();
-        }, 5000);
-    });
-
-    xhr.addEventListener("error", () => {
-        uploadInProgress = false;
-
-        showUploadProgress(
-            file, 0,
-            "Network error. Upload could not be completed.",
-            "failed", uploadedBytes
-        );
-
-        notify("Network error during upload. Check your connection.");
-    });
-
-    xhr.addEventListener("abort", () => {
-        uploadInProgress = false;
-
-        showUploadProgress(
-            file, 0, "Upload cancelled.", "failed", uploadedBytes
-        );
-
-        notify("Upload cancelled.");
-    });
-
-    xhr.addEventListener("timeout", () => {
-        uploadInProgress = false;
-
-        showUploadProgress(
-            file, 0, "Upload timed out.", "failed", uploadedBytes
-        );
-
-        notify("Upload timed out. Please try again.");
-    });
-
-    xhr.timeout = 180000;
-
-    try {
-        xhr.send(form);
-    } catch (error) {
-        uploadInProgress = false;
-
-        showUploadProgress(
-            file, 0, error.message, "failed", uploadedBytes
-        );
-
-        notify(error.message);
-    }
 }
 
 async function rollbackBot(botId, deploymentId) {
@@ -3285,184 +3003,6 @@ async function deleteBotEnvironmentVariable(name) {
     } catch (error) {
         notify(error.message);
     }
-}
-
-async function loadBotConfig() {
-    const target = $("#details-content");
-    const botId = activeBotId;
-    const result = await api(`/bots/${encodeURIComponent(botId)}/config`);
-    if (activeBotId !== botId || detailMode !== "config") return;
-
-    const config = result.config || result;
-    const runtime = config.runtime === "python" ? "python" : "node";
-    const entryFile = config.entryFile || (runtime === "python" ? "main.py" : "index.js");
-    const args = Array.isArray(config.startupArgs) ? config.startupArgs.filter(argument =>
-        !(typeof argument === "string" &&
-          argument.trim() === (runtime === "python" ? "python " : "node ") + entryFile)
-    ) : [];
-    const names = config.environmentVariableNames || [];
-    const history = config.history || [];
-    const restartRequired = Boolean(config.restartRequired);
-
-    const historyLabel = item => ({
-        runtime: "Runtime settings saved",
-        startup_arguments: "Startup arguments saved",
-        environment_variables: "Environment variables saved",
-        environment_variable_deleted: "Environment variable deleted"
-    })[item.changeType] || "Configuration updated";
-
-    target.innerHTML = `
-        <div class="config-workspace">
-            <header class="config-intro">
-                <div>
-                    <span class="eyebrow">APPLICATION SETTINGS</span>
-                    <h3>Configuration</h3>
-                    <p class="muted">Changes are saved as a staged configuration. A running process keeps its current settings until you restart it.</p>
-                </div>
-                <span class="config-state ${restartRequired ? "pending" : "saved"}">${restartRequired ? "Restart required" : "Settings applied"}</span>
-            </header>
-
-            ${restartRequired ? `
-                <div class="config-notice warning">
-                    <strong>Pending restart</strong>
-                    <p>Saved settings will be used the next time this application starts. Open Console and restart it when you're ready.</p>
-                </div>
-            ` : `
-                <div class="config-notice">
-                    <strong>Configuration is up to date</strong>
-                    <p>There are no saved changes waiting for a restart.</p>
-                </div>
-            `}
-
-            <section class="settings-section config-card">
-                <div class="config-section-title">
-                    <span class="config-icon">⌘</span>
-                    <div><h3>Runtime & startup</h3><p class="muted">Choose how your application is launched.</p></div>
-                </div>
-                <form id="runtime-config-form">
-                    <div class="config-form-grid">
-                        <div>
-                            <label for="config-runtime">Runtime</label>
-                            <select id="config-runtime" required>
-                                <option value="node" ${runtime === "node" ? "selected" : ""}>Node.js</option>
-                                <option value="python" ${runtime === "python" ? "selected" : ""}>Python</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label for="config-entry-file">Entry file</label>
-                            <input id="config-entry-file" required maxlength="255"
-                                value="${escapeHTML(config.entryFile || (runtime === "python" ? "main.py" : "index.js"))}"
-                                placeholder="${runtime === "python" ? "main.py" : "index.js"}">
-                        </div>
-                        <div id="node-version-field" class="${runtime === "node" ? "" : "hidden"}">
-                            <label for="config-node-version">Node.js version</label>
-                            <select id="config-node-version">
-                                ${["18", "20", "22", "24"].map(v => `<option value="${v}" ${String(config.nodeVersion || "22") === v ? "selected" : ""}>Node.js ${v}</option>`).join("")}
-                            </select>
-                        </div>
-                        <div id="python-version-field" class="${runtime === "python" ? "" : "hidden"}">
-                            <label for="config-python-version">Python version</label>
-                            <select id="config-python-version">
-                                ${["3.10", "3.11", "3.12", "3.13"].map(v => `<option value="${v}" ${String(config.pythonVersion || "3.12") === v ? "selected" : ""}>Python ${v}</option>`).join("")}
-                            </select>
-                        </div>
-                    </div>
-                    <p class="muted config-help">Docker hosts use the selected runtime version. Local development uses the runtime installed on the host.</p>
-                    <label for="startup-args">Startup arguments <span class="muted">(one argument per line)</span></label>
-                    <textarea id="startup-args" rows="5" maxlength="9000" placeholder="--mode&#10;production">${escapeHTML(args.join("\n"))}</textarea>
-                    <p class="muted config-help">Each line is passed as one separate argument to your application. Arguments are not run through a shell.</p>
-                    <div class="config-command-preview">
-                        <span class="muted">COMMAND PREVIEW</span>
-                        <code id="config-command-preview">${escapeHTML(runtime === "python" ? "python main.py" : "node index.js")}</code>
-                    </div>
-                    <button class="primary-btn" type="submit">Save runtime & startup settings</button>
-                </form>
-            </section>
-
-            <section class="settings-section config-card">
-                <div class="config-section-title">
-                    <span class="config-icon">⌁</span>
-                    <div><h3>Environment variables</h3><p class="muted">Private application settings and secrets.</p></div>
-                </div>
-                <div class="config-notice">
-                    Values are encrypted before storage. NEXHOST only shows variable names after saving; it never returns saved secret values. To replace a value, enter the same variable name with its new value.
-                </div>
-                <form id="environment-config-form">
-                    <div class="config-form-grid">
-                        <div>
-                            <label for="environment-name">Variable name</label>
-                            <input id="environment-name" required maxlength="128"
-                                pattern="[A-Za-z_][A-Za-z0-9_]*" placeholder="API_KEY" autocomplete="off">
-                        </div>
-                        <div>
-                            <label for="environment-value">Variable value</label>
-                            <input id="environment-value" type="password" required maxlength="8192"
-                                autocomplete="new-password" placeholder="Enter a value">
-                        </div>
-                    </div>
-                    <button class="primary-btn" type="submit">Save variable</button>
-                </form>
-                <div class="env-import-row">
-                    <div><strong>Import a .env file</strong><p class="muted">Import up to 64 KEY=value entries. Existing names are replaced.</p></div>
-                    <label class="small-btn env-import-label" for="env-file-import">Choose .env file</label>
-                    <input id="env-file-import" class="hidden" type="file" accept=".env,text/plain">
-                </div>
-                <h4>Saved variables <span class="muted">(${names.length})</span></h4>
-                <div class="environment-list">
-                    ${names.length ? names.map(name => `
-                        <div class="deployment-row">
-                            <div><strong>${escapeHTML(name)}</strong><small class="muted">Encrypted · value hidden</small></div>
-                            <button class="small-btn danger" data-action="env-delete" data-name="${escapeHTML(name)}">Delete</button>
-                        </div>
-                    `).join("") : `<p class="muted">No variables configured yet.</p>`}
-                </div>
-            </section>
-
-            <section class="settings-section config-card">
-                <div class="config-section-title">
-                    <span class="config-icon">↻</span>
-                    <div><h3>Configuration history</h3><p class="muted">Recent changes. Secret values are never recorded.</p></div>
-                </div>
-                <div class="config-history">
-                    ${history.length ? history.map(item => `
-                        <article class="config-history-item">
-                            <span class="config-history-dot"></span>
-                            <div><strong>${escapeHTML(historyLabel(item))}</strong>
-                                <small class="muted">${escapeHTML(new Date(item.createdAt).toLocaleString())}</small>
-                                <p class="muted">${escapeHTML((item.summary?.changedNames || []).join(", ") || (item.summary?.argumentCount != null ? item.summary.argumentCount + " arguments" : item.summary?.entryFile || item.summary?.runtime || "Settings updated"))}</p>
-                            </div>
-                        </article>
-                    `).join("") : `<p class="muted">Configuration changes will appear here.</p>`}
-                </div>
-            </section>
-        </div>
-    `;
-
-    const runtimeSelect = $("#config-runtime");
-    const entryInput = $("#config-entry-file");
-    const updateRuntimeFields = () => {
-        const isPython = runtimeSelect.value === "python";
-        $("#node-version-field").classList.toggle("hidden", isPython);
-        $("#python-version-field").classList.toggle("hidden", !isPython);
-        entryInput.placeholder = isPython ? "main.py" : "index.js";
-        const command = isPython ? "python " : "node ";
-        const entry = entryInput.value || (isPython ? "main.py" : "index.js");
-        const argsText = $("#startup-args").value.split(/\r?\n/)
-            .map(value => value.trim()).filter(Boolean)
-            .filter(value => value !== command.trim() + " " + entry);
-        $("#config-command-preview").textContent =
-            command + entry +
-            (argsText.length ? " " + argsText.map(value => JSON.stringify(value)).join(" ") : "");
-    };
-    runtimeSelect.addEventListener("change", () => {
-        const isPython = runtimeSelect.value === "python";
-        if (isPython && !/\.py$/i.test(entryInput.value)) entryInput.value = "main.py";
-        if (!isPython && !/\.(?:js|cjs|mjs)$/i.test(entryInput.value)) entryInput.value = "index.js";
-        updateRuntimeFields();
-    });
-    entryInput.addEventListener("input", updateRuntimeFields);
-    $("#startup-args").addEventListener("input", updateRuntimeFields);
-    updateRuntimeFields();
 }
 
 async function importEnvironmentFile(file) {
@@ -3993,20 +3533,7 @@ Each command starts in /app. Use: cd folder && command
                     <h3>Deployments</h3>
                     <p class="muted">Review deployment records and manage the connected GitHub branch.</p>
                 </div>
-                ${githubSource ? `
-                    <section class="server-overview-section deployment-settings-panel">
-                        <div class="server-overview-section-heading"><h3>Git deployment settings</h3><span class="muted">Saved to this server</span></div>
-                        <form id="server-git-branch-form" class="server-git-branch-form">
-                            <label for="server-git-branch">GitHub branch</label>
-                            <div class="server-git-branch-controls">
-                                <input id="server-git-branch" name="branch" maxlength="120" value="${escapeHTML(serverSource.source_branch || "main")}" required>
-                                <button class="primary-btn" type="submit">Save branch</button>
-                            </div>
-                            <p class="muted">NEXHOST verifies that the branch exists before saving it. Redeployment is manual and requires the server to be stopped.</p>
-                        </form>
-                        <button class="secondary-btn" type="button" data-redeploy-latest="${escapeHTML(activeBotId)}">↻ Redeploy latest commit</button>
-                    </section>
-                ` : `
+                ${githubSource ? "" : `
                     <section class="server-overview-section">
                         <h3>Git deployment settings</h3>
                         <p class="muted">Connect a GitHub repository to enable branch selection and latest-commit redeployment.</p>
@@ -4200,25 +3727,6 @@ document.addEventListener("submit", async event => {
         } finally { submit.disabled = false; }
         return;
     }
-    const form = event.target.closest("#server-git-branch-form");
-    if (!form) return;
-    event.preventDefault();
-    const branchInput = form.querySelector("[name='branch']");
-    const saveButton = form.querySelector("button[type='submit']");
-    saveButton.disabled = true;
-    try {
-        const result = await api("/servers/" + encodeURIComponent(activeBotId) + "/source/branch", {
-            method: "PATCH",
-            body: JSON.stringify({ branch: branchInput.value.trim() })
-        });
-        notify(result.message || "GitHub branch saved.", "success");
-        await Promise.all([loadServers(), loadBots()]);
-        await loadDetails();
-    } catch (error) {
-        notify(error.message || "Unable to save GitHub branch.", "error");
-    } finally {
-        saveButton.disabled = false;
-    }
 });
 
 document.addEventListener("input", event => {
@@ -4328,11 +3836,6 @@ document.addEventListener("click", async event => {
     const retryButton = event.target.closest("[data-server-retry]");
     if (retryButton) {
         retryServerInstallation(retryButton.dataset.serverRetry);
-        return;
-    }
-    const redeployButton = event.target.closest("[data-redeploy-latest]");
-    if (redeployButton) {
-        redeployLatest(redeployButton.dataset.redeployLatest, redeployButton);
         return;
     }
     const deleteButton = event.target.closest("[data-server-delete]");
@@ -4588,21 +4091,10 @@ document.addEventListener("click", async event => {
             processAction(id, action.dataset.action);
         } else if (action.dataset.action === "rollback") {
             rollbackBot(id, action.dataset.deploymentId);
-        } else if (action.dataset.action === "delete") {
-            deleteBot(id);
         } else if (action.dataset.action === "details") {
             openDetails(id, "logs");
         } else if (action.dataset.action === "deployments") {
             openDetails(id, "deployments");
-        } else if (action.dataset.action === "upload") {
-            const card = action.closest(".bot-card");
-            const input = card?.querySelector("[data-upload-id]");
-
-            if (input) input.click();
-            else notify("Unable to open the ZIP file selector.");
-
-
-
         }
     }
 });
@@ -4719,10 +4211,6 @@ document.addEventListener("change", event => {
         if (server) uploadServerSource(server.id, event.target.files);
         event.target.value = "";
         return;
-    }
-    if (event.target.matches("[data-upload-id]")) {
-        uploadBot(event.target.dataset.uploadId, event.target.files);
-        event.target.value = "";
     }
 });
 
