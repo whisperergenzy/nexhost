@@ -4864,25 +4864,6 @@ document.addEventListener("click", event => {
     }
 });
 
-/* Console and file navigation shortcuts */
-document.addEventListener("click", event => {
-    const button = event.target.closest("[data-open-bot-view]");
-    if (!button) return;
-
-    closeMobileNav();
-    const selectedBot = bots.find(item => item.id === activeBotId) || bots[0];
-    if (!selectedBot) {
-        switchView("bots");
-        notify("Create a server before opening its console or files.");
-        return;
-    }
-
-    document.querySelectorAll(".nav-item").forEach(item => {
-        item.classList.toggle("active", item === button);
-    });
-    openDetails(selectedBot.id, button.dataset.openBotView);
-});
-
 
 document.addEventListener("click", event => {
     const card = event.target.closest("[data-server-card]");
