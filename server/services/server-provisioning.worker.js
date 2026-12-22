@@ -299,6 +299,17 @@ async function processSourceImport(job) {
         WHERE id = $1
     `, [deployment.id]);
     await query("UPDATE bots SET status = 'stopped', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [bot.id]);
+    if (gitMetadata?.commitSha) {
+        // The first clone is the deployed commit shown in the Git Deployments workspace.
+        await query(`
+            INSERT INTO server_git_settings (bot_id, deployed_deployment_id, deployed_commit_sha)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (bot_id) DO UPDATE SET
+                deployed_deployment_id = EXCLUDED.deployed_deployment_id,
+                deployed_commit_sha = EXCLUDED.deployed_commit_sha,
+                updated_at = CURRENT_TIMESTAMP
+        `, [bot.id, deployment.id, gitMetadata.commitSha]);
+    }
     await completeJob(job, server.id, "stopped",
         "Source imported successfully. Your application is stopped. Press Start when you are ready to run it.");
     if (server.source_archive_path) {

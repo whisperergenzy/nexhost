@@ -5527,3 +5527,13 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .ov-tab{flex:0 0 auto}
   .ov-alert{align-items:flex-start;flex-direction:column}
 }
+
+
+/* Clone progress (connect repository window) */
+.clone-progress { margin-top: 6px; }
+.clone-progress-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
+.clone-progress-track { height: 12px; border-radius: 999px; background: rgba(128,140,160,.25); overflow: hidden; }
+.clone-progress-track span { display: block; height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, #6a55d4, #8f7bff); transition: width .4s ease; }
+.clone-progress[data-state="done"] .clone-progress-track span { background: #2fb36d; }
+.clone-progress-note { font-size: .85rem; }
+.clone-progress.hidden { display: none; }

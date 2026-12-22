@@ -2458,6 +2458,81 @@ async function createServer(event) {
     }
 }
 
+let cloneWatchToken = 0;
+
+function setCloneProgress({ percent = 0, title, message, state = "running" } = {}) {
+    const box = $("#connect-github-progress");
+    if (!box) return;
+    const value = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+    box.classList.remove("hidden");
+    box.dataset.state = state;
+    if (title) $("#clone-progress-title").textContent = title;
+    $("#clone-progress-percent").textContent = value + "%";
+    $("#clone-progress-fill").style.width = value + "%";
+    $("#clone-progress-track").setAttribute("aria-valuenow", String(value));
+    if (message !== undefined) $("#clone-progress-message").textContent = message;
+}
+
+function resetConnectGitHubForm() {
+    cloneWatchToken++;
+    $("#connect-github-progress")?.classList.add("hidden");
+    $("#connect-github-form")?.classList.remove("hidden");
+}
+
+// Follows a clone job until the server is ready, then opens the Git Deployments tab.
+async function watchGitHubClone(serverId) {
+    const watch = ++cloneWatchToken;
+    const modal = $("#server-source-modal");
+    const failed = message => {
+        $("#connect-github-progress").classList.add("hidden");
+        $("#connect-github-form").classList.remove("hidden");
+        const errorBox = $("#connect-github-error");
+        errorBox.textContent = message || "The repository could not be cloned.";
+        errorBox.classList.remove("hidden");
+    };
+    const deadline = Date.now() + 15 * 60 * 1000;
+    let misses = 0;
+    while (watch === cloneWatchToken && Date.now() < deadline) {
+        let server;
+        try {
+            server = (await api("/servers/" + encodeURIComponent(serverId))).server;
+            misses = 0;
+        } catch (error) {
+            if (++misses >= 5) { failed("Lost connection while cloning. Check the server list for its status."); return; }
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            continue;
+        }
+        if (watch !== cloneWatchToken) return;
+        const windowOpen = !modal.classList.contains("hidden");
+        if (server.status === "failed") {
+            await Promise.all([loadServers(), loadBots()]);
+            if (windowOpen) failed(server.failure_message || server.status_message);
+            else notify(server.failure_message || "Repository clone failed.", "error");
+            return;
+        }
+        if (["ready", "stopped", "running"].includes(server.status)) {
+            setCloneProgress({ percent: 100, title: "Repository cloned", message: "Opening Git Deployments…", state: "done" });
+            await Promise.all([loadServers(), loadBots()]);
+            await new Promise(resolve => setTimeout(resolve, 600));
+            if (watch !== cloneWatchToken) return;
+            const stillOpen = !modal.classList.contains("hidden");
+            modal.classList.add("hidden");
+            resetConnectGitHubForm();
+            notify("Repository cloned. The server stays stopped until you press Start.");
+            // Only take the user to the deployment info if they were still waiting here.
+            if (stillOpen) await openDetails(serverId, "deployments");
+            return;
+        }
+        setCloneProgress({
+            percent: Math.max(2, server.progress),
+            title: "Cloning repository…",
+            message: server.status_message || (server.status === "queued" ? "Waiting for a free worker…" : "Working…")
+        });
+        await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    if (watch === cloneWatchToken) failed("Cloning is taking longer than expected. Check the server list for its status.");
+}
+
 async function connectGitHubSource(event) {
     event.preventDefault();
     const button = $("#connect-github-form button[type='submit']");
@@ -2468,7 +2543,7 @@ async function connectGitHubSource(event) {
     button.disabled = true;
     button.textContent = "Checking repository…";
     try {
-        const result = await api("/servers/" + encodeURIComponent(serverId) + "/source/github", {
+        await api("/servers/" + encodeURIComponent(serverId) + "/source/github", {
             method: "POST",
             body: JSON.stringify({
                 sourceUrl: $("#connect-github-url").value.trim(),
@@ -2476,12 +2551,12 @@ async function connectGitHubSource(event) {
                 sourceToken: $("#connect-github-token").value
             })
         });
-        $("#connect-github-form").reset();
+        // Repository accepted: clear the secret from the form and follow the clone.
         $("#connect-github-token").value = "";
-        $("#server-source-modal").classList.add("hidden");
-        showError("");
-        notify(result.message || "Repository clone queued. The server will stay stopped until you press Start.");
-        await loadServers();
+        $("#connect-github-form").classList.add("hidden");
+        setCloneProgress({ percent: 2, title: "Cloning repository…", message: "Queued…" });
+        loadServers();
+        watchGitHubClone(serverId);
     } catch (error) {
         // Keep the form open and explain the problem next to the field that needs fixing.
         showError(error.message);
@@ -3982,6 +4057,7 @@ document.addEventListener("click", async event => {
     }
     const githubButton = event.target.closest("[data-server-connect-github]");
     if (githubButton) {
+        resetConnectGitHubForm();
         $("#connect-github-server-id").value = githubButton.dataset.serverConnectGithub;
         $("#server-source-modal").classList.remove("hidden");
         return;

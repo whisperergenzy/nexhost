@@ -12,7 +12,7 @@
     <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application Hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261221-no-token-field">
+    <link rel="stylesheet" href="/css/style.css?v=20261222-clone-progress">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -38,8 +38,8 @@
             }, 15000);
         });
     </script>
-    <script src="/js/app.js?v=20261221-no-token-field" defer></script>
-    <script src="/js/git-deployments.js?v=20261221-no-token-field" defer></script>
+    <script src="/js/app.js?v=20261222-clone-progress" defer></script>
+    <script src="/js/git-deployments.js?v=20261222-clone-progress" defer></script>
     <script>
         // Register the root-scoped PWA worker. The worker only caches public
         // static assets and never intercepts API or authenticated data.
@@ -1194,6 +1194,12 @@
                 <p id="connect-github-error" class="form-error hidden" role="alert" aria-live="assertive"></p>
                 <button class="primary-btn full-btn" type="submit">Clone Repository</button>
             </form>
+            <div id="connect-github-progress" class="clone-progress hidden" role="status" aria-live="polite">
+                <div class="clone-progress-head"><strong id="clone-progress-title">Cloning repository…</strong><span id="clone-progress-percent">0%</span></div>
+                <div class="clone-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="clone-progress-track"><span id="clone-progress-fill"></span></div>
+                <p id="clone-progress-message" class="muted">Starting…</p>
+                <p class="muted clone-progress-note">You can close this window — the clone keeps running and the server shows its progress.</p>
+            </div>
         </div>
     </div>
 
