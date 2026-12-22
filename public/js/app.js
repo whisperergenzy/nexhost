@@ -1089,6 +1089,28 @@ function statusBadge(status) {
     return `<span class="status ${escapeHTML(status)}">${escapeHTML(status)}</span>`;
 }
 
+const OV_EMPTY_ICONS = {
+    server: "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01",
+    chart: "M4 19V5M4 19h16M8 15l3-4 3 2 4-6",
+    activity: "M3 12h4l3-8 4 16 3-8h4"
+};
+
+function emptyStateMarkup(icon, title, text, ctaLabel, ctaView) {
+    return '<div class="ov-empty"><span class="ov-empty-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + (OV_EMPTY_ICONS[icon] || OV_EMPTY_ICONS.server) + '"></path></svg></span>' +
+        '<strong>' + escapeHTML(title) + '</strong><p>' + escapeHTML(text) + '</p>' +
+        (ctaLabel ? '<button type="button" class="ov-btn primary" data-view="' + escapeHTML(ctaView) + '">' + escapeHTML(ctaLabel) + '</button>' : "") + '</div>';
+}
+
+function skeletonRows(count) {
+    return Array.from({ length: count }, () =>
+        '<div class="ov-skel-row" aria-hidden="true"><span class="ov-skel circle"></span><span class="ov-skel-lines"><span class="ov-skel w55"></span><span class="ov-skel w85"></span></span></div>').join("");
+}
+
+function skeletonCards(count) {
+    return Array.from({ length: count }, () =>
+        '<article class="ov-skel-card" aria-hidden="true"><span class="ov-skel w40"></span><span class="ov-skel w70 tall"></span><span class="ov-skel w100"></span><span class="ov-skel w55"></span></article>').join("");
+}
+
 function botLiveStats(bot) {
     const snapshot = (typeof resourceSnapshots !== "undefined" ? resourceSnapshots : []).find(item => String(item.bot?.id) === String(bot.id));
     const resource = snapshot?.resource;
@@ -1162,7 +1184,7 @@ function renderBots() {
 
     const cards = bots.length
         ? bots.map(botCard).join("")
-        : `<div class="empty-state">No servers yet. Create your first server to get started.</div>`;
+        : emptyStateMarkup("server", "No servers yet", "Create your first server, then connect a GitHub repository or upload your files.", "Create a server", "server-hosting");
 
     const botList = $("#bot-list");
     const recentBots = $("#recent-bots");
@@ -2086,53 +2108,39 @@ function renderHostingHealth() {
 }
 
 function resourceCard(bot, resource) {
-    const cpu = resource.cpuPercent;
-    const memory = resource.memoryMB;
-    const running = resource.running;
-
-    const cpuText = cpu == null ? "Sampling..." : `${cpu.toFixed(2)}%`;
-    const memoryText = memory == null ? "--" : `${memory.toFixed(2)} MB`;
-
-    const cpuWidth = cpu == null
-        ? 0
-        : Math.min(100, Math.max(0, cpu));
+    const cpu = resource.cpuPercent == null ? null : Number(resource.cpuPercent);
+    const memory = resource.memoryMB == null ? null : Number(resource.memoryMB);
+    const running = resource.running === true;
+    const cpuKnown = cpu != null && Number.isFinite(cpu);
+    const cpuWidth = cpuKnown ? Math.min(100, Math.max(0, cpu)) : 0;
+    const tone = !running ? "idle" : cpuWidth >= 85 ? "high" : cpuWidth >= 60 ? "mid" : "ok";
+    const cpuText = !running ? "--" : cpuKnown ? cpu.toFixed(1) + "%" : "Sampling…";
+    const memoryText = !running || memory == null || !Number.isFinite(memory)
+        ? "--"
+        : memory >= 1024 ? (memory / 1024).toFixed(2) + " GB" : Math.round(memory) + " MB";
+    const id = escapeHTML(bot.id);
 
     return `
-        <article class="resource-card">
-            <div class="bot-card-top">
-                <span class="bot-meta">NODE.JS PROCESS</span>
+        <article class="resource-card ov-res ${tone}">
+            <div class="ov-res-head">
+                <span class="ov-res-dot" aria-hidden="true"></span>
+                <h3>${escapeHTML(bot.name)}</h3>
                 ${statusBadge(resource.status)}
             </div>
-
-            <h3>${escapeHTML(bot.name)}</h3>
-
-            <div class="resource-metric">
-                <div class="resource-metric-header">
-                    <span>CPU Usage</span>
-                    <strong>${escapeHTML(cpuText)}</strong>
-                </div>
-                <div class="resource-bar">
-                    <div class="resource-bar-fill"
-                         style="width:${cpuWidth}%"></div>
+            <div class="ov-res-metric">
+                <div class="resource-metric-header"><span>CPU</span><strong>${escapeHTML(cpuText)}</strong></div>
+                <div class="resource-bar" role="progressbar" aria-label="${escapeHTML(bot.name)} CPU usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(cpuWidth)}">
+                    <div class="resource-bar-fill" style="width:${cpuWidth}%"></div>
                 </div>
             </div>
-
-            <div class="resource-metric">
-                <div class="resource-metric-header">
-                    <span>Memory (RSS)</span>
-                    <strong>${escapeHTML(memoryText)}</strong>
-                </div>
+            <div class="ov-res-facts">
+                <div><span>Memory</span><strong>${escapeHTML(memoryText)}</strong></div>
+                <div><span>Uptime</span><strong>${running ? formatUptime(resource.uptimeSeconds) : "--"}</strong></div>
+                <div><span>PID</span><strong>${running ? escapeHTML(resource.pid) : "--"}</strong></div>
             </div>
-
-            <div class="resource-details">
-                <div class="resource-detail">
-                    <span>Process ID</span>
-                    <strong>${running ? escapeHTML(resource.pid) : "--"}</strong>
-                </div>
-                <div class="resource-detail">
-                    <span>Uptime</span>
-                    <strong>${running ? formatUptime(resource.uptimeSeconds) : "--"}</strong>
-                </div>
+            <div class="ov-res-actions">
+                <button type="button" class="small-btn" data-server-console="${id}">Console</button>
+                <button type="button" class="small-btn" data-server-overview="${id}">Manage</button>
             </div>
         </article>
     `;
@@ -2150,11 +2158,10 @@ async function loadResources() {
     ) return;
 
     if (!bots.length) {
-        target.innerHTML = `
-            <div class="empty-state">No bots available for monitoring.</div>
-        `;
+        target.innerHTML = emptyStateMarkup("server", "No servers to monitor yet", "Live CPU and memory readings appear here once a server is running.", "Create a server", "server-hosting");
         return;
     }
+    if (!resourceSnapshots.length) target.innerHTML = skeletonCards(Math.min(3, bots.length));
 
     resourceRequestRunning = true;
 
@@ -2271,6 +2278,10 @@ function renderActivity() {
     });
     const count = $("#activity-result-count");
     if (count) count.textContent = events.length + " of " + activityEvents.length + " events";
+    if (!activityEvents.length) {
+        target.innerHTML = emptyStateMarkup("activity", "No activity yet", "Events appear here when you create, start, stop or deploy a server.", "Create a server", "server-hosting");
+        return;
+    }
     if (!events.length) {
         target.innerHTML = '<div class="activity-empty"><span aria-hidden="true">◷</span><strong>No matching activity</strong><p class="muted">Change the filters or search terms to see other events.</p></div>';
         return;
@@ -2293,7 +2304,7 @@ async function loadActivity() {
     const target = $("#server-activity-list");
     if (!target || activityLoading) return;
     activityLoading = true;
-    target.innerHTML = '<p class="muted">Loading recent activity…</p>';
+    if (!activityEvents.length) target.innerHTML = skeletonRows(4);
     try {
         const limit = $("#activity-limit")?.value || "50";
         const result = await api("/servers/activity?limit=" + encodeURIComponent(limit));
@@ -2372,7 +2383,7 @@ function renderServerUptime(data) {
     if (!list || !incidentList) return;
     const items = data.servers || [];
     if (!items.length) {
-        list.innerHTML = '<div class="empty-state">Create a server to start tracking uptime.</div>';
+        list.innerHTML = emptyStateMarkup("chart", "No uptime to track yet", "Create a server and we will record its availability every minute.", "Create a server", "server-hosting");
     } else {
         list.innerHTML = items.map(server => {
             const state = ["up", "down", "paused"].includes(server.current_state) ? server.current_state : "unknown";

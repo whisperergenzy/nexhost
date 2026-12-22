@@ -273,11 +273,11 @@
                     <div class="resource-history-grid">
                         <article class="resource-history-card">
                             <div class="resource-history-card-heading"><strong>Average CPU</strong><span>Percent</span></div>
-                            <div id="resource-cpu-chart" class="resource-history-chart" role="img" aria-label="Average CPU usage history"><p class="muted">Collecting resource history…</p></div>
+                            <div id="resource-cpu-chart" class="resource-history-chart" role="img" aria-label="Average CPU usage history"><div class="ov-skel-chart" role="status" aria-label="Loading chart"><span class="ov-skel w100 tall"></span><span class="ov-skel w100 tall"></span></div></div>
                         </article>
                         <article class="resource-history-card">
                             <div class="resource-history-card-heading"><strong>Combined memory</strong><span>MB</span></div>
-                            <div id="resource-memory-chart" class="resource-history-chart" role="img" aria-label="Combined memory usage history"><p class="muted">Collecting resource history…</p></div>
+                            <div id="resource-memory-chart" class="resource-history-chart" role="img" aria-label="Combined memory usage history"><div class="ov-skel-chart" role="status" aria-label="Loading chart"><span class="ov-skel w100 tall"></span><span class="ov-skel w100 tall"></span></div></div>
                         </article>
                     </div>
                     <p class="resource-history-footnote">Samples are stored securely on the NEXHOST server once per minute and follow your account across devices. History starts when monitoring is enabled and is not backfilled.</p>
@@ -290,7 +290,7 @@
                     <span class="status running">LIVE</span>
                 </div>
                 <div id="resource-grid" class="bot-grid">
-                    <div class="empty-state">Waiting for resource data...</div>
+                    <div class="ov-skel-grid" aria-label="Loading resource data" role="status"><article class="ov-skel-card"><span class="ov-skel w40"></span><span class="ov-skel w70 tall"></span><span class="ov-skel w100"></span><span class="ov-skel w55"></span></article><article class="ov-skel-card"><span class="ov-skel w40"></span><span class="ov-skel w70 tall"></span><span class="ov-skel w100"></span><span class="ov-skel w55"></span></article><article class="ov-skel-card"><span class="ov-skel w40"></span><span class="ov-skel w70 tall"></span><span class="ov-skel w100"></span><span class="ov-skel w55"></span></article></div>
                 </div>
                     </div>
                     <div id="ov-pane-reliability" class="ov-pane" role="tabpanel" aria-labelledby="ov-tab-reliability" tabindex="0" hidden>
@@ -310,7 +310,7 @@
                         </label>
                     </div>
                     <div id="server-uptime-list" class="server-uptime-list">
-                        <p class="muted">Collecting the first uptime samples…</p>
+                        <div role="status" aria-label="Loading uptime"><div class="ov-skel-row"><span class="ov-skel circle"></span><span class="ov-skel-lines"><span class="ov-skel w55"></span><span class="ov-skel w85"></span></span></div><div class="ov-skel-row"><span class="ov-skel circle"></span><span class="ov-skel-lines"><span class="ov-skel w55"></span><span class="ov-skel w85"></span></span></div></div>
                     </div>
                     <div class="uptime-incidents-heading">
                         <strong>Incident history</strong>
@@ -342,7 +342,7 @@
                     </div>
                     <p id="activity-result-count" class="activity-result-count" aria-live="polite">Loading activity…</p>
                     <div id="server-activity-list" class="activity-list" aria-live="polite">
-                        <p class="muted">Loading recent activity…</p>
+                        <div role="status" aria-label="Loading activity"><div class="ov-skel-row"><span class="ov-skel circle"></span><span class="ov-skel-lines"><span class="ov-skel w55"></span><span class="ov-skel w85"></span></span></div><div class="ov-skel-row"><span class="ov-skel circle"></span><span class="ov-skel-lines"><span class="ov-skel w55"></span><span class="ov-skel w85"></span></span></div><div class="ov-skel-row"><span class="ov-skel circle"></span><span class="ov-skel-lines"><span class="ov-skel w55"></span><span class="ov-skel w85"></span></span></div></div>
                     </div>
                 </section>
                     </div>
@@ -357,7 +357,7 @@
                         <button type="button" class="text-btn" id="refresh-usage-btn">Refresh</button>
                     </div>
                     <div id="usage-limits-grid" class="usage-limits-grid" aria-live="polite">
-                        <p class="muted">Loading account usage…</p>
+                        <div class="ov-skel-grid" role="status" aria-label="Loading account usage"><article class="ov-skel-card"><span class="ov-skel w40"></span><span class="ov-skel w70 tall"></span><span class="ov-skel w100"></span></article><article class="ov-skel-card"><span class="ov-skel w40"></span><span class="ov-skel w70 tall"></span><span class="ov-skel w100"></span></article><article class="ov-skel-card"><span class="ov-skel w40"></span><span class="ov-skel w70 tall"></span><span class="ov-skel w100"></span></article></div>
                     </div>
                     <p id="usage-limits-footnote" class="usage-limits-footnote">Account limits reflect the current NEXHOST per-account configuration. Storage is measured from managed application files; no storage quota is currently enforced.</p>
                 </section>
@@ -368,7 +368,7 @@
                     <h2>Your servers</h2>
                     <button class="text-btn" data-view="bots" type="button">View all →</button>
                 </div>
-                <div id="recent-bots" class="bot-grid"></div>
+                <div id="recent-bots" class="bot-grid"><div class="ov-skel-grid" role="status" aria-label="Loading servers"><article class="ov-skel-card"><span class="ov-skel w40"></span><span class="ov-skel w70 tall"></span><span class="ov-skel w100"></span><span class="ov-skel w55"></span></article><article class="ov-skel-card"><span class="ov-skel w40"></span><span class="ov-skel w70 tall"></span><span class="ov-skel w100"></span><span class="ov-skel w55"></span></article><article class="ov-skel-card"><span class="ov-skel w40"></span><span class="ov-skel w70 tall"></span><span class="ov-skel w100"></span><span class="ov-skel w55"></span></article></div></div>
             </section>
 
             <section id="view-notifications" class="view hidden">
