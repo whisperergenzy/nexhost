@@ -5529,3 +5529,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .clone-progress[data-state="done"] .clone-progress-track span { background: #2fb36d; }
 .clone-progress-note { font-size: .85rem; }
 .clone-progress.hidden { display: none; }
+
+.billing-heading-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 600px) { .billing-heading .billing-heading-actions { width: 100%; } }

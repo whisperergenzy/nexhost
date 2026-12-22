@@ -993,7 +993,7 @@ function switchView(view, options = {}) {
         notifications: "Notifications",
         bots: "My Servers",
         deployments: "Deployments",
-        "server-hosting": "Server Hosting",
+        "server-hosting": "Create a Server",
         vps: "VPS Hosting",
         databases: "Managed Databases",
         storage: "Cloud Storage",
@@ -1300,7 +1300,6 @@ async function loadDashboardExtras() {
 }
 
 
-let billingPlans = [];
 let billingOrders = [];
 let billingSubscription = null;
 let selectedBillingOrder = null;
@@ -1430,7 +1429,7 @@ async function createServerPurchase(productId) {
         const order = result.order || {};
         const panel = $("#billing-server-order-result");
         if (panel) {
-            panel.innerHTML = '<strong>Server order recorded — payment is not available yet.</strong><p>Order reference: <code>' + escapeHTML(order.id || "unavailable") + '</code></p><p>Server: ' + escapeHTML(order.plan_name || product.name) + ' · ' + escapeHTML(billingMoney(order.amount_minor, order.currency)) + '</p><p>Payment status: Pending — no payment was taken.</p><p>' + escapeHTML(result.checkout?.message || "The server will be provisioned only after verified payment settlement.") + '</p><button id="server-purchase-another" class="primary-btn" type="button">Choose another server</button>';
+            panel.innerHTML = '<strong>Server order recorded — payment is not available yet.</strong><p>Order reference: <code>' + escapeHTML(order.id || "unavailable") + '</code></p><p>Server: ' + escapeHTML(order.plan_name || product.name) + ' · ' + escapeHTML(billingMoney(order.amount_minor, order.currency)) + '</p><p>Payment status: Pending — no payment was taken.</p><p>' + escapeHTML(result.checkout?.message || "The server will be provisioned only after verified payment settlement.") + '</p><div class="billing-heading-actions"><button class="secondary-btn" type="button" data-view="billing">View in Billing</button><button id="server-purchase-another" class="primary-btn" type="button">Choose another server</button></div>';
             panel.classList.remove("hidden");
         }
         $("#server-purchase-config")?.classList.add("hidden");
@@ -1528,42 +1527,6 @@ function renderBilling() {
         subscriptionStatus.className = "billing-status-pill " + (billingSubscription?.status || "inactive");
     }
 
-    const plansTarget = $("#billing-plan-list");
-    if (plansTarget) {
-        if (!billingPlans.length) {
-            plansTarget.innerHTML = '<div class="panel billing-empty"><strong>No plans are published yet.</strong><p class="muted">NEXHOST administrators can publish plans when pricing and limits are finalized.</p></div>';
-        } else {
-            plansTarget.innerHTML = billingPlans.map(plan => {
-                const isFree = plan.billing_interval === "free" || Number(plan.amount_minor) === 0;
-                const cpuLimit = Number(plan.features?.cpu_limit);
-                const memoryLimit = Number(plan.features?.memory_limit_mb);
-                const features = [
-                    Number(plan.server_limit) + " total server(s)",
-                    Number(plan.running_server_limit) + " running server(s)"
-                ];
-                if (Number.isFinite(cpuLimit) && cpuLimit > 0) features.push(cpuLimit + " vCPU per server");
-                if (Number.isFinite(memoryLimit) && memoryLimit > 0) features.push(formatUsageBytes(memoryLimit * 1024 * 1024) + " RAM per server");
-                if (Number(plan.storage_limit_bytes) > 0) features.push(formatUsageBytes(Number(plan.storage_limit_bytes)) + " account storage");
-                const paymentComingSoon = !isFree && plan.features?.payment_coming_soon === true;
-                return `
-                    <article class="panel billing-plan-card">
-                        <span class="eyebrow">${isFree ? "TESTING TIER" : "PREMIUM HOSTING"}</span>
-                        <h3>${escapeHTML(plan.name)}</h3>
-                        <p class="muted">${escapeHTML(plan.description || "")}</p>
-                        <strong class="billing-plan-price">${isFree ? "Free" : escapeHTML(billingMoney(plan.amount_minor, plan.currency))}</strong>
-                        <span class="billing-plan-interval">${escapeHTML(plan.billing_interval === "one_time" ? "one-time" : plan.billing_interval)}</span>
-                        <ul>${features.map(feature => "<li>" + escapeHTML(feature) + "</li>").join("")}</ul>
-                        ${isFree
-                            ? '<button class="secondary-btn" type="button" disabled>Free testing tier</button>'
-                            : paymentComingSoon
-                                ? '<button class="secondary-btn" type="button" disabled>Payments and provisioning coming soon</button>'
-                                : '<button class="primary-btn" type="button" data-billing-order="' + escapeHTML(plan.id) + '">Create payment order</button>'}
-                    </article>
-                `;
-            }).join("");
-        }
-    }
-
     const ordersTarget = $("#billing-order-list");
     if (ordersTarget) {
         if (!billingOrders.length) {
@@ -1583,14 +1546,11 @@ function renderBilling() {
 }
 
 async function loadBilling() {
-    const plansTarget = $("#billing-plan-list");
-    if (plansTarget) plansTarget.innerHTML = '<p class="muted">Loading billing information…</p>';
     try {
-        const [plans, orders, subscription] = await Promise.all([
-            api("/billing/plans"), api("/billing/orders"), api("/billing/subscription")
+        const [orders, subscription] = await Promise.all([
+            api("/billing/orders"), api("/billing/subscription")
         ]);
         await loadServerBilling();
-        billingPlans = Array.isArray(plans.plans) ? plans.plans : [];
         billingOrders = Array.isArray(orders.orders) ? orders.orders : [];
         billingSubscription = subscription.subscription || null;
         if (selectedBillingOrder) {
@@ -1598,39 +1558,7 @@ async function loadBilling() {
         }
         renderBilling();
     } catch (error) {
-        if (plansTarget) plansTarget.innerHTML = '<p class="muted">Unable to load billing information: ' + escapeHTML(error.message) + '</p>';
         notify(error.message || "Unable to load billing.", "error");
-    }
-}
-
-async function createBillingOrder(planId) {
-    const plan = billingPlans.find(item => item.id === planId);
-    if (!plan || Number(plan.amount_minor) <= 0) return;
-    const methods = Array.isArray(plan.allowed_payment_methods)
-        ? plan.allowed_payment_methods.filter(method => ["mtn_momo", "orange_money", "bank", "crypto"].includes(method))
-        : [];
-    if (!methods.length) {
-        notify("No payment methods are enabled for this plan yet.", "error");
-        return;
-    }
-    const choice = prompt("Choose a payment method:\n" + methods.map((method, index) => (index + 1) + ". " + billingMethodLabel(method)).join("\n") + "\n\nEnter the number:");
-    if (choice === null) return;
-    const method = methods[Number(choice) - 1];
-    if (!method) {
-        notify("Choose a valid payment method number.", "error");
-        return;
-    }
-    try {
-        const result = await api("/billing/orders", {
-            method: "POST",
-            body: { planId, paymentMethod: method, idempotencyKey: crypto.randomUUID() }
-        });
-        selectedBillingOrder = result.order || null;
-        notify(result.checkout?.message || "Payment order created.");
-        await loadBilling();
-        renderBillingInstructions(selectedBillingOrder);
-    } catch (error) {
-        notify(error.message || "Unable to create payment order.", "error");
     }
 }
 
@@ -1658,8 +1586,6 @@ document.addEventListener("click", async event => {
         }
         return;
     }
-    const billingOrder = event.target.closest("[data-billing-order]");
-    if (billingOrder) { await createBillingOrder(billingOrder.dataset.billingOrder); return; }
     const serverProduct = event.target.closest("[data-select-server-product]");
     if (serverProduct) { selectServerProduct(serverProduct.dataset.selectServerProduct); return; }
     if (event.target.closest("#server-purchase-confirm")) {
@@ -4122,6 +4048,10 @@ document.addEventListener("click", async event => {
     const nav = event.target.closest("[data-view]");
     if (nav) switchView(nav.dataset.view, { pushHistory: true });
     if (nav) closeMobileNav();
+
+    if (event.target.closest("[data-scroll-premium]")) {
+        setTimeout(() => $("#premium-servers")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+    }
 
     const close = event.target.closest("[data-close]");
     if (close) {
