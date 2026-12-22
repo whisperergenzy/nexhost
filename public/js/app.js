@@ -1089,6 +1089,26 @@ function statusBadge(status) {
     return `<span class="status ${escapeHTML(status)}">${escapeHTML(status)}</span>`;
 }
 
+function botLiveStats(bot) {
+    const snapshot = (typeof resourceSnapshots !== "undefined" ? resourceSnapshots : []).find(item => String(item.bot?.id) === String(bot.id));
+    const resource = snapshot?.resource;
+    if (!resource || resource.running !== true) return "";
+    const cpu = Number(resource.cpuPercent);
+    const memory = Number(resource.memoryMB);
+    return '<div class="ov-card-stats"><span>CPU <strong>' + (Number.isFinite(cpu) ? cpu.toFixed(1) + "%" : "--") + '</strong></span><span>Memory <strong>' + (Number.isFinite(memory) ? Math.round(memory) + " MB" : "--") + '</strong></span></div>';
+}
+
+function botQuickActions(bot, busy) {
+    const id = escapeHTML(bot.id);
+    const name = escapeHTML(bot.name);
+    const disabled = busy ? " disabled" : "";
+    const run = (action, label, extra = "") =>
+        '<button type="button" class="small-btn ' + extra + '" data-server-action="' + action + '" data-server-id="' + id + '" aria-label="' + label + " " + name + '"' + disabled + '>' + label + '</button>';
+    const console_ = '<button type="button" class="small-btn" data-server-console="' + id + '" aria-label="Open console for ' + name + '">Console</button>';
+    if (bot.status === "running") return run("restart", "Restart") + run("stop", "Stop") + console_;
+    return run("start", "Start", "primary") + console_;
+}
+
 function botCard(bot) {
     const id = escapeHTML(bot.id);
     const name = escapeHTML(bot.name);
@@ -1116,6 +1136,8 @@ function botCard(bot) {
             <div class="bot-meta">Entry: ${escapeHTML(bot.entry_file)}</div>
             <div class="bot-meta">Created: ${escapeHTML(bot.created_at)}</div>
             ${gitDetails}
+            ${botLiveStats(bot)}
+            <div class="ov-card-actions">${botQuickActions(bot, redeployBusy)}</div>
 
             <div class="bot-actions">
                 <button class="small-btn primary" data-server-overview="${id}">Manage Server</button>
@@ -2211,6 +2233,202 @@ function renderServers() {
         `;
     }).join("");
 }
+
+function activityTimestamp(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "Time unavailable";
+    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
+function activitySymbol(eventType, severity) {
+    const symbols = {
+        server_created: "+", server_ready: "✓", source_github: "⑂",
+        source_zip: "⇧", source_imported: "✓", provisioning_failed: "!",
+        server_started: "▶", server_start_failed: "!", server_crashed: "!",
+        server_stopped: "■", server_restarted: "↻", server_retry: "↻",
+        server_renamed: "✎", server_deleted: "×", server_redeploy: "↻"
+    };
+    return symbols[eventType] || (severity === "error" ? "!" : "•");
+}
+
+let activityEvents = [];
+let activityLoading = false;
+
+function renderActivity() {
+    const target = $("#server-activity-list");
+    if (!target) return;
+    const queryText = ($("#activity-search")?.value || "").trim().toLowerCase();
+    const serverFilter = $("#activity-server-filter")?.value || "all";
+    const severityFilter = $("#activity-severity-filter")?.value || "all";
+    const events = activityEvents.filter(item => {
+        if (serverFilter !== "all" && String(item.server_id || "") !== serverFilter) return false;
+        if (severityFilter !== "all" && item.severity !== severityFilter) return false;
+        if (queryText) {
+            const haystack = [item.title, item.description, item.server_name, item.event_type].join(" ").toLowerCase();
+            if (!haystack.includes(queryText)) return false;
+        }
+        return true;
+    });
+    const count = $("#activity-result-count");
+    if (count) count.textContent = events.length + " of " + activityEvents.length + " events";
+    if (!events.length) {
+        target.innerHTML = '<div class="activity-empty"><span aria-hidden="true">◷</span><strong>No matching activity</strong><p class="muted">Change the filters or search terms to see other events.</p></div>';
+        return;
+    }
+    target.innerHTML = events.map(item => {
+        const severity = ["success", "warning", "error"].includes(item.severity) ? item.severity : "info";
+        const date = new Date(item.created_at);
+        const exactTime = Number.isNaN(date.getTime()) ? "Time unavailable" : date.toLocaleString();
+        return '<article class="activity-item">' +
+            '<span class="activity-marker ' + severity + '" aria-hidden="true">' + escapeHTML(activitySymbol(item.event_type, severity)) + '</span>' +
+            '<div class="activity-copy"><div class="activity-title-row"><strong>' + escapeHTML(item.title) + '</strong><time datetime="' + escapeHTML(item.created_at) + '" title="' + escapeHTML(exactTime) + '">' + escapeHTML(activityTimestamp(item.created_at)) + '</time></div>' +
+            '<span class="activity-server">' + escapeHTML(item.server_name) + '</span>' +
+            (item.description ? '<p>' + escapeHTML(item.description) + '</p>' : '') +
+            '<span class="activity-severity ' + severity + '">' + escapeHTML(severity) + '</span>' +
+            '</div></article>';
+    }).join("");
+}
+
+async function loadActivity() {
+    const target = $("#server-activity-list");
+    if (!target || activityLoading) return;
+    activityLoading = true;
+    target.innerHTML = '<p class="muted">Loading recent activity…</p>';
+    try {
+        const limit = $("#activity-limit")?.value || "50";
+        const result = await api("/servers/activity?limit=" + encodeURIComponent(limit));
+        activityEvents = result.events || [];
+        const serverSelect = $("#activity-server-filter");
+        if (serverSelect) {
+            const selected = serverSelect.value || "all";
+            const unique = new Map();
+            activityEvents.forEach(item => { if (item.server_id) unique.set(String(item.server_id), String(item.server_name || "Server")); });
+            serverSelect.innerHTML = '<option value="all">All servers</option>' + Array.from(unique.entries()).map(([id, name]) => '<option value="' + escapeHTML(id) + '">' + escapeHTML(name) + '</option>').join("");
+            serverSelect.value = unique.has(selected) ? selected : "all";
+        }
+        renderActivity();
+    } catch (error) {
+        target.innerHTML = '<div class="activity-empty"><strong>Activity is temporarily unavailable</strong><p class="muted">' + escapeHTML(error.message) + '</p><button type="button" class="text-btn" id="retry-activity-btn">Try again</button></div>';
+    } finally {
+        activityLoading = false;
+    }
+}
+let uptimeRequestRunning = false;
+let uptimeLastRequestedAt = 0;
+let uptimeRange = "30d";
+
+function formatUptimeDuration(seconds) {
+    const value = Math.max(0, Number(seconds) || 0);
+    const days = Math.floor(value / 86400);
+    const hours = Math.floor((value % 86400) / 3600);
+    const minutes = Math.floor((value % 3600) / 60);
+    if (days) return days + "d " + hours + "h";
+    if (hours) return hours + "h " + minutes + "m";
+    return minutes + "m";
+}
+
+function formatUptimeDate(value) {
+    if (!value) return "Not recorded yet";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "Unknown time" : date.toLocaleString();
+}
+
+function uptimeBarsMarkup(data, serverId) {
+    const hourly = data.bucket === "hour";
+    const count = hourly ? 24 : data.range === "7d" ? 7 : 30;
+    const step = hourly ? 3600000 : 86400000;
+    const now = new Date();
+    const end = hourly
+        ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours())
+        : new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const byKey = new Map();
+    for (const row of data.history || []) {
+        if (String(row.server_id) !== String(serverId)) continue;
+        const at = new Date(row.bucket);
+        if (Number.isNaN(at.getTime())) continue;
+        const local = hourly
+            ? new Date(at.getFullYear(), at.getMonth(), at.getDate(), at.getHours())
+            : new Date(at.getFullYear(), at.getMonth(), at.getDate());
+        byKey.set(local.getTime(), row);
+    }
+    let bars = "";
+    for (let i = count - 1; i >= 0; i--) {
+        const day = new Date(end.getTime() - i * step);
+        const row = byKey.get(day.getTime());
+        const observed = row ? Number(row.observed) || 0 : 0;
+        const pct = observed ? (Number(row.up) / observed) * 100 : null;
+        const state = pct == null ? "none" : pct >= 99.5 ? "up" : pct >= 90 ? "warn" : "down";
+        const label = (hourly ? day.toLocaleString([], { month: "short", day: "numeric", hour: "numeric" }) : day.toLocaleDateString([], { month: "short", day: "numeric" })) +
+            (pct == null ? ": no data" : ": " + pct.toFixed(1) + "% up");
+        bars += '<span class="uptime-bar ' + state + '" title="' + escapeHTML(label) + '"></span>';
+    }
+    return '<div class="uptime-bars" role="img" aria-label="' + escapeHTML("Uptime for the last " + (hourly ? "24 hours" : count + " days") + ", one bar per " + (hourly ? "hour" : "day")) + '">' + bars + '</div>' +
+        '<div class="uptime-bars-legend"><span>' + (hourly ? "24h ago" : count + " days ago") + '</span><span>Now</span></div>';
+}
+
+function renderServerUptime(data) {
+    const list = $("#server-uptime-list");
+    const incidentList = $("#server-uptime-incidents");
+    if (!list || !incidentList) return;
+    const items = data.servers || [];
+    if (!items.length) {
+        list.innerHTML = '<div class="empty-state">Create a server to start tracking uptime.</div>';
+    } else {
+        list.innerHTML = items.map(server => {
+            const state = ["up", "down", "paused"].includes(server.current_state) ? server.current_state : "unknown";
+            const percent = server.uptime_percent == null ? null : Math.max(0, Math.min(100, Number(server.uptime_percent)));
+            const uptimeText = percent == null ? "Collecting data" : percent.toFixed(2) + "%";
+            const openSince = server.open_incident_started_at
+                ? '<span class="uptime-open-incident">Incident since ' + escapeHTML(formatUptimeDate(server.open_incident_started_at)) + '</span>'
+                : "";
+            return '<article class="server-uptime-card">' +
+                '<div class="server-uptime-card-top"><div><strong>' + escapeHTML(server.name) + '</strong>' +
+                '<small>Last check: ' + escapeHTML(formatUptimeDate(server.last_checked_at)) + '</small></div>' +
+                '<span class="uptime-state ' + state + '">' + (state === "up" ? "● Online" : state === "down" ? "● Down" : state === "paused" ? "Ⅱ Paused" : "◷ Waiting") + '</span></div>' +
+                '<div class="server-uptime-stats"><div><span>Observed uptime</span><strong>' + uptimeText + '</strong></div>' +
+                '<div><span>Incidents</span><strong>' + Number(server.incident_count || 0) + '</strong></div>' +
+                '<div><span>Checks</span><strong>' + Number(server.observed_checks || 0).toLocaleString() + '</strong></div></div>' +
+                uptimeBarsMarkup(data, server.id) +
+                openSince + '</article>';
+        }).join("");
+    }
+    const incidents = data.incidents || [];
+    incidentList.innerHTML = incidents.length ? incidents.map(incident => {
+        const open = !incident.resolved_at;
+        const seconds = open
+            ? Math.max(0, Math.floor((Date.now() - new Date(incident.started_at).getTime()) / 1000))
+            : Number(incident.duration_seconds || 0);
+        return '<article class="uptime-incident ' + (open ? "open" : "resolved") + '">' +
+            '<span class="uptime-incident-marker" aria-hidden="true"></span>' +
+            '<div class="uptime-incident-copy"><strong>' + escapeHTML(incident.server_name) + (open ? " · Ongoing incident" : " · Resolved") + '</strong>' +
+            '<small>Started ' + escapeHTML(formatUptimeDate(incident.started_at)) +
+            (incident.resolved_at ? ' · Resolved ' + escapeHTML(formatUptimeDate(incident.resolved_at)) : "") + '</small>' +
+            (incident.resolution ? '<small>' + escapeHTML(incident.resolution) + '</small>' : "") +
+            '</div><span class="uptime-incident-duration">' + formatUptimeDuration(seconds) + '</span></article>';
+    }).join("") : '<p class="muted">No incidents recorded in the monitor yet.</p>';
+}
+
+async function loadServerUptime(force = false) {
+    if (uptimeRequestRunning || !token || $("#dashboard").classList.contains("hidden")) return;
+    if (!force && Date.now() - uptimeLastRequestedAt < 60000) return;
+    uptimeRequestRunning = true;
+    uptimeLastRequestedAt = Date.now();
+    try {
+        const result = await api("/servers/uptime?range=" + encodeURIComponent(uptimeRange));
+        renderServerUptime(result);
+    } catch (error) {
+        const target = $("#server-uptime-list");
+        if (target) target.innerHTML = '<p class="muted">Uptime data is temporarily unavailable: ' + escapeHTML(error.message) + '</p>';
+    } finally {
+        uptimeRequestRunning = false;
+    }
+}
+
+$("#uptime-range")?.addEventListener("change", event => {
+    uptimeRange = ["24h", "7d", "30d"].includes(event.target.value) ? event.target.value : "30d";
+    uptimeLastRequestedAt = 0;
+    loadServerUptime(true);
+});
 
 async function loadServers() {
     try {

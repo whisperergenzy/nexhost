@@ -5480,3 +5480,22 @@ html.reduce-motion *::after {
   .ov-tab{flex:0 0 auto}
   .ov-alert{align-items:flex-start;flex-direction:column}
 }
+
+/* Uptime history bars and server card quick actions */
+.uptime-bars{display:flex;align-items:flex-end;gap:3px;height:30px;margin-top:12px}
+.uptime-bar{flex:1 1 0;min-width:3px;height:100%;border-radius:3px;background:var(--panel2)}
+.uptime-bar.up{background:var(--green)}
+.uptime-bar.warn{background:var(--yellow);height:60%}
+.uptime-bar.down{background:var(--red)}
+.uptime-bar.none{background:var(--panel2);height:35%;opacity:.7}
+.uptime-bars-legend{display:flex;justify-content:space-between;margin-top:5px;color:var(--muted);font-size:11px}
+.ov-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.ov-card-actions .small-btn{min-height:44px;padding:0 14px;font-size:13px}
+.ov-card-actions .small-btn[disabled]{opacity:.5;cursor:not-allowed}
+.ov-card-stats{display:flex;gap:16px;margin-top:10px;color:var(--muted);font-size:13px}
+.ov-card-stats strong{color:var(--text);font-weight:650}
+@media(max-width:600px){
+  .ov-status.attention{position:sticky;top:8px;z-index:5;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+  .ov-card-actions .small-btn{flex:1 1 auto}
+  .uptime-bars{height:26px}
+}
