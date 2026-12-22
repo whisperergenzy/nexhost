@@ -5059,14 +5059,6 @@ html.reduce-motion *::after {
     letter-spacing: .02em;
     white-space: nowrap;
 }
-.sidebar .nav-item-create {
-    margin-top: 5px;
-    border: 1px solid color-mix(in srgb,var(--accent) 38%,transparent);
-    background: color-mix(in srgb,var(--accent) 12%,transparent);
-    color: var(--text);
-    font-weight: 700;
-}
-.sidebar .nav-item-create:hover { background: color-mix(in srgb,var(--accent) 22%,transparent); }
 .sidebar-bottom { flex: 0 0 auto; padding-top: 10px; background: #0d1321; }
 .product-coming-soon {
     max-width: 820px;
