@@ -5532,3 +5532,5 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 .billing-heading-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 @media (max-width: 600px) { .billing-heading .billing-heading-actions { width: 100%; } }
+.git-toggle.is-disabled { cursor: not-allowed; opacity: .6; }
+.git-toggle.is-disabled input { cursor: not-allowed; }
