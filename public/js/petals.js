@@ -1,11 +1,10 @@
 /* NEXHOST drifting petals: a soft, decorative blossom fall drawn on one
  * fixed canvas. It never takes pointer input, is hidden from assistive
- * technology, pauses while the tab is hidden and stays off for visitors who
- * prefer reduced motion. Control it with window.NexhostPetals.set(true|false). */
+ * technology, pauses while the tab is hidden. It follows only the in-app
+ * Settings (Falling Petals / Reduce Animations), not the device's motion flag. Control it with window.NexhostPetals.set(true|false). */
 (() => {
     "use strict";
 
-    const motionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
     const PALETTES = {
         dark: ["#ffd9e4", "#ffc2d6", "#fff0f5", "#ffb3cb", "#ffe6ee"],
         light: ["#f48fb1", "#f06292", "#ec7fa6", "#f8a5c2", "#e75f93"]
@@ -25,7 +24,7 @@
 
     const random = (min, max) => min + Math.random() * (max - min);
     const palette = () => (document.documentElement.dataset.theme === "light" ? PALETTES.light : PALETTES.dark);
-    const allowed = () => wanted && !(motionQuery && motionQuery.matches);
+    const allowed = () => wanted;
 
     function petalCount() {
         return Math.max(14, Math.min(34, Math.round(width / 46)));
@@ -146,10 +145,6 @@
         resizeTimer = setTimeout(resize, 150);
     });
     document.addEventListener("visibilitychange", refresh);
-    if (motionQuery) {
-        if (motionQuery.addEventListener) motionQuery.addEventListener("change", refresh);
-        else if (motionQuery.addListener) motionQuery.addListener(refresh);
-    }
 
     window.NexhostPetals = {
         set(enabled) {
