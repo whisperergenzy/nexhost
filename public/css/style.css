@@ -5599,3 +5599,12 @@ html.reduce-motion *::after {
 .settings-hint{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0 0;padding:10px 12px;border-radius:10px;border:1px solid var(--border,rgba(148,163,184,.35));background:rgba(167,139,250,.12);font-size:.88rem}
 .settings-hint[hidden]{display:none}
 .settings-hint-action{min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer}
+
+/* Sidebar rows on phones: icon and badge keep their own size, the label shrinks instead of the badge clipping */
+.sidebar .nav-item { display: flex; align-items: center; gap: 10px; overflow: visible; }
+.sidebar .nav-item > .nav-icon { flex: 0 0 22px; width: 22px; min-width: 22px; margin: 0; display: inline-flex; justify-content: center; }
+.sidebar .nav-item > .nav-status { flex: 0 0 auto; width: auto; margin: 0 0 0 auto; padding: 3px 7px; font-size: 10px; line-height: 1.2; }
+@media (max-width: 900px) {
+    .sidebar .nav-item { padding: 13px 14px; font-size: 15px; }
+    .sidebar .nav-item > .nav-status { font-size: 10px; }
+}
