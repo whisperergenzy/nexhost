@@ -1066,6 +1066,108 @@ const MIGRATIONS = [
             `);
         }
     },
+    {
+        version: 36,
+        name: "allow unavailable bot execution status",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE bots
+                    DROP CONSTRAINT IF EXISTS bots_status_check;
+
+                ALTER TABLE bots
+                    ADD CONSTRAINT bots_status_check
+                    CHECK (status IN ('stopped', 'running', 'crashed', 'unavailable'));
+            `);
+        }
+    },
+    {
+        version: 37,
+        name: "per-server Git deployment workspace",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS server_git_settings (
+                    bot_id TEXT PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+                    folder TEXT NOT NULL DEFAULT '/',
+                    auto_deploy BOOLEAN NOT NULL DEFAULT FALSE,
+                    show_on_github BOOLEAN NOT NULL DEFAULT FALSE,
+                    restart_after_deploy BOOLEAN NOT NULL DEFAULT FALSE,
+                    start_if_offline BOOLEAN NOT NULL DEFAULT FALSE,
+                    webhook_secret_iv TEXT,
+                    webhook_secret_auth_tag TEXT,
+                    webhook_secret_ciphertext TEXT,
+                    deployed_deployment_id TEXT
+                        REFERENCES deployments(id) ON DELETE SET NULL,
+                    deployed_commit_sha TEXT,
+                    pending_commit_sha TEXT,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                ALTER TABLE deployments
+                    ADD COLUMN IF NOT EXISTS trigger_type TEXT NOT NULL DEFAULT 'manual',
+                    ADD COLUMN IF NOT EXISTS initiated_by_user_id TEXT
+                        REFERENCES users(id) ON DELETE SET NULL,
+                    ADD COLUMN IF NOT EXISTS initiated_by_label TEXT,
+                    ADD COLUMN IF NOT EXISTS warning_message TEXT,
+                    ADD COLUMN IF NOT EXISTS restart_action TEXT;
+
+                ALTER TABLE deployments
+                    DROP CONSTRAINT IF EXISTS deployments_trigger_type_check;
+                ALTER TABLE deployments
+                    ADD CONSTRAINT deployments_trigger_type_check
+                    CHECK (trigger_type IN ('manual', 'webhook', 'rollback', 'import'));
+
+                ALTER TABLE deployments
+                    DROP CONSTRAINT IF EXISTS deployments_status_check;
+                ALTER TABLE deployments
+                    ADD CONSTRAINT deployments_status_check
+                    CHECK (status IN (
+                        'queued', 'installing', 'starting', 'running',
+                        'failed', 'stopped', 'succeeded'
+                    ));
+
+                ALTER TABLE deployment_git_sources
+                    ADD COLUMN IF NOT EXISTS commit_message TEXT,
+                    ADD COLUMN IF NOT EXISTS commit_author TEXT,
+                    ADD COLUMN IF NOT EXISTS committed_at TIMESTAMPTZ,
+                    ADD COLUMN IF NOT EXISTS folder TEXT NOT NULL DEFAULT '/',
+                    ADD COLUMN IF NOT EXISTS file_manifest JSONB,
+                    ADD COLUMN IF NOT EXISTS github_deployment_id BIGINT,
+                    ADD COLUMN IF NOT EXISTS status_publish_error TEXT;
+
+                -- Migrations run at boot, before any import worker starts, so
+                -- Git deployments still in flight were interrupted. Close them
+                -- so the uniqueness index below can always be created.
+                UPDATE deployments
+                   SET status = 'failed',
+                       finished_at = COALESCE(finished_at, CURRENT_TIMESTAMP),
+                       error_message = COALESCE(error_message, 'Deployment was interrupted before it completed.')
+                 WHERE source_type = 'git'
+                   AND status IN ('queued', 'installing', 'starting');
+
+                -- At most one in-flight Git deployment per server, enforced by
+                -- the database as well as the in-process lifecycle lock.
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_deployments_one_active_git
+                    ON deployments (bot_id)
+                    WHERE source_type = 'git'
+                      AND status IN ('queued', 'installing', 'starting');
+
+                CREATE TABLE IF NOT EXISTS git_webhook_deliveries (
+                    bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+                    delivery_id TEXT NOT NULL,
+                    event TEXT NOT NULL,
+                    commit_sha TEXT,
+                    outcome TEXT NOT NULL,
+                    deployment_id TEXT REFERENCES deployments(id) ON DELETE SET NULL,
+                    received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (bot_id, delivery_id)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_git_webhook_deliveries_received
+                    ON git_webhook_deliveries (received_at);
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {

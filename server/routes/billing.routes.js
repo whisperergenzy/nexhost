@@ -4,8 +4,6 @@ const controller = require("../controllers/billing.controller");
 
 const router = express.Router();
 router.use(authenticate);
-router.get("/admin/servers", controller.listAdminServerOverview);
-router.get("/admin/refunds", controller.listAdminRefunds);
 router.post("/admin/server-products", controller.createServerProduct);
 router.patch("/admin/server-products/:productId/active", controller.setServerProductActive);
 router.put("/admin/server-products/:productId/regional-price", controller.setRegionalServerPrice);

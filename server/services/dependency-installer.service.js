@@ -449,6 +449,28 @@ async function installDependencies(directory, onOutputCallback = null) {
         }
     };
 
+    const runtimeDriver = (process.env.BOT_RUNTIME_DRIVER || (process.env.NODE_ENV === "production" ? "docker" : "local")).trim().toLowerCase();
+
+    if (runtimeDriver === "local") {
+        onOutput("[NEXHOST] Installing dependencies for the local development runtime. These packages will run under the NEXHOST OS account.\\n");
+        return await installLocalDependencies(absoluteDirectory, onOutput);
+    }
+
+    if (runtimeDriver === "disabled") {
+        const nodeDetected = await fs.promises.lstat(path.join(absoluteDirectory, "package.json"))
+            .then(stat => stat.isFile() && !stat.isSymbolicLink()).catch(() => false);
+        const pythonDetected = await fs.promises.lstat(path.join(absoluteDirectory, "requirements.txt"))
+            .then(stat => stat.isFile() && !stat.isSymbolicLink()).catch(() => false);
+        onOutput("[NEXHOST] Dependency installation deferred: isolated Docker builders are disabled in this development environment.\n");
+        return {
+            installed: false,
+            deferred: true,
+            reason: "Application dependency installation requires the isolated Docker builder, which is disabled in local development.",
+            node: { detected: nodeDetected, installed: false },
+            python: { detected: pythonDetected, installed: false }
+        };
+    }
+
     let node;
     let python;
     try {

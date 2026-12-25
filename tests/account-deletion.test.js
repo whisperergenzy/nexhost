@@ -12,7 +12,8 @@ function fakeDatabase(initial = {}) {
             { id: "bot-1", owner_id: "customer-1" },
             { id: "bot-2", owner_id: "customer-1" }
         ],
-        sessions: initial.sessions || [{ id: "session-1", user_id: "customer-1" }]
+        sessions: initial.sessions || [{ id: "session-1", user_id: "customer-1" }],
+        billingUserIds: initial.billingUserIds || []
     };
 
     async function execute(sql, params = []) {
@@ -58,6 +59,11 @@ function fakeDatabase(initial = {}) {
                 if (statement.startsWith("SELECT id, role, deletion_pending FROM users")) {
                     const user = state.users.find(item => item.id === params[0]);
                     return { rows: user ? [user] : [], rowCount: user ? 1 : 0 };
+                }
+
+                if (statement.startsWith("SELECT ( EXISTS (SELECT 1 FROM payment_receipts")) {
+                    const has = (state.billingUserIds || []).includes(params[0]);
+                    return { rows: [{ has_billing_records: has }], rowCount: 1 };
                 }
 
                 if (statement.startsWith("SELECT COUNT(*)::integer AS total FROM users")) {
@@ -240,4 +246,21 @@ test("does not delete an account while one of its bots is being changed", async 
     assert.deepEqual(removed, []);
     assert.ok(state.users.some(user => user.id === "customer-1"));
     assert.equal(state.users.find(user => user.id === "customer-1").deletion_pending, 0);
+});
+
+test("refuses deletion, before removing any bot, when payment records must be retained", async () => {
+    const { state, service, removed } = fixture({ initial: { billingUserIds: ["customer-1"] } });
+
+    await assert.rejects(
+        service.deleteAccount({
+            userId: "customer-1",
+            currentPassword: "correct-password",
+            confirmation: "DELETE"
+        }),
+        error => error.code === "ACCOUNT_DELETE_BILLING_RECORDS"
+    );
+
+    assert.deepEqual(removed, []);
+    assert.equal(state.bots.length, 2);
+    assert.equal(state.users.find(item => item.id === "customer-1").deletion_pending, 0);
 });

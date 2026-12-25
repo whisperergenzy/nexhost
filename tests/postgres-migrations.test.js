@@ -231,3 +231,12 @@ test("server purchase migration stores validated configuration and permits uncon
     assert.match(sql, /source_type IN \('none', 'github', 'zip'\)/);
     assert.match(sql, /regional_server_prices_payment_method_check/);
 });
+
+test("unavailable bot execution status is permitted by migration 36", async () => {
+    const ctx = fakeDatabase();
+    await runPostgresMigrations(ctx.database);
+    assert.ok(ctx.applied.has(36));
+    const sql = ctx.statements.join("\n");
+    assert.match(sql, /DROP CONSTRAINT IF EXISTS bots_status_check/);
+    assert.match(sql, /CHECK \(status IN \('stopped', 'running', 'crashed', 'unavailable'\)\)/);
+});

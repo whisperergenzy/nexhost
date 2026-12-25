@@ -124,6 +124,30 @@ function createAccountDeletionService({
                 throw accountError("ACCOUNT_DELETE_PENDING", "Account deletion is already in progress.");
             }
 
+            // Payment records reference users and orders with ON DELETE
+            // RESTRICT so they survive for audit. Refuse before any hosted
+            // resource is removed, rather than failing at the final DELETE
+            // after bots have already been destroyed.
+            const billing = await client.query(
+                `SELECT (
+                    EXISTS (SELECT 1 FROM payment_receipts WHERE user_id = $1)
+                    OR EXISTS (SELECT 1 FROM payment_refund_requests WHERE user_id = $1)
+                    OR EXISTS (SELECT 1 FROM server_subscriptions WHERE user_id = $1)
+                    OR EXISTS (
+                        SELECT 1 FROM payment_reconciliation_events e
+                        WHERE e.actor_id = $1
+                           OR e.order_id IN (SELECT id FROM payment_orders WHERE owner_id = $1)
+                    )
+                ) AS has_billing_records`,
+                [userId]
+            );
+            if (billing.rows[0]?.has_billing_records) {
+                throw accountError(
+                    "ACCOUNT_DELETE_BILLING_RECORDS",
+                    "This account has payment records that must be retained for audit, so it cannot be deleted automatically. Contact NEXHOST Support to close it."
+                );
+            }
+
             if (user.role === "admin") {
                 const admins = await client.query(
                     "SELECT COUNT(*)::integer AS total FROM users WHERE role = 'admin'"
