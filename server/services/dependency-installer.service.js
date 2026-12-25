@@ -425,7 +425,7 @@ async function installLocalDependencies(directory, onOutput) {
     return { installed: node.installed || python.installed, deferred: false, local: true, node, python };
 }
 
-async function installDependencies(directory, onOutputCallback = null) {
+async function runDependencyInstall(directory, onOutputCallback = null) {
     const absoluteDirectory = await validateBotDirectory(directory);
     const botId = path.basename(absoluteDirectory);
     await fs.promises.mkdir(BUILD_LOGS_DIR, { recursive: true, mode: 0o700 });
@@ -520,6 +520,121 @@ async function installDependencies(directory, onOutputCallback = null) {
         node,
         python
     };
+}
+
+// Dependency installs are slow (an isolated builder container for npm, a
+// rebuilt virtualenv for pip). Starting or restarting an application whose
+// manifests have not changed must not pay that cost again, so a fingerprint of
+// the manifests is remembered after each successful install and the install is
+// skipped while the fingerprint matches and the installed artefacts still exist.
+const DEPENDENCY_STATE_DIR = path.join(storage.root, "dependency-state");
+
+function currentRuntimeDriver() {
+    return (process.env.BOT_RUNTIME_DRIVER || (process.env.NODE_ENV === "production" ? "docker" : "local")).trim().toLowerCase();
+}
+
+async function readManifest(file) {
+    const stat = await fs.promises.lstat(file).catch(() => null);
+    if (!stat || !stat.isFile() || stat.isSymbolicLink()) return null;
+    return fs.promises.readFile(file);
+}
+
+async function directoryExists(directory) {
+    const stat = await fs.promises.lstat(directory).catch(() => null);
+    return Boolean(stat && stat.isDirectory() && !stat.isSymbolicLink());
+}
+
+async function dependencyFingerprint(absoluteDirectory, botId) {
+    const packageJson = await readManifest(path.join(absoluteDirectory, "package.json"));
+    const packageLock = await readManifest(path.join(absoluteDirectory, "package-lock.json"));
+    const requirements = await readManifest(path.join(absoluteDirectory, "requirements.txt"));
+    if (!packageJson && !requirements) return null;
+
+    let runtimeConfig = {};
+    try { runtimeConfig = await botConfigService.getRuntimeConfig(botId) || {}; } catch { /* default versions */ }
+
+    const hash = crypto.createHash("sha256");
+    const part = (name, value) => hash.update(name + "\0" + (value ? crypto.createHash("sha256").update(value).digest("hex") : "-") + "\0");
+    part("package.json", packageJson);
+    part("package-lock.json", packageLock);
+    part("requirements.txt", requirements);
+    hash.update(["driver", currentRuntimeDriver(), "node", runtimeConfig.nodeVersion || "", "python", runtimeConfig.pythonVersion || ""].join("\0"));
+    // `npm install` creates no node_modules folder for an app without runtime
+    // dependencies, so only expect the folder when some are declared.
+    let declaresDependencies = Boolean(packageJson);
+    if (packageJson) {
+        try {
+            const manifest = JSON.parse(packageJson.toString("utf8"));
+            declaresDependencies = Object.keys(manifest.dependencies || {}).length +
+                Object.keys(manifest.optionalDependencies || {}).length > 0;
+        } catch { /* an unreadable manifest is left to the installer to report */ }
+    }
+    return {
+        value: hash.digest("hex"),
+        detectedNode: Boolean(packageJson),
+        needsNodeModules: declaresDependencies,
+        needsVenv: Boolean(requirements)
+    };
+}
+
+function dependencyStateFile(botId) {
+    return path.join(DEPENDENCY_STATE_DIR, botId + ".json");
+}
+
+async function dependenciesUpToDate(absoluteDirectory, botId, fingerprint) {
+    try {
+        const saved = JSON.parse(await fs.promises.readFile(dependencyStateFile(botId), "utf8"));
+        if (!saved || saved.fingerprint !== fingerprint.value) return false;
+    } catch {
+        return false;
+    }
+    if (fingerprint.needsNodeModules && !(await directoryExists(path.join(absoluteDirectory, "node_modules")))) return false;
+    if (fingerprint.needsVenv && !(await directoryExists(path.join(absoluteDirectory, ".venv")))) return false;
+    return true;
+}
+
+async function rememberDependencies(botId, fingerprint) {
+    try {
+        await fs.promises.mkdir(DEPENDENCY_STATE_DIR, { recursive: true, mode: 0o700 });
+        await fs.promises.writeFile(
+            dependencyStateFile(botId),
+            JSON.stringify({ fingerprint: fingerprint.value, installedAt: new Date().toISOString() }),
+            { mode: 0o600 }
+        );
+    } catch (error) {
+        console.error("[DEPENDENCY STATE]", error.message);
+    }
+}
+
+async function installDependencies(directory, onOutputCallback = null, options = {}) {
+    const absoluteDirectory = await validateBotDirectory(directory);
+    const botId = path.basename(absoluteDirectory);
+    const driver = currentRuntimeDriver();
+    // The disabled driver never installs anything, so there is nothing to cache.
+    const cacheable = driver !== "disabled" && !options.force;
+    const fingerprint = cacheable ? await dependencyFingerprint(absoluteDirectory, botId) : null;
+
+    if (fingerprint && await dependenciesUpToDate(absoluteDirectory, botId, fingerprint)) {
+        if (typeof onOutputCallback === "function") {
+            try { onOutputCallback("[NEXHOST] Dependencies are already up to date; skipping installation.\n"); } catch { /* output is best effort */ }
+        }
+        return {
+            installed: false,
+            upToDate: true,
+            deferred: false,
+            node: { detected: fingerprint.detectedNode, installed: false },
+            python: { detected: fingerprint.needsVenv, installed: false }
+        };
+    }
+
+    const result = await runDependencyInstall(directory, onOutputCallback);
+    if (fingerprint && result && result.installed && !result.deferred) {
+        // npm writes package-lock.json during the install, so remember the
+        // manifests as they are now, not as they were before it ran.
+        const installedFingerprint = await dependencyFingerprint(absoluteDirectory, botId);
+        if (installedFingerprint) await rememberDependencies(botId, installedFingerprint);
+    }
+    return result;
 }
 
 module.exports = {

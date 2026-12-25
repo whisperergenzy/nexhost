@@ -1,14 +1,15 @@
 "use strict";
 
 const CACHE_PREFIX = "nexhost-static-";
-const CACHE_NAME = `${CACHE_PREFIX}20261222-5`;
+const CACHE_NAME = `${CACHE_PREFIX}20261225-6`;
 const OFFLINE_URL = "/offline.html";
 const STATIC_ASSETS = [
   OFFLINE_URL,
   "/manifest.webmanifest",
-  "/css/style.css?v=20261222-token-toggle",
-  "/js/app.js?v=20261222-token-toggle",
-  "/js/git-deployments.js?v=20261222-token-toggle",
+  "/css/style.css?v=20261225-auth-fit",
+  "/js/petals.js?v=20261225-auth-fit",
+  "/js/app.js?v=20261225-auth-fit",
+  "/js/git-deployments.js?v=20261225-auth-fit",
   "/icons/icon-192.svg",
   "/icons/icon-512.svg",
   "/icons/icon-maskable-512.svg"
