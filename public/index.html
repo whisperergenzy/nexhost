@@ -12,7 +12,7 @@
     <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application Hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261221-git-workspace">
+    <link rel="stylesheet" href="/css/style.css?v=20261225-dashboard-console">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -38,8 +38,9 @@
             }, 15000);
         });
     </script>
-    <script src="/js/app.js?v=20261221-git-workspace" defer></script>
-    <script src="/js/git-deployments.js?v=20261221-git-workspace" defer></script>
+    <script src="/js/petals.js?v=20261225-dashboard-console" defer></script>
+    <script src="/js/app.js?v=20261225-dashboard-console" defer></script>
+    <script src="/js/git-deployments.js?v=20261225-dashboard-console" defer></script>
     <script>
         // Register the root-scoped PWA worker. The worker only caches public
         // static assets and never intercepts API or authenticated data.
@@ -729,6 +730,16 @@
                         </div>
                         <label class="settings-switch">
                             <input type="checkbox" id="reduced-motion-toggle">
+                            <span class="settings-slider"></span>
+                        </label>
+                    </div>
+                    <div class="panel settings-item">
+                        <div>
+                            <strong>Falling Petals</strong>
+                            <p class="muted">Show a gentle drift of blossom petals across the site. Switched off automatically when Reduce Animations is on.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" id="petals-toggle" checked>
                             <span class="settings-slider"></span>
                         </label>
                     </div>

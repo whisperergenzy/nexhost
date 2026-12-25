@@ -5590,3 +5590,8 @@ html.reduce-motion *::after {
 }
 @media(prefers-reduced-motion:reduce){.cx[data-state="busy"] .cx-state::before,.cx-btn[aria-busy="true"] .cx-icon{animation:none}.cx-btn{transition:none}}
 .reduce-motion .cx[data-state="busy"] .cx-state::before,.reduce-motion .cx-btn[aria-busy="true"] .cx-icon{animation:none}
+
+/* Falling petals (see public/js/petals.js) */
+#petal-canvas{position:fixed;inset:0;width:100vw;height:100vh;z-index:40;pointer-events:none}
+#petal-canvas[hidden]{display:none}
+@media print{#petal-canvas{display:none}}

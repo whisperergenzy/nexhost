@@ -644,6 +644,7 @@ const DEFAULT_SETTINGS = {
     resourceHistory: true,
     compactLayout: false,
     reducedMotion: false,
+    petals: true,
     notifyServer: true,
     notifyDeployment: true,
     notifyResource: true
@@ -668,6 +669,7 @@ function loadSavedSettings() {
                 resourceHistory: parsed.resourceHistory !== false,
                 compactLayout: parsed.compactLayout === true,
                 reducedMotion: parsed.reducedMotion === true,
+                petals: parsed.petals !== false,
                 notifyServer: parsed.notifyServer !== false,
                 notifyDeployment: parsed.notifyDeployment !== false,
                 notifyResource: parsed.notifyResource !== false
@@ -687,6 +689,8 @@ function applySettings() {
     document.documentElement.style.colorScheme = currentSettings.theme;
     document.body.classList.toggle("compact-dashboard", currentSettings.compactLayout);
     document.documentElement.classList.toggle("reduce-motion", currentSettings.reducedMotion);
+    // Falling petals are decorative motion, so "Reduce Animations" switches them off too.
+    window.NexhostPetals?.set(currentSettings.petals && !currentSettings.reducedMotion);
 
     const healthPanel = $("#hosting-health-summary");
     const historyPanel = $("#resource-history-panel");
@@ -713,6 +717,7 @@ function renderSettings() {
     $("#resource-history-toggle").checked = currentSettings.resourceHistory;
     $("#compact-layout-toggle").checked = currentSettings.compactLayout;
     $("#reduced-motion-toggle").checked = currentSettings.reducedMotion;
+    $("#petals-toggle").checked = currentSettings.petals;
     $("#notify-server-toggle").checked = currentSettings.notifyServer;
     $("#notify-deployment-toggle").checked = currentSettings.notifyDeployment;
     $("#notify-resource-toggle").checked = currentSettings.notifyResource;
@@ -4955,6 +4960,12 @@ $("#compact-layout-toggle").addEventListener("change", event => {
     currentSettings.compactLayout = event.target.checked;
     applySettings();
     showSettingsFeedback("Layout preview changed. Save to keep it.");
+});
+
+$("#petals-toggle").addEventListener("change", event => {
+    currentSettings.petals = event.target.checked;
+    applySettings();
+    showSettingsFeedback("Falling petals " + (event.target.checked ? "on" : "off") + ". Save to keep it.");
 });
 
 $("#reduced-motion-toggle").addEventListener("change", event => {
