@@ -5608,3 +5608,28 @@ html.reduce-motion *::after {
     .sidebar .nav-item { padding: 13px 14px; font-size: 15px; }
     .sidebar .nav-item > .nav-status { font-size: 10px; }
 }
+
+/* Sign-in / create-account: the page already pads .auth-main, so the card itself is a plain, borderless column.
+   (A later themed rule had added a border and radius while an earlier rule kept padding at 0, so fields touched the edge.) */
+#auth-screen .auth-card {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+    padding: 0;
+}
+#auth-screen .auth-label-row { margin: 0 0 8px; align-items: center; }
+#auth-screen .auth-label-row label { margin: 0; }
+#auth-screen .auth-label-row .text-link { min-height: 32px; margin: 0; width: auto; padding: 0 2px; font-size: 12px; white-space: nowrap; }
+@media (max-width: 680px) {
+    #auth-screen .auth-main { padding: max(22px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom)); }
+    #auth-screen .auth-mobile-brand { margin: 0 0 26px; }
+    #auth-screen .auth-heading { margin-bottom: 20px; }
+    #auth-screen .auth-heading h2 { font-size: 28px; margin: 8px 0 6px; }
+    #auth-screen .auth-tabs { margin-bottom: 18px; }
+    #auth-screen .auth-field { margin-bottom: 14px; }
+    #auth-screen .oauth-options { margin: 18px 0 8px; padding-bottom: 8px; }
+    #auth-screen .oauth-button { margin-top: 10px; }
+    #auth-screen .auth-security-note { margin-top: 18px; padding-top: 14px; }
+    #auth-screen .auth-copyright { margin-top: 18px; }
+}
