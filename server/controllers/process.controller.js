@@ -199,6 +199,15 @@ async function clearLogs(req, res) {
             return res.status(501).json({ success: false, message: "Log clearing is not supported by this runtime." });
         }
         await manager.clearBotLogs(req.params.id, req.user.id);
+        // Platform lines in the console come from these rows, so they must be
+        // cleared too or they reappear on the next refresh. Installation history
+        // (rows tied to a provisioning job) is kept.
+        await query(
+            `DELETE FROM server_installation_events e
+             USING servers s
+             WHERE e.server_id = s.id AND s.id = $1 AND s.owner_id = $2 AND e.job_id IS NULL`,
+            [req.params.id, req.user.id]
+        );
         return res.json({ success: true, message: "Console logs cleared." });
     } catch (error) {
         return handleError(res, error);

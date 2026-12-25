@@ -5537,3 +5537,56 @@ html.reduce-motion *::after {
 .reduce-motion .ov-skel{animation:none}
 @media(prefers-reduced-motion:reduce){.ov-skel{animation:none}.ov-res .resource-bar-fill{transition:none}}
 @media(max-width:600px){.ov-res-facts{gap:8px}.ov-empty{padding:24px 14px}}
+
+/* Server console: controls on top, one live log below */
+.cx{display:flex;flex-direction:column;gap:16px;max-width:1100px;padding:20px 0 28px;color:#f4f3ff}
+.cx-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cx-heading{display:flex;align-items:center;flex-wrap:wrap;gap:12px;min-width:0}
+.cx-heading h2{margin:0;font-size:24px;font-weight:700;letter-spacing:-.02em;overflow-wrap:anywhere}
+.cx-close{flex:0 0 44px;width:44px;height:44px}
+.cx-state{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:#25243a;color:#d6d3ea;font-size:13px;font-weight:650}
+.cx-state::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.cx[data-state="running"] .cx-state{background:#123d31;color:#4de39a}
+.cx[data-state="busy"] .cx-state{background:#43340f;color:#ffd479}
+.cx[data-state="busy"] .cx-state::before{animation:cx-pulse 1s ease-in-out infinite}
+.cx[data-state="error"] .cx-state{background:#43151f;color:#ff9aa8}
+@keyframes cx-pulse{50%{opacity:.25}}
+.cx-meta{margin:-8px 0 0;color:#a3a0ba;font-size:14px}
+
+.cx-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.cx-btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:56px;padding:0 16px;border:1px solid transparent;border-radius:14px;font:inherit;font-size:16px;font-weight:650;color:#fff;cursor:pointer;transition:filter .15s,transform .05s}
+.cx-btn:hover:not(:disabled){filter:brightness(1.12)}
+.cx-btn:active:not(:disabled){transform:translateY(1px)}
+.cx-btn:disabled{opacity:.4;cursor:not-allowed}
+.cx-btn[aria-busy="true"]:disabled{opacity:1;cursor:progress}
+.cx-start{background:#16794c;border-color:#1f9d63}
+.cx-restart{background:#2a2840;border-color:#4a4668}
+.cx-stop{background:#3b1520;border-color:#7a2b3d;color:#ffb4c0}
+.cx-btn:focus-visible,.cx-tool:focus-visible,.cx-log:focus-visible,.cx-close:focus-visible{outline:2px solid #a99cff;outline-offset:2px}
+.cx-btn[aria-busy="true"] .cx-icon{animation:cx-spin 1s linear infinite}
+@keyframes cx-spin{to{transform:rotate(360deg)}}
+
+.cx-terminal{display:flex;flex-direction:column;border:1px solid #26243a;border-radius:14px;background:#070a12;overflow:hidden}
+.cx-terminal-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px 8px 16px;border-bottom:1px solid #1d1c2e;background:#0d0f1a}
+.cx-live{display:inline-flex;align-items:center;gap:8px;color:#a3a0ba;font-size:13px;font-weight:600}
+.cx-live i{width:8px;height:8px;border-radius:50%;background:#20df83}
+.cx[data-state="stopped"] .cx-live i,.cx[data-state="error"] .cx-live i{background:#6d6a85}
+.cx-terminal-actions{display:flex;gap:8px}
+.cx-tool{min-height:44px;padding:0 16px;border:1px solid #34324c;border-radius:10px;background:#171629;color:#e4e2f5;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.cx-tool:hover:not(:disabled){background:#22203a}
+.cx-tool:disabled{opacity:.5;cursor:progress}
+#details-modal .cx-log{height:clamp(280px,calc(100dvh - 340px),760px);max-height:none;min-height:0;margin:0;padding:16px;border:0;border-radius:0;background:#070a12;color:#d3ead9;font:13px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.cx-log .log-platform{color:#a9a3ff}
+.cx-log .log-error{color:#ff9aa8}
+.cx-log .log-warning{color:#ffd479}
+.cx-placeholder{color:#8d89a6;font-family:system-ui,-apple-system,sans-serif;font-size:14px}
+@media(max-width:640px){
+  .cx{gap:12px;padding-top:12px}
+  .cx-heading h2{font-size:20px}
+  .cx-controls{gap:8px}
+  .cx-btn{min-height:52px;gap:6px;padding:0 6px;font-size:14px}
+  .cx-btn .cx-icon{width:16px;height:16px}
+  #details-modal .cx-log{height:clamp(240px,calc(100dvh - 380px),520px);padding:12px;font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){.cx[data-state="busy"] .cx-state::before,.cx-btn[aria-busy="true"] .cx-icon{animation:none}.cx-btn{transition:none}}
+.reduce-motion .cx[data-state="busy"] .cx-state::before,.reduce-motion .cx-btn[aria-busy="true"] .cx-icon{animation:none}

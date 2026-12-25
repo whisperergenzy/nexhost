@@ -13,12 +13,9 @@ let pendingVerificationEmail = "";
 let activeBotId = null;
 let detailMode = "logs";
 let detailModeHistory = [];
-let logAutoRefresh = true;
 let logRequestRunning = false;
-let consoleAutoFollow = true;
-let consoleLogQuery = "";
-let consoleLogLevel = "all";
-let consoleRawLogText = "";
+// The server log text last drawn in the console; used to skip redundant redraws.
+let consoleRenderedLogText = null;
 let toastTimer;
 
 const $ = selector => document.querySelector(selector);
@@ -2792,33 +2789,37 @@ async function createBot(event) {
     }
 }
 
-function updateConsoleProcessControls(status, busyAction = null) {
-    const controls = document.querySelectorAll("#details-modal .console-process-controls [data-action]");
-    const normalized = String(status || "").toLowerCase();
+const CONSOLE_STATE_LABELS = {
+    running: "Running", online: "Running", stopped: "Stopped", offline: "Stopped",
+    crashed: "Crashed", failed: "Failed", unavailable: "Unavailable",
+    starting: "Starting…", restarting: "Restarting…", stopping: "Stopping…",
+    provisioning: "Setting up…", installing: "Setting up…", unknown: "Unknown"
+};
+
+// Single place that decides how the console looks for a server state: the
+// status pill, which of Start / Restart / Stop can be pressed, and the label of
+// the button that is currently working.
+function setConsoleState(status, busyAction = null) {
+    const normalized = String(status || "unknown").toLowerCase();
     const running = ["running", "online"].includes(normalized);
     const transitioning = ["starting", "restarting", "stopping", "provisioning", "installing"].includes(normalized);
+    const root = document.querySelector("#details-modal .cx");
+    if (root) root.dataset.state = running ? "running" : transitioning ? "busy" : ["crashed", "failed"].includes(normalized) ? "error" : "stopped";
 
-    controls.forEach(button => {
+    const pill = $("#console-process-status");
+    if (pill) pill.textContent = CONSOLE_STATE_LABELS[normalized] || "Unknown";
+
+    document.querySelectorAll("#details-modal .cx-controls [data-action]").forEach(button => {
         const action = button.dataset.action;
-        const isBusy = Boolean(busyAction);
-        button.disabled = isBusy || transitioning ||
+        button.disabled = Boolean(busyAction) || transitioning ||
             (action === "start" && running) ||
             (["stop", "restart"].includes(action) && !running);
-
-        button.setAttribute("aria-disabled", String(button.disabled));
-        button.title = action === "start"
-            ? (running ? "The server is already running" : "Start the stopped server")
-            : action === "stop"
-                ? (running ? "Stop the running server" : "The server is not running")
-                : (running ? "Restart the running server" : "Start the server first");
-
-        if (busyAction === action) {
-            button.dataset.originalLabel ||= button.textContent;
-            button.textContent = action === "start" ? "Starting…" :
-                action === "stop" ? "Stopping…" : "Restarting…";
-        } else if (button.dataset.originalLabel) {
-            button.textContent = button.dataset.originalLabel;
-            delete button.dataset.originalLabel;
+        button.setAttribute("aria-busy", String(busyAction === action));
+        const label = button.querySelector(".cx-btn-label");
+        if (label) {
+            label.textContent = busyAction === action
+                ? ({ start: "Starting…", restart: "Restarting…", stop: "Stopping…" })[action]
+                : ({ start: "Start", restart: "Restart", stop: "Stop" })[action];
         }
     });
 }
@@ -2833,52 +2834,41 @@ async function processAction(id, action) {
     processAction.running = true;
     processAction.botId = id;
     processAction.action = action;
-    const transitional = action === "start" ? "STARTING" : action === "stop" ? "STOPPING" : "RESTARTING";
-    const statusElement = $("#console-process-status");
-    if (statusElement) {
-        statusElement.textContent = "● " + transitional;
-        statusElement.classList.remove("online");
-        statusElement.classList.add("offline");
-    }
-    updateConsoleProcessControls(transitional, action);
+    const transitional = action === "start" ? "starting" : action === "stop" ? "stopping" : "restarting";
+
+    // Immediate, local feedback: the button, status and log react in the same
+    // frame as the click, before any network round-trip.
+    setConsoleState(transitional, action);
+    appendConsoleLine("[NEXHOST " + transitional.toUpperCase() + "] " +
+        (action === "start" ? "Starting the server…" : action === "stop" ? "Stopping the server…" : "Restarting the server…"));
 
     try {
-        const result = await api(`/bots/${encodeURIComponent(id)}/${action}`, {
-            method: "POST"
-        });
-        notify(result.message || `${action[0].toUpperCase() + action.slice(1)} request accepted.`);
+        const result = await api(`/bots/${encodeURIComponent(id)}/${action}`, { method: "POST" });
+        if (result.message) notify(result.message);
 
-        // Lifecycle endpoints acknowledge immediately. Poll the lightweight status
-        // endpoint while the operation runs; never keep the user waiting on a long
-        // dependency installation HTTP request.
+        // Lifecycle endpoints acknowledge immediately; follow the lightweight
+        // status endpoint (and the log) until the operation has finished.
         const deadline = Date.now() + 5 * 60 * 1000;
-        let finalStatus = transitional.toLowerCase();
+        let finalStatus = transitional;
         while (Date.now() < deadline) {
-            await new Promise(resolve => setTimeout(resolve, 900));
+            await new Promise(resolve => setTimeout(resolve, 600));
             const statusResult = await api(`/bots/${encodeURIComponent(id)}/status`);
             finalStatus = String(statusResult.process?.status || "unknown").toLowerCase();
+            const stillTransitioning = ["starting", "restarting", "stopping"].includes(finalStatus);
 
             if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
                 await loadBotLogs();
-                const current = $("#console-process-status");
-                if (current) {
-                    current.textContent = "● " + finalStatus.toUpperCase();
-                    current.classList.toggle("online", finalStatus === "running");
-                    current.classList.toggle("offline", finalStatus !== "running");
-                }
-                const stillTransitioning = ["starting", "restarting", "stopping"].includes(finalStatus);
-                updateConsoleProcessControls(finalStatus, stillTransitioning ? action : null);
+                setConsoleState(finalStatus, stillTransitioning ? action : null);
             }
-
-            if (!["starting", "restarting", "stopping"].includes(finalStatus)) break;
+            if (!stillTransitioning) break;
         }
 
         if (["starting", "restarting", "stopping"].includes(finalStatus)) {
             notify("The operation is still running. You can keep using the console; status will continue updating.");
         } else if (finalStatus === "running" && action !== "stop") {
-            notify("Server is running.");
+            notify("Server is running.", "success");
         } else if (finalStatus === "stopped" && action === "stop") {
-            notify("Server stopped.");
+            notify("Server stopped.", "success");
         } else if (finalStatus === "unavailable") {
             notify("Application execution is disabled locally. Your server files remain available; Docker on an isolated Linux host is required to run applications.", "info", "server");
         } else if (["crashed", "failed", "unknown"].includes(finalStatus)) {
@@ -2886,14 +2876,8 @@ async function processAction(id, action) {
         }
 
         await loadBots();
-        if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
-            await Promise.all([loadBotLogs(), loadBotConsoleResources()]);
-        }
     } catch (error) {
-        notify(error.message || `Unable to ${action} server.`);
-        if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
-            await loadBotConsoleResources();
-        }
+        notify(error.message || `Unable to ${action} server.`, "error");
     } finally {
         if (processAction.botId === id) {
             processAction.running = false;
@@ -2901,7 +2885,9 @@ async function processAction(id, action) {
             processAction.action = null;
         }
         if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
-            await loadBotConsoleResources();
+            // Re-read the real state so the buttons always match the server,
+            // whether the action succeeded or was rejected.
+            await Promise.all([loadBotLogs(), loadBotConsoleResources()]);
         }
     }
 }
@@ -3187,10 +3173,12 @@ function renderLogLines(logText) {
             const safeLine = escapeHTML(line);
             let className = "";
 
-            if (/\b(error|fatal|exception|uncaught)\b/i.test(line)) {
+            if (/\b(error|fatal|exception|uncaught|failed)\b/i.test(line)) {
                 className = "log-error";
             } else if (/\b(warn|warning)\b/i.test(line)) {
                 className = "log-warning";
+            } else if (/\[NEXHOST [A-Z]+\]|^\[APPLICATION OUTPUT\]/.test(line)) {
+                className = "log-platform";
             }
 
             return `<span class="${className}">${safeLine}</span>`;
@@ -3199,11 +3187,7 @@ function renderLogLines(logText) {
 }
 
 async function copyConsoleOutput(output) {
-    if (!output) {
-        notify("Console output is not available.");
-        return;
-    }
-    const text = output.textContent || "";
+    const text = output && !output.classList.contains("is-empty") ? (output.textContent || "") : "";
     if (!text.trim()) {
         notify("There are no console logs to copy.");
         return;
@@ -3223,108 +3207,75 @@ async function copyConsoleOutput(output) {
             field.remove();
             if (!copied) throw new Error("Clipboard copy was blocked.");
         }
-        notify("Console logs copied to clipboard.");
+        notify("Console logs copied to clipboard.", "success");
     } catch (error) {
-        notify("Unable to copy logs. Check clipboard permission and try again.");
+        notify("Unable to copy logs. Check clipboard permission and try again.", "error");
     }
 }
 
-function updateConsoleStartupProgress(logText) {
-    const panel = $("#console-startup-progress");
-    if (!panel) return;
-
-    const lines = String(logText || "").split(/\r?\n/);
-    let latest = null;
-    for (let index = lines.length - 1; index >= 0; index--) {
-        const match = lines[index].match(/\[NEXHOST ([A-Z]+)\]\s*(.*)$/);
-        if (match) { latest = { phase: match[1].toLowerCase(), message: match[2] || "" }; break; }
-    }
-
-    if (!latest || ["stopped", "stopping"].includes(latest.phase)) {
-        panel.hidden = true;
-        return;
-    }
-
-    const failed = ["failed", "crashed"].includes(latest.phase);
-    const unavailable = latest.phase === "unavailable";
-    const running = latest.phase === "running";
-    const launching = latest.phase === "starting" && /launch/i.test(latest.message);
-    let activeStep = latest.phase === "dependencies" ? 1 : launching ? 2 : running ? 3 : 0;
-    const labels = ["Preparing runtime and checking files", "Installing application dependencies", "Launching the application process", "Server is online"];
-    const title = $("#console-startup-title");
-    const detail = $("#console-startup-detail");
-    const percent = $("#console-startup-percent");
-    const fill = $("#console-startup-fill");
-    if (title) title.textContent = unavailable ? "Execution unavailable locally" : failed ? "Startup failed" : running ? "Startup complete" : "Server startup";
-    if (detail) detail.textContent = unavailable ? latest.message : failed ? latest.message.replace(/^Server (start|restart) failed:\s*/i, "") : labels[activeStep];
-    if (percent) percent.textContent = unavailable ? "Unavailable" : failed ? "Failed" : ((running ? 4 : activeStep + 1) + "/4");
-    if (fill) fill.style.width = unavailable ? "0%" : failed ? "100%" : (running ? "100%" : [25, 50, 75, 100][activeStep] + "%");
-    panel.classList.toggle("is-failed", failed);
-    panel.classList.toggle("is-complete", running);
-    panel.classList.toggle("is-unavailable", unavailable);
-    panel.hidden = false;
-
-    panel.querySelectorAll("[data-progress-step]").forEach(item => {
-        const step = Number(item.dataset.progressStep);
-        item.classList.toggle("is-complete", !failed && !unavailable && (running || step < activeStep));
-        item.classList.toggle("is-current", !failed && !unavailable && !running && step === activeStep);
-        item.classList.toggle("is-pending", unavailable || (!failed && !running && step > activeStep));
-        item.classList.toggle("is-error", failed && step === activeStep);
-    });
+function consoleLogElement() {
+    return document.querySelector("#details-content .cx-log");
 }
 
-function renderFilteredConsoleLogs() {
-    const output = $("#details-content").querySelector(".log-output");
+function isConsoleLogEmpty(text) {
+    const value = String(text || "").trim();
+    return !value || value === "Waiting for server activity..." || value === "No logs available.";
+}
+
+// Draws the log. It keeps following new output while the reader is at the
+// bottom, leaves the scroll position alone once they scroll up to read, and
+// never redraws while they are selecting text to copy.
+function renderConsoleLog(text) {
+    const output = consoleLogElement();
+    if (!output || consoleRenderedLogText === text) return;
+    const selection = window.getSelection?.();
+    if (selection && !selection.isCollapsed && output.contains(selection.anchorNode)) return;
+
+    const follow = consoleRenderedLogText === null ||
+        output.scrollHeight - output.scrollTop - output.clientHeight < 48;
+    const empty = isConsoleLogEmpty(text);
+    output.classList.toggle("is-empty", empty);
+    output.innerHTML = empty
+        ? '<span class="cx-placeholder">No output yet. Press Start to launch your server and its logs will appear here.</span>'
+        : renderLogLines(text);
+    consoleRenderedLogText = text;
+    if (follow) output.scrollTop = output.scrollHeight;
+}
+
+// Shows a line immediately (before the server has recorded it); the next log
+// refresh replaces it with the recorded version.
+function appendConsoleLine(line) {
+    const output = consoleLogElement();
     if (!output) return;
-    const query = consoleLogQuery.trim().toLowerCase();
-    const filtered = String(consoleRawLogText || "").split(/\r?\n/).filter(line => {
-        if (query && !line.toLowerCase().includes(query)) return false;
-        if (consoleLogLevel === "errors" && !/\b(error|fatal|exception|uncaught|failed)\b/i.test(line)) return false;
-        if (consoleLogLevel === "warnings" && !/\b(warn|warning)\b/i.test(line)) return false;
-        if (consoleLogLevel === "platform" && !/\[NEXHOST [A-Z]+\]/.test(line)) return false;
-        if (consoleLogLevel === "application" && /\[NEXHOST [A-Z]+\]/.test(line)) return false;
-        return true;
-    });
-    output.innerHTML = renderLogLines(filtered.join("\n") || "No matching log lines.");
-    if (consoleAutoFollow) output.scrollTop = output.scrollHeight;
+    if (output.classList.contains("is-empty")) {
+        output.classList.remove("is-empty");
+        output.textContent = "";
+    }
+    const span = document.createElement("span");
+    span.className = "log-platform";
+    span.textContent = (output.textContent ? "\n" : "") + line;
+    output.appendChild(span);
+    output.scrollTop = output.scrollHeight;
+    consoleRenderedLogText = null;
 }
+
 async function loadBotLogs() {
     if (logRequestRunning || !activeBotId) return;
-
-    const target = $("#details-content");
-    const output = target.querySelector(".log-output");
     const botId = activeBotId;
-
-    if (!output) return;
+    if (!consoleLogElement()) return;
 
     logRequestRunning = true;
-
     try {
-        const result = await api(
-            `/bots/${encodeURIComponent(botId)}/logs`
-        );
-
+        const result = await api(`/bots/${encodeURIComponent(botId)}/logs`);
         if (activeBotId !== botId || detailMode !== "logs") return;
-
-        const currentOutput = $("#details-content").querySelector(".log-output");
-        if (!currentOutput) return;
-
-        consoleRawLogText = result.logs || "No logs available.";
-        renderFilteredConsoleLogs();
-        updateConsoleStartupProgress(consoleRawLogText);
-
-        const status = $("#log-refresh-status");
-        if (status) {
-            status.textContent = logAutoRefresh ? "AUTO-REFRESH: ON" : "AUTO-REFRESH: PAUSED";
-        }
-        const refreshButton = $("#console-refresh-toggle");
-        if (refreshButton) refreshButton.textContent = logAutoRefresh ? "Pause" : "Resume";
-        const followButton = $("#console-follow-toggle");
-        if (followButton) followButton.textContent = consoleAutoFollow ? "Follow: ON" : "Follow: OFF";
+        renderConsoleLog(result.logs || "");
     } catch (error) {
-        if (activeBotId === botId) {
-            const status = $("#log-refresh-status");
-            if (status) status.textContent = error.message;
+        if (activeBotId === botId && detailMode === "logs" && consoleRenderedLogText === null) {
+            const output = consoleLogElement();
+            if (output) {
+                output.classList.add("is-empty");
+                output.innerHTML = '<span class="cx-placeholder">' + escapeHTML(error.message || "Unable to load logs.") + '</span>';
+            }
         }
     } finally {
         logRequestRunning = false;
@@ -3500,61 +3451,10 @@ async function submitBotTerminalCommand(event) {
 }
 
 let consoleResourceRequestRunning = false;
-const consoleMetricHistory = new Map();
-
-function rememberConsoleMetrics(botId, cpu, memory) {
-    if (!consoleMetricHistory.has(botId)) {
-        consoleMetricHistory.set(botId, { cpu: [], memory: [] });
-    }
-    const history = consoleMetricHistory.get(botId);
-    const timestamp = Date.now();
-    if (cpu !== null) history.cpu.push({ timestamp, value: cpu });
-    if (memory !== null) history.memory.push({ timestamp, value: memory });
-    const cutoff = timestamp - 30 * 60 * 1000;
-    for (const key of ["cpu", "memory"]) {
-        history[key] = history[key].filter(point => point.timestamp >= cutoff).slice(-600);
-    }
-}
-
-function consoleHistorySvg(points, stroke, suffix) {
-    if (!points.length) return '<div class="console-chart-empty">Waiting for live samples…</div>';
-    const values = points.map(point => point.value);
-    const max = Math.max(1, ...values) * 1.15;
-    const coords = values.map((value, index) => {
-        const x = points.length === 1 ? 50 : 4 + (index / (points.length - 1)) * 92;
-        const y = 54 - (value / max) * 46;
-        return x.toFixed(1) + "," + y.toFixed(1);
-    });
-    const last = values[values.length - 1];
-    const lastPoint = coords[coords.length - 1].split(",");
-    return '<svg class="console-history-svg" viewBox="0 0 100 60" role="img" aria-label="Recent values, latest ' +
-        escapeHTML(last.toFixed(2)) + " " + suffix + '">' +
-        '<path d="M4 8 H96 M4 31 H96 M4 54 H96" class="console-chart-gridline"></path>' +
-        '<polyline points="' + coords.join(" ") + '" fill="none" stroke="' + stroke +
-        '" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"></polyline>' +
-        '<circle cx="' + lastPoint[0] + '" cy="' + lastPoint[1] + '" r="1.8" fill="' + stroke + '"></circle></svg>';
-}
-
-function renderConsoleHistory(botId) {
-    const target = $("#console-history-grid");
-    if (!target) return;
-    const history = consoleMetricHistory.get(botId) || { cpu: [], memory: [] };
-    target.innerHTML =
-        '<article class="console-history-card"><div class="console-history-title">CPU usage</div>' +
-        consoleHistorySvg(history.cpu, "#8b5cf6", "%") +
-        '<div class="console-history-legend"><span><i class="legend-purple"></i> Live samples</span><span>' +
-        history.cpu.length + ' points</span></div></article>' +
-        '<article class="console-history-card"><div class="console-history-title">Memory usage</div>' +
-        consoleHistorySvg(history.memory, "#a78bfa", "MiB") +
-        '<div class="console-history-legend"><span><i class="legend-purple"></i> Live samples</span><span>' +
-        history.memory.length + ' points</span></div></article>';
-}
-
 async function loadBotConsoleResources() {
     if (consoleResourceRequestRunning || !activeBotId || detailMode !== "logs") return;
     const botId = activeBotId;
-    const grid = $("#console-resource-grid");
-    if (!grid) return;
+    if (!$("#console-process-status")) return;
     consoleResourceRequestRunning = true;
     try {
         const result = await api("/bots/" + encodeURIComponent(botId) + "/resources");
@@ -3563,46 +3463,30 @@ async function loadBotConsoleResources() {
         const running = resource.running === true;
         const cpu = resource.cpuPercent != null && Number.isFinite(Number(resource.cpuPercent)) ? Number(resource.cpuPercent) : null;
         const memory = resource.memoryMB != null && Number.isFinite(Number(resource.memoryMB)) ? Number(resource.memoryMB) : null;
-        rememberConsoleMetrics(botId, running ? cpu : null, running ? memory : null);
-        const cpuText = running && cpu !== null ? cpu.toFixed(2) + "%" : "--";
-        const memoryText = running && memory !== null ? memory.toFixed(2) + " MiB" : "--";
-        const cpuWidth = cpu === null ? 0 : Math.min(100, Math.max(0, cpu));
-        grid.innerHTML =
-            '<article class="console-metric-card cpu"><div class="console-metric-label"><span class="console-metric-symbol">▦</span> CPU LOAD</div><strong>' + escapeHTML(cpuText) +
-            '</strong><div class="console-metric-track"><div class="console-metric-fill cpu-fill" style="width:' + cpuWidth +
-            '%"></div></div><div class="console-mini-spark cpu-spark"></div></article>' +
-            '<article class="console-metric-card memory"><div class="console-metric-label"><span class="console-metric-symbol">▣</span> MEMORY (RSS)</div><strong>' + escapeHTML(memoryText) +
-            '</strong><small>Resident memory · container limit not reported</small></article>';
-        const processStatus = $("#console-process-status");
-        const displayedStatus = running ? "RUNNING" : String(resource.status || "OFFLINE").toUpperCase();
-        const lifecycleActionActive = processAction.running && processAction.botId === botId;
-        // A late resource response must never overwrite the lifecycle poll's
-        // newer STARTING / STOPPING / RESTARTING state.
-        if (!lifecycleActionActive) {
-            if (processStatus) {
-                processStatus.textContent = "● " + displayedStatus;
-                processStatus.classList.toggle("online", running);
-                processStatus.classList.toggle("offline", !running);
-            }
-            updateConsoleProcessControls(displayedStatus);
+
+        // A late resource response must never overwrite the newer STARTING /
+        // STOPPING / RESTARTING state that the lifecycle action is showing.
+        if (!(processAction.running && processAction.botId === botId)) {
+            setConsoleState(running ? "running" : String(resource.status || "stopped"));
         }
-        const serverName = $("#console-server-name");
-        const serverEntry = $("#console-server-entry");
-        const serverPid = $("#console-server-pid");
-        const serverUptime = $("#console-server-uptime");
+
         const selectedBot = bots.find(item => item.id === botId);
-        if (serverName) serverName.textContent = selectedBot?.name || resource.name || "Bot server";
-        if (serverEntry) serverEntry.textContent = selectedBot?.entry_file || "--";
-        if (serverPid) serverPid.textContent = running && resource.pid != null ? String(resource.pid) : "--";
-        if (serverUptime) serverUptime.textContent = running ? formatUptime(resource.uptimeSeconds) : "--";
-        const updated = $("#console-resource-status");
-        if (updated) updated.textContent = "Updated " + new Date().toLocaleTimeString();
-        renderConsoleHistory(botId);
+        const name = $("#console-server-name");
+        if (name) name.textContent = selectedBot?.name || resource.name || "Server";
+        const meta = $("#console-server-meta");
+        if (meta) {
+            meta.textContent = running
+                ? ["Up " + formatUptime(resource.uptimeSeconds),
+                    cpu !== null ? "CPU " + cpu.toFixed(1) + "%" : null,
+                    memory !== null ? "Memory " + Math.round(memory) + " MB" : null].filter(Boolean).join("  ·  ")
+                : "Not running";
+        }
     } catch (error) {
-        if (activeBotId === botId) {
-            grid.innerHTML = '<div class="console-resource-empty">' + escapeHTML(error.message) + '</div>';
-            const updated = $("#console-resource-status");
-            if (updated) updated.textContent = "Metrics unavailable";
+        const meta = $("#console-server-meta");
+        if (activeBotId === botId && meta) meta.textContent = error.message || "Status unavailable";
+        // Keep the buttons usable from the last known state if live status fails.
+        if (activeBotId === botId && !(processAction.running && processAction.botId === botId)) {
+            setConsoleState(bots.find(item => item.id === botId)?.status || "stopped");
         }
     } finally {
         consoleResourceRequestRunning = false;
@@ -4186,82 +4070,52 @@ async function loadDetails() {
             await loadStartupSettings();
         } else if (detailMode === "logs") {
             const botId = escapeHTML(activeBotId);
+            consoleRenderedLogText = null;
             target.innerHTML = `
-                <div class="console-screen">
-                <header class="console-workspace-header">
-                    <div class="console-workspace-brand"><strong>NEXHOST</strong><span>Control Panel</span></div>
-                    <div class="console-workspace-actions"><span class="console-header-live"><i></i> LIVE MONITORING</span><button type="button" class="console-screen-close" data-close="details-modal" aria-label="Close console">×</button></div>
-                </header>
-                <section class="console-server-overview">
-                    <div class="console-server-identity">
-                        <div class="console-server-title-row">
-                            <h2 id="console-server-name">Loading server...</h2>
-                            <span id="console-process-status" class="console-live-state">CHECKING</span>
+                <div class="console-screen cx" data-state="stopped">
+                    <header class="cx-header">
+                        <div class="cx-heading">
+                            <h2 id="console-server-name">Loading…</h2>
+                            <span id="console-process-status" class="cx-state" role="status">Checking</span>
                         </div>
-                        <div class="console-server-meta">
-                            <span>APPLICATION SERVER</span>
-                            <span>Entry: <strong id="console-server-entry">--</strong></span>
-                            <span>PID: <strong id="console-server-pid">--</strong></span>
-                            <span>Uptime: <strong id="console-server-uptime">--</strong></span>
+                        <button type="button" class="console-screen-close cx-close" data-close="details-modal" aria-label="Close console">×</button>
+                    </header>
+                    <p id="console-server-meta" class="cx-meta">Checking status…</p>
+
+                    <div class="cx-controls" role="group" aria-label="Server controls">
+                        <button type="button" class="cx-btn cx-start" data-action="start" data-id="${botId}" disabled>
+                            <svg class="cx-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor"></path></svg><span class="cx-btn-label">Start</span>
+                        </button>
+                        <button type="button" class="cx-btn cx-restart" data-action="restart" data-id="${botId}" disabled>
+                            <svg class="cx-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"></path></svg><span class="cx-btn-label">Restart</span>
+                        </button>
+                        <button type="button" class="cx-btn cx-stop" data-action="stop" data-id="${botId}" disabled>
+                            <svg class="cx-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"></rect></svg><span class="cx-btn-label">Stop</span>
+                        </button>
+                    </div>
+
+                    <section class="cx-terminal" aria-label="Server console">
+                        <div class="cx-terminal-bar">
+                            <span class="cx-live"><i aria-hidden="true"></i>Live</span>
+                            <div class="cx-terminal-actions">
+                                <button type="button" class="cx-tool" data-log-action="copy">Copy logs</button>
+                                <button type="button" class="cx-tool" data-log-action="clear">Clear</button>
+                            </div>
                         </div>
-                    </div>
-                    <div class="console-process-controls">
-                        <button type="button" class="console-start-btn" data-action="start" data-id="${botId}">▶ Start</button>
-                        <button type="button" class="console-restart-btn" data-action="restart" data-id="${botId}">↻ Restart</button>
-                        <button type="button" class="console-stop-btn" data-action="stop" data-id="${botId}">■ Stop</button>
-                    </div>
-                </section>
-                <section id="console-startup-progress" class="console-startup-progress" aria-live="polite" hidden>
-                    <div class="console-startup-progress-heading">
-                        <div><strong id="console-startup-title">Startup progress</strong><span id="console-startup-detail">Waiting for server activity</span></div>
-                        <span id="console-startup-percent">0%</span>
-                    </div>
-                    <div class="console-startup-track"><span id="console-startup-fill"></span></div>
-                    <ol class="console-startup-steps">
-                        <li data-progress-step="0"><i></i><span>Prepare runtime</span></li>
-                        <li data-progress-step="1"><i></i><span>Install dependencies</span></li>
-                        <li data-progress-step="2"><i></i><span>Launch application</span></li>
-                        <li data-progress-step="3"><i></i><span>Server online</span></li>
-                    </ol>
-                </section>
-                <div class="console-live-grid">
-                <section class="console-terminal-card console-live-output">
-                    <div class="console-terminal-heading">
-                        <span><i class="console-terminal-dot"></i> LIVE CONSOLE</span>
-                        <span id="log-refresh-status">● AUTO-REFRESH: ON</span>
-                        <div class="log-controls">
-                            <button id="console-refresh-toggle" class="small-btn" data-log-action="refresh-toggle" aria-pressed="false">Pause</button>
-                            <button id="console-follow-toggle" class="small-btn" data-log-action="follow-toggle" aria-pressed="true">Follow: ON</button>
-                            <button class="small-btn" data-log-action="copy" title="Copy visible console logs to clipboard">Copy logs</button>
-                            <button class="small-btn" data-log-action="clear">Clear</button>
-                        </div>
-                    </div>
-                    <div class="console-log-tools">
-                        <input id="console-log-search" type="search" placeholder="Search console output…" aria-label="Search console output">
-                        <select id="console-log-level" aria-label="Filter console output">
-                            <option value="all">All output</option>
-                            <option value="errors">Errors</option>
-                            <option value="warnings">Warnings</option>
-                            <option value="platform">Platform events</option>
-                            <option value="application">Application output</option>
-                        </select>
-                    </div>
-                    <pre class="log-output" aria-live="polite">Waiting for server activity...</pre>
-                    <div class="console-stream-status"><i></i> Platform events and application output · Auto-follow enabled</div>
-                </section>
-                <aside class="console-resource-rail">
-                    <div id="console-resource-grid" class="console-metric-grid">
-                        <div class="console-resource-empty">Loading resource data…</div>
-                    </div>
-                </aside>
-                </div>
-                <section class="console-history-section">
-                    <div class="console-history-header"><div><strong>History</strong><span>Resource samples collected during this console session</span></div><span class="console-history-note">SESSION HISTORY</span></div>
-                    <div id="console-history-grid" class="console-history-grid"><div class="console-chart-empty">Collecting resource samples…</div></div>
-                </section>
-                <p id="console-resource-status" class="console-resource-updated">Waiting for resource data…</p>
+                        <pre class="log-output cx-log is-empty" role="log" aria-live="off" aria-label="Server console output" tabindex="0"><span class="cx-placeholder">Loading console output…</span></pre>
+                    </section>
                 </div>
             `;
+
+            // Show what is already known straight away; the status request refines it.
+            const knownBot = bots.find(item => item.id === activeBotId);
+            const knownName = $("#console-server-name");
+            if (knownName && knownBot) knownName.textContent = knownBot.name;
+            if (processAction.running && processAction.botId === activeBotId) {
+                setConsoleState({ start: "starting", stop: "stopping", restart: "restarting" }[processAction.action], processAction.action);
+            } else {
+                setConsoleState(knownBot?.status || "stopped");
+            }
 
             await Promise.all([
                 loadBotLogs(),
@@ -4549,20 +4403,6 @@ document.addEventListener("submit", async event => {
         notify(error.message || "Unable to save GitHub branch.", "error");
     } finally {
         saveButton.disabled = false;
-    }
-});
-
-document.addEventListener("input", event => {
-    if (event.target.id === "console-log-search") {
-        consoleLogQuery = event.target.value || "";
-        renderFilteredConsoleLogs();
-    }
-});
-
-document.addEventListener("change", event => {
-    if (event.target.id === "console-log-level") {
-        consoleLogLevel = event.target.value || "all";
-        renderFilteredConsoleLogs();
     }
 });
 
@@ -4867,41 +4707,25 @@ document.addEventListener("click", async event => {
     if (logAction) {
         const action = logAction.dataset.logAction;
 
-        if (action === "refresh-toggle") {
-            logAutoRefresh = !logAutoRefresh;
-            logAction.textContent = logAutoRefresh ? "Pause" : "Resume";
-            logAction.setAttribute("aria-pressed", String(!logAutoRefresh));
-            const status = $("#log-refresh-status");
-            if (status) status.textContent = logAutoRefresh ? "AUTO-REFRESH: ON" : "AUTO-REFRESH: PAUSED";
-            if (logAutoRefresh) loadBotLogs();
-        } else if (action === "follow-toggle") {
-            consoleAutoFollow = !consoleAutoFollow;
-            logAction.textContent = consoleAutoFollow ? "Follow: ON" : "Follow: OFF";
-            logAction.setAttribute("aria-pressed", String(consoleAutoFollow));
-            if (consoleAutoFollow) {
-                const output = $("#details-content").querySelector(".log-output");
-                if (output) output.scrollTop = output.scrollHeight;
-            }
-        } else if (action === "copy") {
-            await copyConsoleOutput($("#details-content").querySelector(".log-output"));
+        if (action === "copy") {
+            await copyConsoleOutput(consoleLogElement());
         } else if (action === "clear") {
-            logRequestRunning = true;
+            if (logAction.disabled) return;
             logAction.disabled = true;
+            logRequestRunning = true;
             try {
                 await api(`/bots/${encodeURIComponent(activeBotId)}/logs`, { method: "DELETE" });
-                const output = $("#details-content").querySelector(".log-output");
-                consoleRawLogText = "";
-                if (output) output.textContent = "";
-                const status = $("#log-refresh-status");
-                if (status) status.textContent = "LOGS CLEARED";
-                notify("Console logs cleared.");
+                consoleRenderedLogText = null;
+                renderConsoleLog("");
+                notify("Console logs cleared.", "success");
             } catch (error) {
-                notify(error.message || "Unable to clear console logs.");
+                notify(error.message || "Unable to clear console logs.", "error");
             } finally {
                 logRequestRunning = false;
                 logAction.disabled = false;
             }
         }
+        return;
     }
 
     const action = event.target.closest("[data-action]");
@@ -5204,6 +5028,13 @@ setInterval(() => {
 }, 60000);
 
 
+// The console log is always live: no pausing, refreshed while the console is open.
+setInterval(() => {
+    if (document.hidden || !token || detailMode !== "logs") return;
+    if ($("#details-modal").classList.contains("hidden")) return;
+    loadBotLogs();
+}, 1500);
+
 setInterval(() => {
     if (token && !$("#dashboard").classList.contains("hidden")) {
         loadResources();
@@ -5212,7 +5043,6 @@ setInterval(() => {
             !$("#details-modal").classList.contains("hidden") &&
             detailMode === "logs"
         ) {
-            if (logAutoRefresh) loadBotLogs();
             loadBotConsoleResources();
         }
     }
