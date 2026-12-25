@@ -287,7 +287,7 @@ function showAuthPanel(panel) {
     $("#forgot-password-form").classList.toggle("hidden", !forgot);
     $("#reset-password-form").classList.toggle("hidden", !reset);
     $("#verify-email-form").classList.toggle("hidden", !verify);
-    $("#oauth-options").classList.toggle("hidden", !login || authMode !== "login");
+    $("#oauth-options").classList.toggle("hidden", !login);
 }
 
 function setAuthMode(mode) {
@@ -310,6 +310,12 @@ function setAuthMode(mode) {
     $("#auth-password-confirm").required = registering;
     $("#auth-password").autocomplete = registering ? "new-password" : "current-password";
     $("#forgot-password-link").classList.toggle("hidden", registering);
+    $("#oauth-divider-label").textContent = registering ? "OR SIGN UP WITH" : "OR CONTINUE WITH";
+    document.querySelectorAll("[data-oauth-label]").forEach(label => {
+        const provider = label.dataset.oauthLabel;
+        label.textContent = (registering ? "Sign up with " : "Continue with ") + provider;
+        label.closest("a")?.setAttribute("aria-label", label.textContent);
+    });
     $("#auth-submit").innerHTML = registering ? 'Create account <span>→</span>' : 'Sign in <span>→</span>';
     $("#auth-error").textContent = "";
     updateAuthSupportButton(null);
