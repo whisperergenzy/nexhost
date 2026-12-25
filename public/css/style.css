@@ -5595,3 +5595,7 @@ html.reduce-motion *::after {
 #petal-canvas{position:fixed;inset:0;width:100vw;height:100vh;z-index:40;pointer-events:none}
 #petal-canvas[hidden]{display:none}
 @media print{#petal-canvas{display:none}}
+
+.settings-hint{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0 0;padding:10px 12px;border-radius:10px;border:1px solid var(--border,rgba(148,163,184,.35));background:rgba(167,139,250,.12);font-size:.88rem}
+.settings-hint[hidden]{display:none}
+.settings-hint-action{min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer}

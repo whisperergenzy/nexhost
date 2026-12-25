@@ -1,4 +1,4 @@
-/* NEXHOST drifting petals: a soft, decorative blossom fall drawn on one
+/* NEXHOST drifting petals: a soft, decorative fall of blossom petals and small leaves drawn on one
  * fixed canvas. It never takes pointer input, is hidden from assistive
  * technology, pauses while the tab is hidden. It follows only the in-app
  * Settings (Falling Petals / Reduce Animations), not the device's motion flag. Control it with window.NexhostPetals.set(true|false). */
@@ -9,6 +9,11 @@
         dark: ["#ffd9e4", "#ffc2d6", "#fff0f5", "#ffb3cb", "#ffe6ee"],
         light: ["#f48fb1", "#f06292", "#ec7fa6", "#f8a5c2", "#e75f93"]
     };
+    const LEAVES = {
+        dark: ["#9ad99a", "#b4e6a8", "#7cc987", "#c4eeb4"],
+        light: ["#4caf6a", "#66bb6a", "#7cc47f", "#3f9d5e"]
+    };
+    const LEAF_SHARE = 0.32;
 
     let canvas = null;
     let ctx = null;
@@ -45,7 +50,8 @@
             flip: random(0, Math.PI * 2),
             flipSpeed: random(0.8, 2.2),
             alpha: random(0.45, 0.85),
-            color: Math.floor(random(0, 5))
+            color: Math.floor(random(0, 5)),
+            leaf: Math.random() < LEAF_SHARE
         };
     }
 
@@ -66,7 +72,34 @@
         build();
     }
 
+    function drawLeaf(p, colors) {
+        const r = p.size * 1.15;
+        const squash = Math.max(0.3, Math.abs(Math.cos(p.flip)));
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rotation);
+        ctx.scale(squash, 1);
+        ctx.globalAlpha = Math.min(0.95, Math.max(0.7, p.alpha + 0.2));
+        const green = (colors === PALETTES.dark ? LEAVES.dark : LEAVES.light)[p.color % 4];
+        ctx.fillStyle = green;
+        ctx.beginPath();
+        ctx.moveTo(0, r * 1.15);
+        ctx.bezierCurveTo(r * 0.85, r * 0.5, r * 0.8, -r * 0.6, 0, -r * 1.15);
+        ctx.bezierCurveTo(-r * 0.8, -r * 0.6, -r * 0.85, r * 0.5, 0, r * 1.15);
+        ctx.fill();
+        // midrib
+        ctx.globalAlpha *= 0.55;
+        ctx.strokeStyle = colors === PALETTES.dark ? "#2f6b3f" : "#2e7d4a";
+        ctx.lineWidth = Math.max(0.6, r * 0.09);
+        ctx.beginPath();
+        ctx.moveTo(0, r * 1.0);
+        ctx.lineTo(0, -r * 0.95);
+        ctx.stroke();
+        ctx.restore();
+    }
+
     function drawPetal(p, colors) {
+        if (p.leaf) { drawLeaf(p, colors); return; }
         const r = p.size;
         const squash = Math.max(0.28, Math.abs(Math.cos(p.flip)));
         ctx.save();

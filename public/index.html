@@ -12,7 +12,7 @@
     <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application Hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261225-petals-any-device">
+    <link rel="stylesheet" href="/css/style.css?v=20261225-leaves">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -38,9 +38,9 @@
             }, 15000);
         });
     </script>
-    <script src="/js/petals.js?v=20261225-petals-any-device" defer></script>
-    <script src="/js/app.js?v=20261225-petals-any-device" defer></script>
-    <script src="/js/git-deployments.js?v=20261225-petals-any-device" defer></script>
+    <script src="/js/petals.js?v=20261225-leaves" defer></script>
+    <script src="/js/app.js?v=20261225-leaves" defer></script>
+    <script src="/js/git-deployments.js?v=20261225-leaves" defer></script>
     <script>
         // Register the root-scoped PWA worker. The worker only caches public
         // static assets and never intercepts API or authenticated data.
@@ -736,7 +736,11 @@
                     <div class="panel settings-item">
                         <div>
                             <strong>Falling Petals</strong>
-                            <p class="muted">Show a gentle drift of blossom petals across the site. Works on every device; switched off only when Reduce Animations is on.</p>
+                            <p class="muted">Show a gentle drift of blossom petals and leaves across the site. Works on every device.</p>
+                            <p class="settings-hint" id="petals-hint" hidden>
+                                <span>Paused because <strong>Reduce Animations</strong> is on.</span>
+                                <button type="button" class="settings-hint-action" id="petals-hint-action">Turn off Reduce Animations</button>
+                            </p>
                         </div>
                         <label class="settings-switch">
                             <input type="checkbox" id="petals-toggle" checked>

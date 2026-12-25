@@ -691,6 +691,8 @@ function applySettings() {
     document.documentElement.classList.toggle("reduce-motion", currentSettings.reducedMotion);
     // Falling petals are decorative motion, so "Reduce Animations" switches them off too.
     window.NexhostPetals?.set(currentSettings.petals && !currentSettings.reducedMotion);
+    const petalsHint = $("#petals-hint");
+    if (petalsHint) petalsHint.hidden = !(currentSettings.petals && currentSettings.reducedMotion);
 
     const healthPanel = $("#hosting-health-summary");
     const historyPanel = $("#resource-history-panel");
@@ -4965,13 +4967,24 @@ $("#compact-layout-toggle").addEventListener("change", event => {
 $("#petals-toggle").addEventListener("change", event => {
     currentSettings.petals = event.target.checked;
     applySettings();
-    showSettingsFeedback("Falling petals " + (event.target.checked ? "on" : "off") + ". Save to keep it.");
+    showSettingsFeedback(event.target.checked && currentSettings.reducedMotion
+        ? "Petals are on but paused while Reduce Animations is on."
+        : "Falling petals " + (event.target.checked ? "on" : "off") + ". Save to keep it.");
 });
 
 $("#reduced-motion-toggle").addEventListener("change", event => {
     currentSettings.reducedMotion = event.target.checked;
     applySettings();
-    showSettingsFeedback("Motion preference updated. Save to keep it.");
+    showSettingsFeedback(event.target.checked && currentSettings.petals
+        ? "Reduce Animations is on, so falling petals are paused. Save to keep it."
+        : "Motion preference updated. Save to keep it.");
+});
+
+$("#petals-hint-action").addEventListener("click", () => {
+    currentSettings.reducedMotion = false;
+    $("#reduced-motion-toggle").checked = false;
+    applySettings();
+    showSettingsFeedback("Reduce Animations is off, petals are back. Save to keep it.");
 });
 
 $("#notify-server-toggle").addEventListener("change", event => {
