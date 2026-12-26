@@ -107,7 +107,7 @@ async function getInstallation(serverId, ownerId) {
     const events = await query(`
         SELECT id, level, phase, message, progress, created_at
         FROM server_installation_events
-        WHERE server_id = $1
+        WHERE server_id = $1 AND phase <> 'console-clear'
         ORDER BY created_at ASC, id ASC
     `, [serverId]);
     return { server, events: events.rows };
