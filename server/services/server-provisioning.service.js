@@ -58,7 +58,7 @@ async function listServers(ownerId) {
                     WHERE sub.owner_id = s.owner_id AND sub.status IN ('trialing','active')
                       AND sub.starts_at <= CURRENT_TIMESTAMP
                       AND (sub.ends_at IS NULL OR sub.ends_at > CURRENT_TIMESTAMP)
-                    ORDER BY sub.starts_at DESC, sub.created_at DESC LIMIT 1), 536870912)
+                    ORDER BY sub.starts_at DESC, sub.created_at DESC LIMIT 1), 1073741824)
                  + COALESCE((SELECT SUM(addon.storage_gb)::bigint * 1073741824
                     FROM server_subscriptions ss2
                     JOIN server_storage_addons addon ON addon.subscription_id = ss2.id

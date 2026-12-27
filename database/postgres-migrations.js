@@ -1168,6 +1168,42 @@ const MIGRATIONS = [
             `);
         }
     },
+    {
+        version: 38,
+        name: "align server capacities with common hosting tiers",
+        async up(client) {
+            // Free: 1 GB storage, one running server. Paid levels move to the
+            // RAM-heavier 1 vCPU/2 GB, 2 vCPU/4 GB, 4 vCPU/8 GB shape that other
+            // hosting platforms sell. Prices are intentionally unchanged.
+            await client.query(`
+                UPDATE payment_plans
+                   SET storage_limit_bytes = 1073741824,
+                       running_server_limit = 1,
+                       updated_at = CURRENT_TIMESTAMP
+                 WHERE id = 'free-testing';
+
+                UPDATE payment_plans SET features = features || '{"cpu_limit": 1, "memory_limit_mb": 2048}'::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = 'premium-starter';
+                UPDATE payment_plans SET features = features || '{"cpu_limit": 2, "memory_limit_mb": 4096}'::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = 'premium-growth';
+                UPDATE payment_plans SET features = features || '{"cpu_limit": 4, "memory_limit_mb": 8192}'::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = 'premium-professional';
+
+                UPDATE server_products
+                   SET memory_mb = 2048,
+                       description = 'Entry-level Premium server for small bots and lightweight applications. Includes 1 vCPU, 2 GB RAM and 10 GB storage.',
+                       updated_at = CURRENT_TIMESTAMP
+                 WHERE id = 'premium-server-starter';
+                UPDATE server_products
+                   SET memory_mb = 4096,
+                       description = 'For growing applications that need more processing power. Includes 2 vCPU, 4 GB RAM and 20 GB storage.',
+                       updated_at = CURRENT_TIMESTAMP
+                 WHERE id = 'premium-server-level-2';
+                UPDATE server_products
+                   SET memory_mb = 8192,
+                       description = 'For demanding applications that need higher capacity. Includes 4 vCPU, 8 GB RAM and 40 GB storage.',
+                       updated_at = CURRENT_TIMESTAMP
+                 WHERE id = 'premium-server-level-3';
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {

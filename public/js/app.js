@@ -1611,7 +1611,7 @@ function renderBilling() {
             const end = billingSubscription.ends_at ? new Date(billingSubscription.ends_at).toLocaleDateString() : "No expiry date";
             subscriptionDetail.textContent = "Plan period: " + end;
         } else {
-            subscriptionDetail.textContent = "You are on the Free Testing tier: up to 2 servers, 2 running servers, 0.5 vCPU and 512 MB RAM per server.";
+            subscriptionDetail.textContent = "You are on the Free Testing tier: up to 2 servers, 1 running server at a time, 0.5 vCPU and 512 MB RAM per server, and 1 GB storage.";
         }
     }
     if (subscriptionStatus) {
