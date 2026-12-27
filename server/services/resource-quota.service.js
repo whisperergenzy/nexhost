@@ -21,7 +21,7 @@ function quotaError(code, message) {
 }
 
 function resolveEntitlementLimits(entitlement, fallbackLimits) {
-    if (!entitlement) return { ...fallbackLimits, botsPerAccount: 2, runningPerAccount: 2, storageLimitBytes: 536870912, planId: null, planName: "Free", cpuLimit: 0.5, memoryLimitMb: 512 };
+    if (!entitlement) return { ...fallbackLimits, botsPerAccount: 2, runningPerAccount: 1, storageLimitBytes: 1073741824, planId: null, planName: "Free", cpuLimit: 0.25, memoryLimitMb: 256 };
     if (entitlement.subscription_inactive) {
         return {
             botsPerAccount: 0,
@@ -173,8 +173,8 @@ async function getRuntimeResourceLimits(ownerId, botId = null) {
     const features=result.rows[0]?.features||{};
     const cpu=Number(features.cpu_limit),memory=Number(features.memory_limit_mb);
     return {
-        cpuLimit:Number.isFinite(cpu)&&cpu>=0.1&&cpu<=64?String(cpu):(result.rowCount?"1":"0.5"),
-        memoryLimit:Number.isSafeInteger(memory)&&memory>=64&&memory<=65536?`${memory}m`:(result.rowCount?"1024m":"512m")
+        cpuLimit:Number.isFinite(cpu)&&cpu>=0.1&&cpu<=64?String(cpu):(result.rowCount?"1":"0.25"),
+        memoryLimit:Number.isSafeInteger(memory)&&memory>=64&&memory<=65536?`${memory}m`:(result.rowCount?"1024m":"256m")
     };
 }
 

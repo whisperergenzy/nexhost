@@ -68,13 +68,13 @@ test("quota limits reject zero, fractional, and excessively large values", () =>
     }
 });
 
-test("accounts without a subscription receive the two-server free allowance", () => {
+test("accounts without a subscription get two servers, one running at a time, 1 GB storage", () => {
     const limits = resolveEntitlementLimits(null, { botsPerAccount: 5, runningPerAccount: 3, runningPlatform: 100 });
     assert.equal(limits.botsPerAccount, 2);
-    assert.equal(limits.runningPerAccount, 2);
-    assert.equal(limits.cpuLimit, 0.5);
-    assert.equal(limits.memoryLimitMb, 512);
-    assert.equal(limits.storageLimitBytes, 536870912);
+    assert.equal(limits.runningPerAccount, 1);
+    assert.equal(limits.cpuLimit, 0.25);
+    assert.equal(limits.memoryLimitMb, 256);
+    assert.equal(limits.storageLimitBytes, 1073741824);
 });
 
 test("plan entitlements expose CPU and memory caps", () => {

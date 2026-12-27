@@ -193,20 +193,30 @@ async function status(req, res) {
     }
 }
 
+const CONSOLE_CLEAR_PHASE = "console-clear";
+
 async function clearLogs(req, res) {
     try {
         if (typeof manager.clearBotLogs !== "function") {
             return res.status(501).json({ success: false, message: "Log clearing is not supported by this runtime." });
         }
         await manager.clearBotLogs(req.params.id, req.user.id);
-        // Platform lines in the console come from these rows, so they must be
-        // cleared too or they reappear on the next refresh. Installation history
-        // (rows tied to a provisioning job) is kept.
+        // The console shows platform events too (install, deployment, start/stop
+        // lines), including ones tied to a provisioning job, so deleting only some
+        // rows let the rest come straight back. Instead leave a "cleared here"
+        // marker: the console shows only what happens after the newest marker,
+        // while installation history stays intact elsewhere.
         await query(
             `DELETE FROM server_installation_events e
              USING servers s
-             WHERE e.server_id = s.id AND s.id = $1 AND s.owner_id = $2 AND e.job_id IS NULL`,
-            [req.params.id, req.user.id]
+             WHERE e.server_id = s.id AND s.id = $1 AND s.owner_id = $2 AND e.phase = $3`,
+            [req.params.id, req.user.id, CONSOLE_CLEAR_PHASE]
+        );
+        await query(
+            `INSERT INTO server_installation_events (server_id, phase, message, level)
+             SELECT s.id, $3, 'Console cleared.', 'info'
+             FROM servers s WHERE s.id = $1 AND s.owner_id = $2`,
+            [req.params.id, req.user.id, CONSOLE_CLEAR_PHASE]
         );
         return res.json({ success: true, message: "Console logs cleared." });
     } catch (error) {
@@ -225,9 +235,14 @@ async function logs(req, res) {
              FROM server_installation_events e
              JOIN servers s ON s.id = e.server_id
              WHERE e.server_id = $1 AND s.owner_id = $2
+               AND e.phase <> $3
+               AND e.id > COALESCE((
+                   SELECT MAX(c.id) FROM server_installation_events c
+                   WHERE c.server_id = e.server_id AND c.phase = $3
+               ), 0)
              ORDER BY e.id DESC
              LIMIT 100`,
-            [req.params.id, req.user.id]
+            [req.params.id, req.user.id, CONSOLE_CLEAR_PHASE]
         );
         const platformLines = events.rows.reverse().map(event => {
             const timestamp = new Date(event.created_at).toLocaleTimeString();
