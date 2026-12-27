@@ -14,9 +14,13 @@ const serverRoutes = require("./routes/server.routes");
 const resourceHistoryRoutes = require("./routes/resource-history.routes");
 const dashboardRoutes = require("./routes/dashboard.routes");
 const billingRoutes = require("./routes/billing.routes");
+const webhookRoutes = require("./routes/webhook.routes");
 
 app.disable("x-powered-by");
 app.use(helmet());
+// Webhooks need the raw request body for signature verification, so they are
+// mounted before the global JSON parser.
+app.use("/api/webhooks", webhookRoutes);
 app.use(express.json({ limit: "1mb" }));
 app.use("/api", apiLimiter);
 app.use(express.static(path.resolve(__dirname, "../public")));

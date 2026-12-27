@@ -27,6 +27,9 @@ function extractZip(buffer, destination, options = {}) {
             let fileCount = 0;
             let totalSize = 0;
             let settled = false;
+            let skippedCount = 0;
+            let matchedCount = 0;
+            const MAX_SKIPPED_ENTRIES = 100000;
 
             const entries = new Map();
     let stripRootName = null;
@@ -81,6 +84,14 @@ function extractZip(buffer, destination, options = {}) {
 
             zipfile.on("end", () => {
                 if (settled) return;
+
+                if (options.subfolder && matchedCount === 0) {
+                    settled = true;
+                    try { zipfile.close(); } catch {}
+                    return reject(new Error(
+                        `The folder "${options.subfolder}" does not exist at this commit.`
+                    ));
+                }
 
                 settled = true;
 
@@ -139,6 +150,32 @@ function extractZip(buffer, destination, options = {}) {
                         relativePath = segments.slice(1).join("/");
                     }
 
+                    // Optional repository subfolder: only files below it are
+                    // extracted, and the folder becomes the extraction root.
+                    if (options.subfolder && relativePath) {
+                        const prefix = options.subfolder + "/";
+                        if (relativePath === options.subfolder) {
+                            if (!isDirectory) {
+                                throw new Error(`The folder "${options.subfolder}" is a file, not a directory.`);
+                            }
+                            matchedCount++;
+                            fileCount--;
+                            zipfile.readEntry();
+                            return;
+                        }
+                        if (!relativePath.startsWith(prefix)) {
+                            fileCount--;
+                            skippedCount++;
+                            if (skippedCount > MAX_SKIPPED_ENTRIES) {
+                                throw new Error("Repository archive contains too many entries.");
+                            }
+                            zipfile.readEntry();
+                            return;
+                        }
+                        relativePath = relativePath.slice(prefix.length);
+                        matchedCount++;
+                    }
+
                     const target = path.resolve(destination, relativePath);
                     const relative = path.relative(destination, target);
 
@@ -190,6 +227,10 @@ function extractZip(buffer, destination, options = {}) {
                     }
 
                     registerEntry(relativePath, isDirectory);
+
+                    if (!isDirectory && Array.isArray(options.collectFiles)) {
+                        options.collectFiles.push(relativePath);
+                    }
 
                     if (isDirectory) {
                         await fs.promises.mkdir(target, {
@@ -548,5 +589,6 @@ async function restoreBotArchive(bot, buffer, options = {}) {
 
 module.exports = {
     uploadBotArchive,
-    restoreBotArchive
+    restoreBotArchive,
+    extractZip
 };

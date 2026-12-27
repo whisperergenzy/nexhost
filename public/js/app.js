@@ -12,12 +12,10 @@ let authMode = "login";
 let pendingVerificationEmail = "";
 let activeBotId = null;
 let detailMode = "logs";
-let logAutoRefresh = true;
+let detailModeHistory = [];
 let logRequestRunning = false;
-let consoleAutoFollow = true;
-let consoleLogQuery = "";
-let consoleLogLevel = "all";
-let consoleRawLogText = "";
+// The server log text last drawn in the console; used to skip redundant redraws.
+let consoleRenderedLogText = null;
 let toastTimer;
 
 const $ = selector => document.querySelector(selector);
@@ -40,6 +38,10 @@ function notify(message, type = "success", category = "general") {
     }[category];
     if (notificationPreference && currentSettings[notificationPreference] === false) return;
     const toast = $("#toast");
+    if (!toast) {
+        console.error("[NEXHOST NOTIFICATION]", message);
+        return;
+    }
     const isSuccess = type === "success";
     const isInfo = type === "info";
     const toastType = isSuccess ? "toast-success" : isInfo ? "toast-info" : "toast-error";
@@ -60,6 +62,10 @@ function notify(message, type = "success", category = "general") {
 
 function notifyPersistent(message) {
     const toast = $("#toast");
+    if (!toast) {
+        console.error("[NEXHOST NOTIFICATION]", message);
+        return;
+    }
     toast.className = "toast toast-error toast-persistent";
     toast.innerHTML = '<span class="toast-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 7v6m0 4h.01"/><circle cx="12" cy="12" r="9"/></svg></span><span class="toast-message"></span><button class="toast-dismiss" id="toast-dismiss" type="button" aria-label="Dismiss notification" title="Dismiss">×</button>';
     toast.querySelector(".toast-message").textContent = message;
@@ -161,7 +167,7 @@ async function showDashboard() {
         renderAccount();
 
         const savedView = localStorage.getItem("nexhost_current_view");
-        const allowedViews = ["overview", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
+        const allowedViews = ["overview", "notifications", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
         const initialView =
             allowedViews.includes(savedView) &&
             (savedView !== "owner" || currentUser.role === "admin")
@@ -180,7 +186,7 @@ async function showDashboard() {
         if (savedWorkspace) {
             fileManagerPath = typeof savedWorkspace.fileManagerPath === "string" ? savedWorkspace.fileManagerPath : "";
             editingFilePath = typeof savedWorkspace.editingFilePath === "string" ? savedWorkspace.editingFilePath : "";
-            if (["logs", "terminal", "files", "deployments", "environment"].includes(savedWorkspace.detailMode)) {
+            if (["overview", "logs", "terminal", "files", "startup", "deployments"].includes(savedWorkspace.detailMode)) {
                 detailMode = savedWorkspace.detailMode;
             }
         }
@@ -197,6 +203,9 @@ async function showDashboard() {
         if (restoreBotId) {
             try {
                 await openDetails(restoreBotId, detailMode);
+                detailModeHistory = Array.isArray(savedWorkspace.detailModeHistory)
+                    ? savedWorkspace.detailModeHistory.filter(mode => ["overview", "logs", "terminal", "files", "startup", "deployments"].includes(mode)).slice(-20)
+                    : [];
                 if (detailMode === "files" && editingFilePath) {
                     await openFileEditor(editingFilePath);
                 }
@@ -278,7 +287,7 @@ function showAuthPanel(panel) {
     $("#forgot-password-form").classList.toggle("hidden", !forgot);
     $("#reset-password-form").classList.toggle("hidden", !reset);
     $("#verify-email-form").classList.toggle("hidden", !verify);
-    $("#oauth-options").classList.toggle("hidden", !login || authMode !== "login");
+    $("#oauth-options").classList.toggle("hidden", !login);
 }
 
 function setAuthMode(mode) {
@@ -301,6 +310,12 @@ function setAuthMode(mode) {
     $("#auth-password-confirm").required = registering;
     $("#auth-password").autocomplete = registering ? "new-password" : "current-password";
     $("#forgot-password-link").classList.toggle("hidden", registering);
+    $("#oauth-divider-label").textContent = registering ? "OR SIGN UP WITH" : "OR CONTINUE WITH";
+    document.querySelectorAll("[data-oauth-label]").forEach(label => {
+        const provider = label.dataset.oauthLabel;
+        label.textContent = (registering ? "Sign up with " : "Continue with ") + provider;
+        label.closest("a")?.setAttribute("aria-label", label.textContent);
+    });
     $("#auth-submit").innerHTML = registering ? 'Create account <span>→</span>' : 'Sign in <span>→</span>';
     $("#auth-error").textContent = "";
     updateAuthSupportButton(null);
@@ -635,6 +650,7 @@ const DEFAULT_SETTINGS = {
     resourceHistory: true,
     compactLayout: false,
     reducedMotion: false,
+    petals: true,
     notifyServer: true,
     notifyDeployment: true,
     notifyResource: true
@@ -653,12 +669,13 @@ function loadSavedSettings() {
             const parsed = JSON.parse(stored);
 
             savedSettings = {
-                theme: parsed.theme === "light" ? "light" : "dark",
+                theme: ["light", "system"].includes(parsed.theme) ? parsed.theme : "dark",
                 resources: parsed.resources !== false,
                 hostingHealth: parsed.hostingHealth !== false,
                 resourceHistory: parsed.resourceHistory !== false,
                 compactLayout: parsed.compactLayout === true,
                 reducedMotion: parsed.reducedMotion === true,
+                petals: parsed.petals !== false,
                 notifyServer: parsed.notifyServer !== false,
                 notifyDeployment: parsed.notifyDeployment !== false,
                 notifyResource: parsed.notifyResource !== false
@@ -673,11 +690,30 @@ function loadSavedSettings() {
     applySettings();
 }
 
+const systemThemeQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
+
+function effectiveTheme(choice) {
+    if (choice === "system") return systemThemeQuery && systemThemeQuery.matches ? "light" : "dark";
+    return choice === "light" ? "light" : "dark";
+}
+
+const followSystemTheme = () => { if (currentSettings && currentSettings.theme === "system") applySettings(); };
+if (systemThemeQuery) {
+    if (systemThemeQuery.addEventListener) systemThemeQuery.addEventListener("change", followSystemTheme);
+    else if (systemThemeQuery.addListener) systemThemeQuery.addListener(followSystemTheme);
+}
+
 function applySettings() {
-    document.documentElement.dataset.theme = currentSettings.theme;
-    document.documentElement.style.colorScheme = currentSettings.theme;
+    const theme = effectiveTheme(currentSettings.theme);
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f4f7fb" : "#0b0f14");
     document.body.classList.toggle("compact-dashboard", currentSettings.compactLayout);
     document.documentElement.classList.toggle("reduce-motion", currentSettings.reducedMotion);
+    // Falling petals are decorative motion, so "Reduce Animations" switches them off too.
+    window.NexhostPetals?.set(currentSettings.petals && !currentSettings.reducedMotion);
+    const petalsHint = $("#petals-hint");
+    if (petalsHint) petalsHint.hidden = !(currentSettings.petals && currentSettings.reducedMotion);
 
     const healthPanel = $("#hosting-health-summary");
     const historyPanel = $("#resource-history-panel");
@@ -704,6 +740,7 @@ function renderSettings() {
     $("#resource-history-toggle").checked = currentSettings.resourceHistory;
     $("#compact-layout-toggle").checked = currentSettings.compactLayout;
     $("#reduced-motion-toggle").checked = currentSettings.reducedMotion;
+    $("#petals-toggle").checked = currentSettings.petals;
     $("#notify-server-toggle").checked = currentSettings.notifyServer;
     $("#notify-deployment-toggle").checked = currentSettings.notifyDeployment;
     $("#notify-resource-toggle").checked = currentSettings.notifyResource;
@@ -881,11 +918,68 @@ $("#command-palette")?.addEventListener("click", event => {
 });
 
 
-function switchView(view) {
-    const allowedViews = ["overview", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
+function getNexhostNavigationState() {
+    const detailsOpen = !$("#details-modal")?.classList.contains("hidden");
+    return {
+        nexhostNavigation: true,
+        view: localStorage.getItem("nexhost_current_view") || "overview",
+        botId: detailsOpen ? activeBotId : null,
+        detailsOpen,
+        detailMode,
+        detailModeHistory: detailModeHistory.slice(-20),
+        fileManagerPath,
+        editingFilePath
+    };
+}
+
+function pushNexhostNavigationState() {
+    try {
+        const currentState = getNexhostNavigationState();
+        if (!window.history.state?.nexhostNavigation) {
+            window.history.replaceState(currentState, "", window.location.href);
+        }
+        window.history.pushState(currentState, "", window.location.href);
+    } catch (_) {}
+}
+
+async function restoreNexhostNavigationState(state) {
+    if (!state?.nexhostNavigation) return;
+    const allowedViews = ["overview", "notifications", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
+    const view = allowedViews.includes(state.view) ? state.view : "overview";
+    switchView(view);
+    if (state.detailsOpen && typeof state.botId === "string" && bots.some(bot => bot.id === state.botId)) {
+        fileManagerPath = typeof state.fileManagerPath === "string" ? state.fileManagerPath : "";
+        editingFilePath = typeof state.editingFilePath === "string" ? state.editingFilePath : "";
+        const mode = ["overview", "logs", "terminal", "files", "startup", "deployments"].includes(state.detailMode) ? state.detailMode : "overview";
+        await openDetails(state.botId, mode, { skipHistory: true });
+        detailModeHistory = Array.isArray(state.detailModeHistory)
+            ? state.detailModeHistory.filter(item => ["overview", "logs", "terminal", "files", "startup", "deployments"].includes(item)).slice(-20)
+            : [];
+        if (mode === "files" && editingFilePath) await openFileEditor(editingFilePath);
+    } else {
+        $("#details-modal")?.classList.add("hidden");
+        detailModeHistory = [];
+    }
+}
+
+window.addEventListener("popstate", event => {
+    if (event.state?.nexhostNavigation) {
+        restoreNexhostNavigationState(event.state).catch(error => {
+            console.error("[NAVIGATION] Unable to restore previous page:", error);
+        });
+    } else {
+        $("#details-modal")?.classList.add("hidden");
+        const savedView = localStorage.getItem("nexhost_current_view") || "overview";
+        switchView(savedView);
+    }
+});
+
+function switchView(view, options = {}) {
+    const allowedViews = ["overview", "notifications", "bots", "deployments", "server-hosting", "vps", "databases", "storage", "domains", "billing", "account", "settings", "help", "owner"];
 
     if (!allowedViews.includes(view)) view = "overview";
     if (view === "owner" && currentUser?.role !== "admin") view = "overview";
+    if (options.pushHistory) pushNexhostNavigationState();
 
     const targetView = $(`#view-${view}`);
     if (!targetView) view = "overview";
@@ -906,9 +1000,10 @@ function switchView(view) {
 
     const titles = {
         overview: "Dashboard",
+        notifications: "Notifications",
         bots: "My Servers",
         deployments: "Deployments",
-        "server-hosting": "Server Hosting",
+        "server-hosting": "Create a Server",
         vps: "VPS Hosting",
         databases: "Managed Databases",
         storage: "Cloud Storage",
@@ -922,6 +1017,7 @@ function switchView(view) {
 
     $("#page-title").textContent = titles[view] || "Overview";
 
+    if (view === "notifications") loadNotifications();
     if (view === "deployments") loadAllDeployments();
     if (view === "billing") loadBilling();
     if (view === "server-hosting") loadServerBilling().catch(error => {
@@ -1018,6 +1114,48 @@ function statusBadge(status) {
     return `<span class="status ${escapeHTML(status)}">${escapeHTML(status)}</span>`;
 }
 
+const OV_EMPTY_ICONS = {
+    server: "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01",
+    chart: "M4 19V5M4 19h16M8 15l3-4 3 2 4-6",
+    activity: "M3 12h4l3-8 4 16 3-8h4"
+};
+
+function emptyStateMarkup(icon, title, text, ctaLabel, ctaView) {
+    return '<div class="ov-empty"><span class="ov-empty-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + (OV_EMPTY_ICONS[icon] || OV_EMPTY_ICONS.server) + '"></path></svg></span>' +
+        '<strong>' + escapeHTML(title) + '</strong><p>' + escapeHTML(text) + '</p>' +
+        (ctaLabel ? '<button type="button" class="ov-btn primary" data-view="' + escapeHTML(ctaView) + '">' + escapeHTML(ctaLabel) + '</button>' : "") + '</div>';
+}
+
+function skeletonRows(count) {
+    return Array.from({ length: count }, () =>
+        '<div class="ov-skel-row" aria-hidden="true"><span class="ov-skel circle"></span><span class="ov-skel-lines"><span class="ov-skel w55"></span><span class="ov-skel w85"></span></span></div>').join("");
+}
+
+function skeletonCards(count) {
+    return Array.from({ length: count }, () =>
+        '<article class="ov-skel-card" aria-hidden="true"><span class="ov-skel w40"></span><span class="ov-skel w70 tall"></span><span class="ov-skel w100"></span><span class="ov-skel w55"></span></article>').join("");
+}
+
+function botLiveStats(bot) {
+    const snapshot = (typeof resourceSnapshots !== "undefined" ? resourceSnapshots : []).find(item => String(item.bot?.id) === String(bot.id));
+    const resource = snapshot?.resource;
+    if (!resource || resource.running !== true) return "";
+    const cpu = Number(resource.cpuPercent);
+    const memory = Number(resource.memoryMB);
+    return '<div class="ov-card-stats"><span>CPU <strong>' + (Number.isFinite(cpu) ? cpu.toFixed(1) + "%" : "--") + '</strong></span><span>Memory <strong>' + (Number.isFinite(memory) ? Math.round(memory) + " MB" : "--") + '</strong></span></div>';
+}
+
+function botQuickActions(bot, busy) {
+    const id = escapeHTML(bot.id);
+    const name = escapeHTML(bot.name);
+    const disabled = busy ? " disabled" : "";
+    const run = (action, label, extra = "") =>
+        '<button type="button" class="small-btn ' + extra + '" data-server-action="' + action + '" data-server-id="' + id + '" aria-label="' + label + " " + name + '"' + disabled + '>' + label + '</button>';
+    const console_ = '<button type="button" class="small-btn" data-server-console="' + id + '" aria-label="Open console for ' + name + '">Console</button>';
+    if (bot.status === "running") return run("restart", "Restart") + run("stop", "Stop") + console_;
+    return run("start", "Start", "primary") + console_;
+}
+
 function botCard(bot) {
     const id = escapeHTML(bot.id);
     const name = escapeHTML(bot.name);
@@ -1045,6 +1183,8 @@ function botCard(bot) {
             <div class="bot-meta">Entry: ${escapeHTML(bot.entry_file)}</div>
             <div class="bot-meta">Created: ${escapeHTML(bot.created_at)}</div>
             ${gitDetails}
+            ${botLiveStats(bot)}
+            <div class="ov-card-actions">${botQuickActions(bot, redeployBusy)}</div>
 
             <div class="bot-actions">
                 <button class="small-btn primary" data-server-overview="${id}">Manage Server</button>
@@ -1059,19 +1199,28 @@ function renderBots() {
     const running = bots.filter(bot => bot.status === "running").length;
     const stopped = bots.filter(bot => bot.status === "stopped").length;
 
-    $("#total-bots").textContent = bots.length;
-    $("#running-bots").textContent = running;
-    $("#stopped-bots").textContent = stopped;
+    const totalTarget = $("#total-bots");
+    const runningTarget = $("#running-bots");
+    const stoppedTarget = $("#stopped-bots");
+    if (totalTarget) totalTarget.textContent = bots.length;
+    if (runningTarget) runningTarget.textContent = running;
+    if (stoppedTarget) stoppedTarget.textContent = stopped;
     renderHostingHealth();
 
     const cards = bots.length
         ? bots.map(botCard).join("")
-        : `<div class="empty-state">No servers yet. Create your first server to get started.</div>`;
+        : emptyStateMarkup("server", "No servers yet", "Create your first server, then connect a GitHub repository or upload your files.", "Create a server", "server-hosting");
 
-    $("#bot-list").innerHTML = cards;
-    $("#recent-bots").innerHTML = bots.length
-        ? bots.slice(0, 3).map(botCard).join("")
-        : cards;
+    const botList = $("#bot-list");
+    const recentBots = $("#recent-bots");
+    // These legacy overview containers are intentionally absent in the
+    // redesigned server workspace. Only render them on pages that contain them.
+    if (botList) botList.innerHTML = cards;
+    if (recentBots) {
+        recentBots.innerHTML = bots.length
+            ? bots.slice(0, 3).map(botCard).join("")
+            : cards;
+    }
 }
 
 async function loadBots() {
@@ -1083,7 +1232,8 @@ async function loadBots() {
         // restoration; never make navigation wait for it.
         loadResources().catch(error => console.error("[RESOURCES]", error));
     } catch (error) {
-        notify(error.message);
+        console.error("[BOTS]", error);
+        notify(error.message || "Unable to refresh application servers.", "error", "server");
     }
 }
 
@@ -1122,6 +1272,19 @@ function renderUsage() {
     const storageDetail = usage.storageBytes == null
         ? "Storage measurement is not available yet"
         : "Measured across " + usage.storageMeasuredServers + " of " + usage.servers + " servers";
+    const setKpi = (id, apply) => {
+        const element = $("#" + id);
+        if (element) apply(element);
+    };
+    setKpi("kpi-servers-limit", el => { el.textContent = serverLimit ? " / " + serverLimit : ""; });
+    setKpi("kpi-servers-bar", el => { el.style.width = serverPercent.toFixed(1) + "%"; });
+    setKpi("kpi-servers-sub", el => {
+        el.textContent = serverLimit
+            ? Math.max(0, serverLimit - usage.servers) + " slots available"
+            : "Across your workspace";
+    });
+    setKpi("kpi-running-limit", el => { el.textContent = runningLimit ? " / " + runningLimit : ""; });
+    setKpi("kpi-running-bar", el => { el.style.width = runningPercent.toFixed(1) + "%"; });
     const cpuLabel = usage.cpuAveragePercent == null ? "—" : Number(usage.cpuAveragePercent).toFixed(1) + "%";
     const memoryLabel = usage.memoryTotalMB == null
         ? "—"
@@ -1243,7 +1406,6 @@ async function loadDashboardExtras() {
 }
 
 
-let billingPlans = [];
 let billingOrders = [];
 let billingSubscription = null;
 let selectedBillingOrder = null;
@@ -1285,7 +1447,7 @@ function renderServerProducts() {
         if (Number.isFinite(memory)) features.push(formatUsageBytes(memory * 1024 * 1024) + " RAM");
         if (Number.isFinite(storage)) features.push(formatUsageBytes(storage) + " included storage");
         const selected = selectedServerProductId === product.id;
-        return '<article class="panel billing-plan-card' + (selected ? ' server-plan-selected' : '') + '"><span class="eyebrow">' + escapeHTML(product.id === "premium-server-starter" ? "PREMIUM SERVER · LEVEL 1" : product.id === "premium-server-level-2" ? "PREMIUM SERVER · LEVEL 2" : product.id === "premium-server-level-3" ? "PREMIUM SERVER · LEVEL 3" : "PREMIUM SERVER") + '</span><h3>' + escapeHTML(product.name) + '</h3><p class="muted">' + escapeHTML(product.description || "") + '</p><strong class="billing-plan-price">' + escapeHTML(billingMoney(product.amount_minor, product.currency)) + '</strong><span class="billing-plan-interval">per server / month</span><ul>' + features.map(x => '<li>' + escapeHTML(x) + '</li>').join("") + '</ul><button class="' + (selected ? 'secondary-btn' : 'primary-btn') + '" type="button" data-select-server-product="' + escapeHTML(product.id) + '"' + (serverPurchaseBusy ? ' disabled' : '') + '>' + (selected ? 'Selected · Configure below' : 'Choose this server') + '</button></article>';
+        return '<article class="panel billing-plan-card' + (selected ? ' server-plan-selected' : '') + '"><span class="eyebrow">' + escapeHTML("PREMIUM SERVER · " + String(product.name || "").toUpperCase()) + '</span><h3>' + escapeHTML(product.name) + '</h3><p class="muted">' + escapeHTML(product.description || "") + '</p><strong class="billing-plan-price">' + escapeHTML(billingMoney(product.amount_minor, product.currency)) + '</strong><span class="billing-plan-interval">per server / month</span><ul>' + features.map(x => '<li>' + escapeHTML(x) + '</li>').join("") + '</ul><button class="' + (selected ? 'secondary-btn' : 'primary-btn') + '" type="button" data-select-server-product="' + escapeHTML(product.id) + '"' + (serverPurchaseBusy ? ' disabled' : '') + '>' + (selected ? 'Selected · Configure below' : 'Choose this server') + '</button></article>';
     }).join("");
 }
 
@@ -1373,7 +1535,7 @@ async function createServerPurchase(productId) {
         const order = result.order || {};
         const panel = $("#billing-server-order-result");
         if (panel) {
-            panel.innerHTML = '<strong>Server order recorded — payment is not available yet.</strong><p>Order reference: <code>' + escapeHTML(order.id || "unavailable") + '</code></p><p>Server: ' + escapeHTML(order.plan_name || product.name) + ' · ' + escapeHTML(billingMoney(order.amount_minor, order.currency)) + '</p><p>Payment status: Pending — no payment was taken.</p><p>' + escapeHTML(result.checkout?.message || "The server will be provisioned only after verified payment settlement.") + '</p><button id="server-purchase-another" class="primary-btn" type="button">Choose another server</button>';
+            panel.innerHTML = '<strong>Server order recorded — payment is not available yet.</strong><p>Order reference: <code>' + escapeHTML(order.id || "unavailable") + '</code></p><p>Server: ' + escapeHTML(order.plan_name || product.name) + ' · ' + escapeHTML(billingMoney(order.amount_minor, order.currency)) + '</p><p>Payment status: Pending — no payment was taken.</p><p>' + escapeHTML(result.checkout?.message || "The server will be provisioned only after verified payment settlement.") + '</p><div class="billing-heading-actions"><button class="secondary-btn" type="button" data-view="billing">View in Billing</button><button id="server-purchase-another" class="primary-btn" type="button">Choose another server</button></div>';
             panel.classList.remove("hidden");
         }
         $("#server-purchase-config")?.classList.add("hidden");
@@ -1463,48 +1625,12 @@ function renderBilling() {
             const end = billingSubscription.ends_at ? new Date(billingSubscription.ends_at).toLocaleDateString() : "No expiry date";
             subscriptionDetail.textContent = "Plan period: " + end;
         } else {
-            subscriptionDetail.textContent = "You are on the Free Testing tier: up to 2 servers, 2 running servers, 0.5 vCPU and 512 MB RAM per server.";
+            subscriptionDetail.textContent = "You are on the Free Testing tier: up to 2 servers, 1 running server at a time, a quarter of a vCPU and 256 MB RAM per server, and 1 GB storage.";
         }
     }
     if (subscriptionStatus) {
         subscriptionStatus.textContent = billingSubscription?.status || "Not subscribed";
         subscriptionStatus.className = "billing-status-pill " + (billingSubscription?.status || "inactive");
-    }
-
-    const plansTarget = $("#billing-plan-list");
-    if (plansTarget) {
-        if (!billingPlans.length) {
-            plansTarget.innerHTML = '<div class="panel billing-empty"><strong>No plans are published yet.</strong><p class="muted">NEXHOST administrators can publish plans when pricing and limits are finalized.</p></div>';
-        } else {
-            plansTarget.innerHTML = billingPlans.map(plan => {
-                const isFree = plan.billing_interval === "free" || Number(plan.amount_minor) === 0;
-                const cpuLimit = Number(plan.features?.cpu_limit);
-                const memoryLimit = Number(plan.features?.memory_limit_mb);
-                const features = [
-                    Number(plan.server_limit) + " total server(s)",
-                    Number(plan.running_server_limit) + " running server(s)"
-                ];
-                if (Number.isFinite(cpuLimit) && cpuLimit > 0) features.push(cpuLimit + " vCPU per server");
-                if (Number.isFinite(memoryLimit) && memoryLimit > 0) features.push(formatUsageBytes(memoryLimit * 1024 * 1024) + " RAM per server");
-                if (Number(plan.storage_limit_bytes) > 0) features.push(formatUsageBytes(Number(plan.storage_limit_bytes)) + " account storage");
-                const paymentComingSoon = !isFree && plan.features?.payment_coming_soon === true;
-                return `
-                    <article class="panel billing-plan-card">
-                        <span class="eyebrow">${isFree ? "TESTING TIER" : "PREMIUM HOSTING"}</span>
-                        <h3>${escapeHTML(plan.name)}</h3>
-                        <p class="muted">${escapeHTML(plan.description || "")}</p>
-                        <strong class="billing-plan-price">${isFree ? "Free" : escapeHTML(billingMoney(plan.amount_minor, plan.currency))}</strong>
-                        <span class="billing-plan-interval">${escapeHTML(plan.billing_interval === "one_time" ? "one-time" : plan.billing_interval)}</span>
-                        <ul>${features.map(feature => "<li>" + escapeHTML(feature) + "</li>").join("")}</ul>
-                        ${isFree
-                            ? '<button class="secondary-btn" type="button" disabled>Free testing tier</button>'
-                            : paymentComingSoon
-                                ? '<button class="secondary-btn" type="button" disabled>Payments and provisioning coming soon</button>'
-                                : '<button class="primary-btn" type="button" data-billing-order="' + escapeHTML(plan.id) + '">Create payment order</button>'}
-                    </article>
-                `;
-            }).join("");
-        }
     }
 
     const ordersTarget = $("#billing-order-list");
@@ -1526,14 +1652,11 @@ function renderBilling() {
 }
 
 async function loadBilling() {
-    const plansTarget = $("#billing-plan-list");
-    if (plansTarget) plansTarget.innerHTML = '<p class="muted">Loading billing information…</p>';
     try {
-        const [plans, orders, subscription] = await Promise.all([
-            api("/billing/plans"), api("/billing/orders"), api("/billing/subscription")
+        const [orders, subscription] = await Promise.all([
+            api("/billing/orders"), api("/billing/subscription")
         ]);
         await loadServerBilling();
-        billingPlans = Array.isArray(plans.plans) ? plans.plans : [];
         billingOrders = Array.isArray(orders.orders) ? orders.orders : [];
         billingSubscription = subscription.subscription || null;
         if (selectedBillingOrder) {
@@ -1541,39 +1664,7 @@ async function loadBilling() {
         }
         renderBilling();
     } catch (error) {
-        if (plansTarget) plansTarget.innerHTML = '<p class="muted">Unable to load billing information: ' + escapeHTML(error.message) + '</p>';
         notify(error.message || "Unable to load billing.", "error");
-    }
-}
-
-async function createBillingOrder(planId) {
-    const plan = billingPlans.find(item => item.id === planId);
-    if (!plan || Number(plan.amount_minor) <= 0) return;
-    const methods = Array.isArray(plan.allowed_payment_methods)
-        ? plan.allowed_payment_methods.filter(method => ["mtn_momo", "orange_money", "bank", "crypto"].includes(method))
-        : [];
-    if (!methods.length) {
-        notify("No payment methods are enabled for this plan yet.", "error");
-        return;
-    }
-    const choice = prompt("Choose a payment method:\n" + methods.map((method, index) => (index + 1) + ". " + billingMethodLabel(method)).join("\n") + "\n\nEnter the number:");
-    if (choice === null) return;
-    const method = methods[Number(choice) - 1];
-    if (!method) {
-        notify("Choose a valid payment method number.", "error");
-        return;
-    }
-    try {
-        const result = await api("/billing/orders", {
-            method: "POST",
-            body: { planId, paymentMethod: method, idempotencyKey: crypto.randomUUID() }
-        });
-        selectedBillingOrder = result.order || null;
-        notify(result.checkout?.message || "Payment order created.");
-        await loadBilling();
-        renderBillingInstructions(selectedBillingOrder);
-    } catch (error) {
-        notify(error.message || "Unable to create payment order.", "error");
     }
 }
 
@@ -1601,8 +1692,6 @@ document.addEventListener("click", async event => {
         }
         return;
     }
-    const billingOrder = event.target.closest("[data-billing-order]");
-    if (billingOrder) { await createBillingOrder(billingOrder.dataset.billingOrder); return; }
     const serverProduct = event.target.closest("[data-select-server-product]");
     if (serverProduct) { selectServerProduct(serverProduct.dataset.selectServerProduct); return; }
     if (event.target.closest("#server-purchase-confirm")) {
@@ -1745,7 +1834,125 @@ function renderResourceHistory() {
     if (count) count.textContent = resourceHistory.length + (resourceHistory.length === 1 ? " sample" : " samples") + " · 24h";
     renderResourceHistoryChart("resource-cpu-chart", "cpu", "%", "No CPU history yet. Keep resource monitoring enabled to begin collecting samples.");
     renderResourceHistoryChart("resource-memory-chart", "memoryMB", " MB", "No memory history yet. Keep resource monitoring enabled to begin collecting samples.");
+    renderKpiSparklines();
 }
+
+const OVERVIEW_STATUS_ICONS = {
+    healthy: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l2.7 2.7L16 9.8",
+    attention: "M12 3l10 18H2zM12 10v5M12 18h.01",
+    progress: "M21 12a9 9 0 1 1-3-6.7M21 4v5h-5",
+    neutral: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 8v4M12 16h.01"
+};
+
+function renderOverviewStatus({ healthClass, healthLabel, alerts, inProgress, runningCount }) {
+    const strip = $("#hosting-health-summary");
+    if (!strip) return;
+    strip.className = "ov-status " + healthClass;
+
+    const icon = $("#hosting-health-icon");
+    if (icon) {
+        const path = OVERVIEW_STATUS_ICONS[healthClass] || OVERVIEW_STATUS_ICONS.neutral;
+        icon.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + path + '"></path></svg>';
+    }
+
+    let title = healthLabel;
+    let detail;
+    if (alerts.length === 1) {
+        title = alerts[0].title;
+        detail = alerts[0].detail;
+    } else if (alerts.length > 1) {
+        title = alerts.length + " issues need attention";
+        detail = "Review each issue below and open the affected server.";
+    } else if (inProgress.length) {
+        title = inProgress.length === 1 ? "1 server is being set up" : inProgress.length + " servers are being set up";
+        detail = "This page updates automatically when they finish.";
+    } else if (!bots.length && !servers.length) {
+        detail = "Create your first server to get started.";
+    } else {
+        detail = runningCount + " of " + bots.length + (bots.length === 1 ? " server is running." : " servers are running.");
+    }
+    const titleTarget = $("#hosting-health-status");
+    if (titleTarget) titleTarget.textContent = title;
+    const detailTarget = $("#hosting-health-detail");
+    if (detailTarget) detailTarget.textContent = detail;
+
+    const actions = $("#hosting-health-actions");
+    if (actions) {
+        actions.innerHTML = alerts.length === 1 && alerts[0].serverId != null
+            ? '<button type="button" class="ov-btn primary" data-server-overview="' + escapeHTML(alerts[0].serverId) + '">Open server</button>'
+            : !bots.length && !servers.length
+                ? '<button type="button" class="ov-btn primary" data-view="server-hosting">Create server</button>'
+                : "";
+    }
+
+    const list = $("#hosting-health-alert-list");
+    if (list) {
+        const showList = alerts.length > 1;
+        list.hidden = !showList;
+        list.innerHTML = showList
+            ? alerts.map(alert => '<div class="ov-alert ' + alert.type + '"><div><strong>' + escapeHTML(alert.title) + '</strong><p>' + escapeHTML(alert.detail) + '</p></div>' + (alert.serverId != null ? '<button type="button" class="ov-btn" data-server-overview="' + escapeHTML(alert.serverId) + '">Open</button>' : "") + '</div>').join("")
+            : "";
+    }
+}
+
+function renderKpiSparklines() {
+    const draw = (id, field) => {
+        const svg = $("#" + id);
+        const line = svg && svg.querySelector("polyline");
+        if (!line) return;
+        const values = resourceHistory
+            .map(point => (point[field] == null ? null : Number(point[field])))
+            .filter(value => value != null && Number.isFinite(value))
+            .slice(-36);
+        if (values.length < 2) {
+            line.setAttribute("points", "");
+            return;
+        }
+        const min = Math.min(...values);
+        const span = (Math.max(...values) - min) || 1;
+        line.setAttribute("points", values.map((value, index) => {
+            const x = (index / (values.length - 1)) * 120;
+            const y = 32 - ((value - min) / span) * 28;
+            return x.toFixed(1) + "," + y.toFixed(1);
+        }).join(" "));
+    };
+    draw("kpi-cpu-spark", "cpu");
+    draw("kpi-memory-spark", "memoryMB");
+}
+
+function setOverviewTab(id, { focus = false } = {}) {
+    const tabs = Array.from(document.querySelectorAll("[data-ov-tab]"));
+    if (!tabs.length) return;
+    if (!tabs.some(tab => tab.dataset.ovTab === id)) id = "performance";
+    for (const tab of tabs) {
+        const selected = tab.dataset.ovTab === id;
+        tab.setAttribute("aria-selected", String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        const pane = document.getElementById("ov-pane-" + tab.dataset.ovTab);
+        if (pane) pane.hidden = !selected;
+        if (selected && focus) tab.focus();
+    }
+    try { sessionStorage.setItem("nexhost_overview_tab", id); } catch { /* storage may be unavailable */ }
+}
+
+document.addEventListener("click", event => {
+    const tab = event.target.closest("[data-ov-tab]");
+    if (tab) setOverviewTab(tab.dataset.ovTab);
+});
+
+document.addEventListener("keydown", event => {
+    const tab = event.target.closest?.("[data-ov-tab]");
+    if (!tab || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    const tabs = Array.from(document.querySelectorAll("[data-ov-tab]"));
+    const current = tabs.indexOf(tab);
+    const next = event.key === "Home" ? 0
+        : event.key === "End" ? tabs.length - 1
+            : (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    event.preventDefault();
+    setOverviewTab(tabs[next].dataset.ovTab, { focus: true });
+});
+
+try { setOverviewTab(sessionStorage.getItem("nexhost_overview_tab") || "performance"); } catch { /* storage may be unavailable */ }
 
 function renderHostingHealth() {
     const root = $("#hosting-health-summary");
@@ -1792,19 +1999,22 @@ function renderHostingHealth() {
         ...failedServers.map(server => ({
             title: server.name + " needs attention",
             detail: server.failure_message || server.status_message || "The latest server operation failed.",
-            type: "error"
+            type: "error",
+            serverId: server.id
         })),
         ...crashedBots
             .filter(bot => !failedServers.some(server => server.id === bot.id))
             .map(bot => ({
                 title: bot.name + " is not running normally",
                 detail: "The application process reports a " + String(bot.status).toLowerCase() + " state.",
-                type: "error"
+                type: "error",
+                serverId: bot.id
             })),
         ...highCpuServers.map(item => ({
             title: item.bot.name + " has high CPU usage",
             detail: "CPU is currently " + Number(item.resource.cpuPercent).toFixed(1) + "%.",
-            type: "warning"
+            type: "warning",
+            serverId: item.bot.id
         }))
     ];
 
@@ -1821,23 +2031,20 @@ function renderHostingHealth() {
         healthClass = "progress";
     }
 
-    $("#hosting-health-status").textContent = healthLabel;
-    $("#hosting-health-status").className = "health-pill " + healthClass;
-    $("#health-running-count").textContent = String(running.length);
-    $("#health-cpu-average").textContent = averageCpu == null ? "—" : averageCpu.toFixed(1) + "%";
-    $("#health-memory-total").textContent = totalMemory == null
+    const setText = (selector, text) => {
+        const element = $(selector);
+        if (element) element.textContent = text;
+    };
+    setText("#health-running-count", String(running.length));
+    setText("#health-cpu-average", averageCpu == null ? "—" : averageCpu.toFixed(1) + "%");
+    setText("#health-memory-total", totalMemory == null
         ? "—"
         : totalMemory >= 1024
             ? (totalMemory / 1024).toFixed(2) + " GB"
-            : Math.round(totalMemory) + " MB";
+            : Math.round(totalMemory) + " MB");
+    setText("#health-alert-count", alerts.length + (alerts.length === 1 ? " alert" : " alerts"));
 
-    $("#health-alert-count").textContent = alerts.length + (alerts.length === 1 ? " alert" : " alerts");
-    const alertTarget = $("#hosting-health-alert-list");
-    if (alertTarget) {
-        alertTarget.innerHTML = alerts.length
-            ? alerts.map(alert => '<article class="hosting-health-alert ' + alert.type + '"><span class="hosting-health-alert-icon" aria-hidden="true">' + (alert.type === "error" ? "!" : "↑") + '</span><div><strong>' + escapeHTML(alert.title) + '</strong><p>' + escapeHTML(alert.detail) + '</p></div></article>').join("")
-            : '<p class="hosting-health-clear">✓ No server issues detected right now.</p>';
-    }
+    renderOverviewStatus({ healthClass, healthLabel, alerts, inProgress, runningCount: running.length });
 
     const updated = $("#hosting-health-updated");
     if (updated) {
@@ -1852,53 +2059,39 @@ function renderHostingHealth() {
 }
 
 function resourceCard(bot, resource) {
-    const cpu = resource.cpuPercent;
-    const memory = resource.memoryMB;
-    const running = resource.running;
-
-    const cpuText = cpu == null ? "Sampling..." : `${cpu.toFixed(2)}%`;
-    const memoryText = memory == null ? "--" : `${memory.toFixed(2)} MB`;
-
-    const cpuWidth = cpu == null
-        ? 0
-        : Math.min(100, Math.max(0, cpu));
+    const cpu = resource.cpuPercent == null ? null : Number(resource.cpuPercent);
+    const memory = resource.memoryMB == null ? null : Number(resource.memoryMB);
+    const running = resource.running === true;
+    const cpuKnown = cpu != null && Number.isFinite(cpu);
+    const cpuWidth = cpuKnown ? Math.min(100, Math.max(0, cpu)) : 0;
+    const tone = !running ? "idle" : cpuWidth >= 85 ? "high" : cpuWidth >= 60 ? "mid" : "ok";
+    const cpuText = !running ? "--" : cpuKnown ? cpu.toFixed(1) + "%" : "Sampling…";
+    const memoryText = !running || memory == null || !Number.isFinite(memory)
+        ? "--"
+        : memory >= 1024 ? (memory / 1024).toFixed(2) + " GB" : Math.round(memory) + " MB";
+    const id = escapeHTML(bot.id);
 
     return `
-        <article class="resource-card">
-            <div class="bot-card-top">
-                <span class="bot-meta">NODE.JS PROCESS</span>
+        <article class="resource-card ov-res ${tone}">
+            <div class="ov-res-head">
+                <span class="ov-res-dot" aria-hidden="true"></span>
+                <h3>${escapeHTML(bot.name)}</h3>
                 ${statusBadge(resource.status)}
             </div>
-
-            <h3>${escapeHTML(bot.name)}</h3>
-
-            <div class="resource-metric">
-                <div class="resource-metric-header">
-                    <span>CPU Usage</span>
-                    <strong>${escapeHTML(cpuText)}</strong>
-                </div>
-                <div class="resource-bar">
-                    <div class="resource-bar-fill"
-                         style="width:${cpuWidth}%"></div>
+            <div class="ov-res-metric">
+                <div class="resource-metric-header"><span>CPU</span><strong>${escapeHTML(cpuText)}</strong></div>
+                <div class="resource-bar" role="progressbar" aria-label="${escapeHTML(bot.name)} CPU usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(cpuWidth)}">
+                    <div class="resource-bar-fill" style="width:${cpuWidth}%"></div>
                 </div>
             </div>
-
-            <div class="resource-metric">
-                <div class="resource-metric-header">
-                    <span>Memory (RSS)</span>
-                    <strong>${escapeHTML(memoryText)}</strong>
-                </div>
+            <div class="ov-res-facts">
+                <div><span>Memory</span><strong>${escapeHTML(memoryText)}</strong></div>
+                <div><span>Uptime</span><strong>${running ? formatUptime(resource.uptimeSeconds) : "--"}</strong></div>
+                <div><span>PID</span><strong>${running ? escapeHTML(resource.pid) : "--"}</strong></div>
             </div>
-
-            <div class="resource-details">
-                <div class="resource-detail">
-                    <span>Process ID</span>
-                    <strong>${running ? escapeHTML(resource.pid) : "--"}</strong>
-                </div>
-                <div class="resource-detail">
-                    <span>Uptime</span>
-                    <strong>${running ? formatUptime(resource.uptimeSeconds) : "--"}</strong>
-                </div>
+            <div class="ov-res-actions">
+                <button type="button" class="small-btn" data-server-console="${id}">Console</button>
+                <button type="button" class="small-btn" data-server-overview="${id}">Manage</button>
             </div>
         </article>
     `;
@@ -1916,11 +2109,10 @@ async function loadResources() {
     ) return;
 
     if (!bots.length) {
-        target.innerHTML = `
-            <div class="empty-state">No bots available for monitoring.</div>
-        `;
+        target.innerHTML = emptyStateMarkup("server", "No servers to monitor yet", "Live CPU and memory readings appear here once a server is running.", "Create a server", "server-hosting");
         return;
     }
+    if (!resourceSnapshots.length) target.innerHTML = skeletonCards(Math.min(3, bots.length));
 
     resourceRequestRunning = true;
 
@@ -1970,52 +2162,36 @@ function renderServers() {
         target.innerHTML = '<div class="empty-state">No servers yet. Create your first server to get started.</div>';
         return;
     }
-
     target.innerHTML = servers.map(server => {
-        const progress = Math.max(0, Math.min(100, Number(server.progress) || 0));
-        const active = ["queued", "provisioning", "installing"].includes(server.status);
-        const failure = server.failure_message
-            ? `<p class="muted">${escapeHTML(server.failure_message)}</p>`
-            : "";
+        const status = String(server.status || "queued");
+        const cpu = server.cpu_limit ?? server.cpu_limit_cores ?? server.cpu;
+        const memory = server.memory_limit_mb ?? server.memory_mb ?? server.memory;
+        const storage = server.storage_limit_bytes ?? server.storage_bytes;
+        const capacity = [
+            cpu != null ? String(cpu) + " vCPU" : null,
+            memory != null ? (Number(memory) >= 1024 ? (Number(memory) / 1024).toFixed(1) + " GB RAM" : String(memory) + " MB RAM") : null,
+            storage != null ? formatUsageBytes(storage) + " storage" : null
+        ].filter(Boolean);
+        const runtime = server.runtime === "python" ? "Python" : "Node.js";
+        const busy = ["queued", "provisioning", "installing"].includes(status);
         return `
-            <article class="server-card" data-server-card="${escapeHTML(server.id)}">
+            <article class="server-card server-card-compact" data-server-card="${escapeHTML(server.id)}"
+                role="button" tabindex="0" aria-label="Open ${escapeHTML(server.name)} server workspace">
                 <div class="server-card-header">
-                    <h3>${escapeHTML(server.name)}</h3>
-                    <div class="server-card-header-actions">
-                        <span class="server-status ${escapeHTML(server.status)}">${escapeHTML(serverStatusLabel(server.status))}</span>
-                        <div class="server-menu-wrap">
-                            <button type="button" class="server-menu-trigger" data-server-menu-toggle aria-label="Server options" aria-expanded="false">⋮</button>
-                            <div class="server-menu hidden">
-                                <button type="button" data-server-rename="${escapeHTML(server.id)}">Rename server</button>
-                                <button type="button" class="danger" data-server-delete="${escapeHTML(server.id)}">Delete server</button>
-                            </div>
-                        </div>
+                    <div class="server-card-identity">
+                        <h3>${escapeHTML(server.name)}</h3>
+                        <div class="server-card-meta"><span>${runtime}</span>${capacity.length ? '<span aria-hidden="true">·</span><span>' + escapeHTML(capacity.join(' · ')) + '</span>' : ''}</div>
                     </div>
+                    <span class="server-status ${escapeHTML(status)}">${escapeHTML(serverStatusLabel(status))}</span>
                 </div>
-                <div class="server-card-meta">
-                    <span>SERVER</span>
-                    <span>·</span>
-                    <span>${server.runtime === "python" ? "Python" : "Node.js"}</span>
-                    <span>·</span>
-                    <span>${escapeHTML(server.source_type === "github" ? "GitHub" : server.source_type === "zip" ? "ZIP upload" : "No source connected")}</span>
-                </div>
-                ${active ? `
-                    <div class="server-progress-heading">
-                        <span class="muted">${escapeHTML(server.name)} is in the ${server.source_type === "none" ? "server installation" : "source import"} process</span>
-                        <strong>${progress}%</strong>
+                ${busy ? '<p class="server-card-progress-note">Server setup is in progress…</p>' : ''}
+                ${status === "failed" && server.failure_message ? '<p class="server-card-progress-note error-text">' + escapeHTML(server.failure_message) + '</p>' : ''}
+                <div class="server-card-footer">
+                    <span class="server-card-open-hint">Open server <span aria-hidden="true">→</span></span>
+                    <div class="server-card-actions">
+                        <button class="small-btn" type="button" data-server-rename="${escapeHTML(server.id)}" aria-label="Rename ${escapeHTML(server.name)}">✎ Rename</button>
+                        <button class="small-btn server-delete-btn" type="button" data-server-delete="${escapeHTML(server.id)}" aria-label="Delete ${escapeHTML(server.name)}">🗑 Delete</button>
                     </div>
-                    <p class="muted server-progress-message">${escapeHTML(server.status_message || "Preparing server")}</p>
-                    <div class="server-progress" role="progressbar" aria-label="${escapeHTML(server.name)} progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}">
-                        <div class="server-progress-fill" style="width:${progress}%"></div>
-                    </div>
-                ` : `<p class="muted">${escapeHTML(server.status_message || "")}</p>`}
-                ${failure}
-                ${server.status === "awaiting_source" ? '<p class="muted">Server installation is complete. Connect your application source when you are ready.</p><div class="server-card-actions"><button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Clone GitHub Repository</button><button class="small-btn" data-server-upload-trigger>Upload Files</button><input class="hidden" type="file" multiple data-server-source-upload></div>' : ""}
-                ${server.status === "failed" ? '<div class="server-card-actions"><button class="small-btn" data-server-retry="' + escapeHTML(server.id) + '">' + (server.source_type === "none" ? "Retry server installation" : "Retry source import") + '</button>' + (server.source_type !== "none" ? '<button class="small-btn" data-server-connect-github="' + escapeHTML(server.id) + '">Change GitHub Source</button><button class="small-btn" data-server-upload-trigger>Upload Files</button><input class="hidden" type="file" multiple data-server-source-upload>' : '') + '</div>' : ""}
-                <div class="server-card-actions">
-                    ${bots.some(bot => bot.id === server.id) ? '<button class="small-btn primary" data-server-overview="' + escapeHTML(server.id) + '">Manage Server</button>' : ""}
-                    ${server.source_type !== "none" ? '<button class="small-btn" data-server-files="' + escapeHTML(server.id) + '">Manage Files</button>' : ""}
-                    <button class="small-btn" data-server-console="${escapeHTML(server.id)}">Open Console</button>
                 </div>
             </article>
         `;
@@ -2059,6 +2235,10 @@ function renderActivity() {
     });
     const count = $("#activity-result-count");
     if (count) count.textContent = events.length + " of " + activityEvents.length + " events";
+    if (!activityEvents.length) {
+        target.innerHTML = emptyStateMarkup("activity", "No activity yet", "Events appear here when you create, start, stop or deploy a server.", "Create a server", "server-hosting");
+        return;
+    }
     if (!events.length) {
         target.innerHTML = '<div class="activity-empty"><span aria-hidden="true">◷</span><strong>No matching activity</strong><p class="muted">Change the filters or search terms to see other events.</p></div>';
         return;
@@ -2081,7 +2261,7 @@ async function loadActivity() {
     const target = $("#server-activity-list");
     if (!target || activityLoading) return;
     activityLoading = true;
-    target.innerHTML = '<p class="muted">Loading recent activity…</p>';
+    if (!activityEvents.length) target.innerHTML = skeletonRows(4);
     try {
         const limit = $("#activity-limit")?.value || "50";
         const result = await api("/servers/activity?limit=" + encodeURIComponent(limit));
@@ -2121,13 +2301,46 @@ function formatUptimeDate(value) {
     return Number.isNaN(date.getTime()) ? "Unknown time" : date.toLocaleString();
 }
 
+function uptimeBarsMarkup(data, serverId) {
+    const hourly = data.bucket === "hour";
+    const count = hourly ? 24 : data.range === "7d" ? 7 : 30;
+    const step = hourly ? 3600000 : 86400000;
+    const now = new Date();
+    const end = hourly
+        ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours())
+        : new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const byKey = new Map();
+    for (const row of data.history || []) {
+        if (String(row.server_id) !== String(serverId)) continue;
+        const at = new Date(row.bucket);
+        if (Number.isNaN(at.getTime())) continue;
+        const local = hourly
+            ? new Date(at.getFullYear(), at.getMonth(), at.getDate(), at.getHours())
+            : new Date(at.getFullYear(), at.getMonth(), at.getDate());
+        byKey.set(local.getTime(), row);
+    }
+    let bars = "";
+    for (let i = count - 1; i >= 0; i--) {
+        const day = new Date(end.getTime() - i * step);
+        const row = byKey.get(day.getTime());
+        const observed = row ? Number(row.observed) || 0 : 0;
+        const pct = observed ? (Number(row.up) / observed) * 100 : null;
+        const state = pct == null ? "none" : pct >= 99.5 ? "up" : pct >= 90 ? "warn" : "down";
+        const label = (hourly ? day.toLocaleString([], { month: "short", day: "numeric", hour: "numeric" }) : day.toLocaleDateString([], { month: "short", day: "numeric" })) +
+            (pct == null ? ": no data" : ": " + pct.toFixed(1) + "% up");
+        bars += '<span class="uptime-bar ' + state + '" title="' + escapeHTML(label) + '"></span>';
+    }
+    return '<div class="uptime-bars" role="img" aria-label="' + escapeHTML("Uptime for the last " + (hourly ? "24 hours" : count + " days") + ", one bar per " + (hourly ? "hour" : "day")) + '">' + bars + '</div>' +
+        '<div class="uptime-bars-legend"><span>' + (hourly ? "24h ago" : count + " days ago") + '</span><span>Now</span></div>';
+}
+
 function renderServerUptime(data) {
     const list = $("#server-uptime-list");
     const incidentList = $("#server-uptime-incidents");
     if (!list || !incidentList) return;
     const items = data.servers || [];
     if (!items.length) {
-        list.innerHTML = '<div class="empty-state">Create a server to start tracking uptime.</div>';
+        list.innerHTML = emptyStateMarkup("chart", "No uptime to track yet", "Create a server and we will record its availability every minute.", "Create a server", "server-hosting");
     } else {
         list.innerHTML = items.map(server => {
             const state = ["up", "down", "paused"].includes(server.current_state) ? server.current_state : "unknown";
@@ -2143,7 +2356,7 @@ function renderServerUptime(data) {
                 '<div class="server-uptime-stats"><div><span>Observed uptime</span><strong>' + uptimeText + '</strong></div>' +
                 '<div><span>Incidents</span><strong>' + Number(server.incident_count || 0) + '</strong></div>' +
                 '<div><span>Checks</span><strong>' + Number(server.observed_checks || 0).toLocaleString() + '</strong></div></div>' +
-                '<div class="uptime-progress" role="img" aria-label="Observed uptime ' + escapeHTML(uptimeText) + '"><span style="width:' + (percent == null ? 0 : percent) + '%"></span></div>' +
+                uptimeBarsMarkup(data, server.id) +
                 openSince + '</article>';
         }).join("");
     }
@@ -2220,52 +2433,28 @@ async function loadServers() {
 
 
 async function deleteServer(serverId) {
-    if (!confirm("Delete this server and its stored files? This cannot be undone.")) return;
+    const server = servers.find(item => item.id === serverId) || bots.find(item => item.id === serverId);
+    const name = server?.name || "this server";
+    const typed = prompt(
+        `Delete "${name}" and all of its files, configuration and deployment history?\n` +
+        `This cannot be undone. A running server will be stopped.\n\nType the server name to confirm:`
+    );
+    if (typed === null) return;
+    if (server && typed.trim() !== server.name) {
+        notify("The name you typed does not match. The server was not deleted.", "error");
+        return;
+    }
     try {
         const result = await api("/servers/" + encodeURIComponent(serverId), { method: "DELETE" });
         notify(result.message || "Server deleted.");
-        await loadServers();
-    } catch (error) {
-        notify(error.message);
-    }
-}
-
-async function redeployLatest(serverId, button) {
-    if (!serverId) return;
-    const bot = bots.find(item => item.id === serverId);
-    if (!bot || bot.source_type !== "github") {
-        notify("No GitHub source is connected to this server.");
-        return;
-    }
-    const branch = bot.source_branch || bot.last_git_branch || "main";
-    if (button) {
-        button.disabled = true;
-        button.textContent = "Checking GitHub…";
-    }
-    try {
-        const preview = await api("/servers/" + encodeURIComponent(serverId) + "/redeploy-preview");
-        const commit = preview.commit || {};
-        const shortSha = String(commit.commitSha || "").slice(0, 7);
-        const details = [
-            `Branch: ${commit.branch || branch}`,
-            `Commit: ${shortSha || "Unavailable"}`,
-            commit.commitMessage ? `Message: ${commit.commitMessage}` : "",
-            commit.author ? `Author: ${commit.author}` : ""
-        ].filter(Boolean).join("\n");
-        if (!confirm(`Redeploy this GitHub commit?\n\n${details}\n\nThe server must be stopped. Its current application files will be replaced.`)) return;
-        if (button) button.textContent = "Queueing redeploy…";
-        const result = await api("/servers/" + encodeURIComponent(serverId) + "/redeploy", {
-            method: "POST"
-        });
-        notify(result.message || `Redeployment queued for commit ${shortSha}.`, "success", "deployment");
-        await Promise.all([loadBots(), loadServers()]);
-    } catch (error) {
-        notify(error.message || "Unable to redeploy the latest GitHub commit.");
-    } finally {
-        if (button) {
-            button.disabled = false;
-            button.textContent = "↻ Redeploy latest";
+        if (activeBotId === serverId) {
+            $("#details-modal")?.classList.add("hidden");
+            activeBotId = null;
+            detailModeHistory = [];
         }
+        await Promise.all([loadServers(), loadBots()]);
+    } catch (error) {
+        notify(error.message, "error");
     }
 }
 
@@ -2486,14 +2675,92 @@ async function createServer(event) {
     }
 }
 
+let cloneWatchToken = 0;
+
+function setCloneProgress({ percent = 0, title, message, state = "running" } = {}) {
+    const box = $("#connect-github-progress");
+    if (!box) return;
+    const value = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+    box.classList.remove("hidden");
+    box.dataset.state = state;
+    if (title) $("#clone-progress-title").textContent = title;
+    $("#clone-progress-percent").textContent = value + "%";
+    $("#clone-progress-fill").style.width = value + "%";
+    $("#clone-progress-track").setAttribute("aria-valuenow", String(value));
+    if (message !== undefined) $("#clone-progress-message").textContent = message;
+}
+
+function resetConnectGitHubForm() {
+    cloneWatchToken++;
+    $("#connect-github-progress")?.classList.add("hidden");
+    $("#connect-github-form")?.classList.remove("hidden");
+}
+
+// Follows a clone job until the server is ready, then opens the Git Deployments tab.
+async function watchGitHubClone(serverId) {
+    const watch = ++cloneWatchToken;
+    const modal = $("#server-source-modal");
+    const failed = message => {
+        $("#connect-github-progress").classList.add("hidden");
+        $("#connect-github-form").classList.remove("hidden");
+        const errorBox = $("#connect-github-error");
+        errorBox.textContent = message || "The repository could not be cloned.";
+        errorBox.classList.remove("hidden");
+    };
+    const deadline = Date.now() + 15 * 60 * 1000;
+    let misses = 0;
+    while (watch === cloneWatchToken && Date.now() < deadline) {
+        let server;
+        try {
+            server = (await api("/servers/" + encodeURIComponent(serverId))).server;
+            misses = 0;
+        } catch (error) {
+            if (++misses >= 5) { failed("Lost connection while cloning. Check the server list for its status."); return; }
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            continue;
+        }
+        if (watch !== cloneWatchToken) return;
+        const windowOpen = !modal.classList.contains("hidden");
+        if (server.status === "failed") {
+            await Promise.all([loadServers(), loadBots()]);
+            if (windowOpen) failed(server.failure_message || server.status_message);
+            else notify(server.failure_message || "Repository clone failed.", "error");
+            return;
+        }
+        if (["ready", "stopped", "running"].includes(server.status)) {
+            setCloneProgress({ percent: 100, title: "Repository cloned", message: "Opening Git Deployments…", state: "done" });
+            await Promise.all([loadServers(), loadBots()]);
+            await new Promise(resolve => setTimeout(resolve, 600));
+            if (watch !== cloneWatchToken) return;
+            const stillOpen = !modal.classList.contains("hidden");
+            modal.classList.add("hidden");
+            resetConnectGitHubForm();
+            notify("Repository cloned. The server stays stopped until you press Start.");
+            // Only take the user to the deployment info if they were still waiting here.
+            if (stillOpen) await openDetails(serverId, "deployments");
+            return;
+        }
+        setCloneProgress({
+            percent: Math.max(2, server.progress),
+            title: "Cloning repository…",
+            message: server.status_message || (server.status === "queued" ? "Waiting for a free worker…" : "Working…")
+        });
+        await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    if (watch === cloneWatchToken) failed("Cloning is taking longer than expected. Check the server list for its status.");
+}
+
 async function connectGitHubSource(event) {
     event.preventDefault();
     const button = $("#connect-github-form button[type='submit']");
     const serverId = $("#connect-github-server-id").value;
+    const errorBox = $("#connect-github-error");
+    const showError = message => { if (errorBox) { errorBox.textContent = message || ""; errorBox.classList.toggle("hidden", !message); } };
+    showError("");
     button.disabled = true;
-    button.textContent = "Connecting…";
+    button.textContent = "Checking repository…";
     try {
-        const result = await api("/servers/" + encodeURIComponent(serverId) + "/source/github", {
+        await api("/servers/" + encodeURIComponent(serverId) + "/source/github", {
             method: "POST",
             body: JSON.stringify({
                 sourceUrl: $("#connect-github-url").value.trim(),
@@ -2501,13 +2768,17 @@ async function connectGitHubSource(event) {
                 sourceToken: $("#connect-github-token").value
             })
         });
-        $("#connect-github-form").reset();
+        // Repository accepted: clear the secret from the form and follow the clone.
         $("#connect-github-token").value = "";
-        $("#server-source-modal").classList.add("hidden");
-        notify(result.message || "Repository clone queued. The server will stay stopped until you press Start.");
-        await loadServers();
+        $("#connect-github-form").classList.add("hidden");
+        setCloneProgress({ percent: 2, title: "Cloning repository…", message: "Queued…" });
+        loadServers();
+        watchGitHubClone(serverId);
     } catch (error) {
-        notify(error.message);
+        // Keep the form open and explain the problem next to the field that needs fixing.
+        showError(error.message);
+        const field = { token: "#connect-github-token", url: "#connect-github-url", branch: "#connect-github-branch" }[error.data?.field];
+        if (field) $(field)?.focus();
     } finally {
         button.disabled = false;
         button.textContent = "Clone Repository";
@@ -2536,33 +2807,37 @@ async function createBot(event) {
     }
 }
 
-function updateConsoleProcessControls(status, busyAction = null) {
-    const controls = document.querySelectorAll("#details-modal .console-process-controls [data-action]");
-    const normalized = String(status || "").toLowerCase();
+const CONSOLE_STATE_LABELS = {
+    running: "Running", online: "Running", stopped: "Stopped", offline: "Stopped",
+    crashed: "Crashed", failed: "Failed", unavailable: "Unavailable",
+    starting: "Starting…", restarting: "Restarting…", stopping: "Stopping…",
+    provisioning: "Setting up…", installing: "Setting up…", unknown: "Unknown"
+};
+
+// Single place that decides how the console looks for a server state: the
+// status pill, which of Start / Restart / Stop can be pressed, and the label of
+// the button that is currently working.
+function setConsoleState(status, busyAction = null) {
+    const normalized = String(status || "unknown").toLowerCase();
     const running = ["running", "online"].includes(normalized);
     const transitioning = ["starting", "restarting", "stopping", "provisioning", "installing"].includes(normalized);
+    const root = document.querySelector("#details-modal .cx");
+    if (root) root.dataset.state = running ? "running" : transitioning ? "busy" : ["crashed", "failed"].includes(normalized) ? "error" : "stopped";
 
-    controls.forEach(button => {
+    const pill = $("#console-process-status");
+    if (pill) pill.textContent = CONSOLE_STATE_LABELS[normalized] || "Unknown";
+
+    document.querySelectorAll("#details-modal .cx-controls [data-action]").forEach(button => {
         const action = button.dataset.action;
-        const isBusy = Boolean(busyAction);
-        button.disabled = isBusy || transitioning ||
+        button.disabled = Boolean(busyAction) || transitioning ||
             (action === "start" && running) ||
             (["stop", "restart"].includes(action) && !running);
-
-        button.setAttribute("aria-disabled", String(button.disabled));
-        button.title = action === "start"
-            ? (running ? "The server is already running" : "Start the stopped server")
-            : action === "stop"
-                ? (running ? "Stop the running server" : "The server is not running")
-                : (running ? "Restart the running server" : "Start the server first");
-
-        if (busyAction === action) {
-            button.dataset.originalLabel ||= button.textContent;
-            button.textContent = action === "start" ? "Starting…" :
-                action === "stop" ? "Stopping…" : "Restarting…";
-        } else if (button.dataset.originalLabel) {
-            button.textContent = button.dataset.originalLabel;
-            delete button.dataset.originalLabel;
+        button.setAttribute("aria-busy", String(busyAction === action));
+        const label = button.querySelector(".cx-btn-label");
+        if (label) {
+            label.textContent = busyAction === action
+                ? ({ start: "Starting…", restart: "Restarting…", stop: "Stopping…" })[action]
+                : ({ start: "Start", restart: "Restart", stop: "Stop" })[action];
         }
     });
 }
@@ -2577,52 +2852,41 @@ async function processAction(id, action) {
     processAction.running = true;
     processAction.botId = id;
     processAction.action = action;
-    const transitional = action === "start" ? "STARTING" : action === "stop" ? "STOPPING" : "RESTARTING";
-    const statusElement = $("#console-process-status");
-    if (statusElement) {
-        statusElement.textContent = "● " + transitional;
-        statusElement.classList.remove("online");
-        statusElement.classList.add("offline");
-    }
-    updateConsoleProcessControls(transitional, action);
+    const transitional = action === "start" ? "starting" : action === "stop" ? "stopping" : "restarting";
+
+    // Immediate, local feedback: the button, status and log react in the same
+    // frame as the click, before any network round-trip.
+    setConsoleState(transitional, action);
+    appendConsoleLine("[NEXHOST " + transitional.toUpperCase() + "] " +
+        (action === "start" ? "Starting the server…" : action === "stop" ? "Stopping the server…" : "Restarting the server…"));
 
     try {
-        const result = await api(`/bots/${encodeURIComponent(id)}/${action}`, {
-            method: "POST"
-        });
-        notify(result.message || `${action[0].toUpperCase() + action.slice(1)} request accepted.`);
+        const result = await api(`/bots/${encodeURIComponent(id)}/${action}`, { method: "POST" });
+        if (result.message) notify(result.message);
 
-        // Lifecycle endpoints acknowledge immediately. Poll the lightweight status
-        // endpoint while the operation runs; never keep the user waiting on a long
-        // dependency installation HTTP request.
+        // Lifecycle endpoints acknowledge immediately; follow the lightweight
+        // status endpoint (and the log) until the operation has finished.
         const deadline = Date.now() + 5 * 60 * 1000;
-        let finalStatus = transitional.toLowerCase();
+        let finalStatus = transitional;
         while (Date.now() < deadline) {
-            await new Promise(resolve => setTimeout(resolve, 900));
+            await new Promise(resolve => setTimeout(resolve, 600));
             const statusResult = await api(`/bots/${encodeURIComponent(id)}/status`);
             finalStatus = String(statusResult.process?.status || "unknown").toLowerCase();
+            const stillTransitioning = ["starting", "restarting", "stopping"].includes(finalStatus);
 
             if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
                 await loadBotLogs();
-                const current = $("#console-process-status");
-                if (current) {
-                    current.textContent = "● " + finalStatus.toUpperCase();
-                    current.classList.toggle("online", finalStatus === "running");
-                    current.classList.toggle("offline", finalStatus !== "running");
-                }
-                const stillTransitioning = ["starting", "restarting", "stopping"].includes(finalStatus);
-                updateConsoleProcessControls(finalStatus, stillTransitioning ? action : null);
+                setConsoleState(finalStatus, stillTransitioning ? action : null);
             }
-
-            if (!["starting", "restarting", "stopping"].includes(finalStatus)) break;
+            if (!stillTransitioning) break;
         }
 
         if (["starting", "restarting", "stopping"].includes(finalStatus)) {
             notify("The operation is still running. You can keep using the console; status will continue updating.");
         } else if (finalStatus === "running" && action !== "stop") {
-            notify("Server is running.");
+            notify("Server is running.", "success");
         } else if (finalStatus === "stopped" && action === "stop") {
-            notify("Server stopped.");
+            notify("Server stopped.", "success");
         } else if (finalStatus === "unavailable") {
             notify("Application execution is disabled locally. Your server files remain available; Docker on an isolated Linux host is required to run applications.", "info", "server");
         } else if (["crashed", "failed", "unknown"].includes(finalStatus)) {
@@ -2630,14 +2894,8 @@ async function processAction(id, action) {
         }
 
         await loadBots();
-        if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
-            await Promise.all([loadBotLogs(), loadBotConsoleResources()]);
-        }
     } catch (error) {
-        notify(error.message || `Unable to ${action} server.`);
-        if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
-            await loadBotConsoleResources();
-        }
+        notify(error.message || `Unable to ${action} server.`, "error");
     } finally {
         if (processAction.botId === id) {
             processAction.running = false;
@@ -2645,23 +2903,10 @@ async function processAction(id, action) {
             processAction.action = null;
         }
         if (activeBotId === id && !$("#details-modal").classList.contains("hidden")) {
-            await loadBotConsoleResources();
+            // Re-read the real state so the buttons always match the server,
+            // whether the action succeeded or was rejected.
+            await Promise.all([loadBotLogs(), loadBotConsoleResources()]);
         }
-    }
-}
-
-async function deleteBot(id) {
-    if (!confirm("Delete this bot and its deployment history?")) return;
-
-    try {
-        await api(`/bots/${encodeURIComponent(id)}`, {
-            method: "DELETE"
-        });
-
-        notify("Bot deleted.");
-        await loadBots();
-    } catch (error) {
-        notify(error.message);
     }
 }
 
@@ -2717,160 +2962,6 @@ function showUploadProgress(file, percent, status, phase = "uploading", loaded =
         });
 }
 
-async function uploadBot(id, selectedFiles) {
-    if (!selectedFiles || !selectedFiles.length || uploadInProgress) return;
-    let file;
-    try {
-        file = await createUploadArchive(selectedFiles, "bot-source.zip");
-        if (file.size > 20 * 1024 * 1024) {
-            throw new Error("The generated upload archive exceeds the 20 MB bot upload limit.");
-        }
-    } catch (error) {
-        notify(error.message);
-        return;
-    }
-
-    const form = new FormData();
-    form.append("file", file);
-
-    uploadInProgress = true;
-
-    const xhr = new XMLHttpRequest();
-    let uploadedBytes = 0;
-
-    showUploadProgress(file, 0, "Preparing upload...", "uploading", 0);
-
-    xhr.open("POST", `${API}/bots/${encodeURIComponent(id)}/upload`);
-
-    if (token) {
-        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-    }
-
-    xhr.upload.addEventListener("progress", event => {
-        if (!event.lengthComputable) return;
-
-        uploadedBytes = event.loaded;
-
-        if (event.loaded >= event.total) {
-            showUploadProgress(
-                file, 99,
-                "Upload received. Server is processing the archive...",
-                "processing", uploadedBytes
-            );
-            return;
-        }
-
-        const percent = event.total
-            ? event.loaded / event.total * 100
-            : 0;
-
-        showUploadProgress(
-            file, percent,
-            "Transferring ZIP archive...",
-            "uploading", uploadedBytes
-        );
-    });
-
-    xhr.addEventListener("load", async () => {
-        let result;
-
-        try {
-            result = JSON.parse(xhr.responseText || "{}");
-        } catch {
-            result = {};
-        }
-
-        if (xhr.status < 200 || xhr.status >= 300 || result.success === false) {
-            uploadInProgress = false;
-
-            const message = result.message || `Upload failed (${xhr.status}).`;
-
-            showUploadProgress(file, 0, message, "failed", uploadedBytes);
-            notify(message);
-            return;
-        }
-
-        if (!result.deployment) {
-            uploadInProgress = false;
-
-            showUploadProgress(
-                file, 0,
-                "Server response did not include deployment confirmation.",
-                "failed", uploadedBytes
-            );
-
-            notify("Deployment confirmation missing from server response.");
-            return;
-        }
-
-        showUploadProgress(
-            file, 100,
-            "Server confirmed deployment successfully!",
-            "success", file.size
-        );
-
-        notify(`Deployment version ${result.deployment.version} uploaded successfully.`, "success", "deployment");
-
-        try {
-            await loadBots();
-        } catch (error) {
-            console.error("[UPLOAD REFRESH]", error);
-        }
-
-        uploadInProgress = false;
-
-        setTimeout(() => {
-            document.getElementById("upload-progress-panel")?.remove();
-        }, 5000);
-    });
-
-    xhr.addEventListener("error", () => {
-        uploadInProgress = false;
-
-        showUploadProgress(
-            file, 0,
-            "Network error. Upload could not be completed.",
-            "failed", uploadedBytes
-        );
-
-        notify("Network error during upload. Check your connection.");
-    });
-
-    xhr.addEventListener("abort", () => {
-        uploadInProgress = false;
-
-        showUploadProgress(
-            file, 0, "Upload cancelled.", "failed", uploadedBytes
-        );
-
-        notify("Upload cancelled.");
-    });
-
-    xhr.addEventListener("timeout", () => {
-        uploadInProgress = false;
-
-        showUploadProgress(
-            file, 0, "Upload timed out.", "failed", uploadedBytes
-        );
-
-        notify("Upload timed out. Please try again.");
-    });
-
-    xhr.timeout = 180000;
-
-    try {
-        xhr.send(form);
-    } catch (error) {
-        uploadInProgress = false;
-
-        showUploadProgress(
-            file, 0, error.message, "failed", uploadedBytes
-        );
-
-        notify(error.message);
-    }
-}
-
 async function rollbackBot(botId, deploymentId) {
     if (!confirm("Restore this deployment? The current bot files will be replaced.")) return;
 
@@ -2889,7 +2980,7 @@ async function rollbackBot(botId, deploymentId) {
     }
 }
 
-async function openDetails(id, mode = "logs") {
+async function openDetails(id, mode = "logs", options = {}) {
     if (
         terminalAbortController &&
         (activeBotId !== id || (detailMode === "terminal" && mode !== "terminal"))
@@ -2899,6 +2990,10 @@ async function openDetails(id, mode = "logs") {
     if (terminalSocket && (activeBotId !== id || (detailMode === "terminal" && mode !== "terminal"))) {
         closeBotTerminal();
     }
+    if (activeBotId !== id || $("#details-modal").classList.contains("hidden")) {
+        detailModeHistory = [];
+    }
+    if (!options.skipHistory) pushNexhostNavigationState();
     if (activeBotId !== id) {
         terminalCommandHistory = [];
         terminalHistoryIndex = 0;
@@ -2927,10 +3022,12 @@ function renderLogLines(logText) {
             const safeLine = escapeHTML(line);
             let className = "";
 
-            if (/\b(error|fatal|exception|uncaught)\b/i.test(line)) {
+            if (/\b(error|fatal|exception|uncaught|failed)\b/i.test(line)) {
                 className = "log-error";
             } else if (/\b(warn|warning)\b/i.test(line)) {
                 className = "log-warning";
+            } else if (/\[NEXHOST [A-Z]+\]|^\[APPLICATION OUTPUT\]/.test(line)) {
+                className = "log-platform";
             }
 
             return `<span class="${className}">${safeLine}</span>`;
@@ -2939,11 +3036,7 @@ function renderLogLines(logText) {
 }
 
 async function copyConsoleOutput(output) {
-    if (!output) {
-        notify("Console output is not available.");
-        return;
-    }
-    const text = output.textContent || "";
+    const text = output && !output.classList.contains("is-empty") ? (output.textContent || "") : "";
     if (!text.trim()) {
         notify("There are no console logs to copy.");
         return;
@@ -2963,108 +3056,75 @@ async function copyConsoleOutput(output) {
             field.remove();
             if (!copied) throw new Error("Clipboard copy was blocked.");
         }
-        notify("Console logs copied to clipboard.");
+        notify("Console logs copied to clipboard.", "success");
     } catch (error) {
-        notify("Unable to copy logs. Check clipboard permission and try again.");
+        notify("Unable to copy logs. Check clipboard permission and try again.", "error");
     }
 }
 
-function updateConsoleStartupProgress(logText) {
-    const panel = $("#console-startup-progress");
-    if (!panel) return;
-
-    const lines = String(logText || "").split(/\r?\n/);
-    let latest = null;
-    for (let index = lines.length - 1; index >= 0; index--) {
-        const match = lines[index].match(/\[NEXHOST ([A-Z]+)\]\s*(.*)$/);
-        if (match) { latest = { phase: match[1].toLowerCase(), message: match[2] || "" }; break; }
-    }
-
-    if (!latest || ["stopped", "stopping"].includes(latest.phase)) {
-        panel.hidden = true;
-        return;
-    }
-
-    const failed = ["failed", "crashed"].includes(latest.phase);
-    const unavailable = latest.phase === "unavailable";
-    const running = latest.phase === "running";
-    const launching = latest.phase === "starting" && /launch/i.test(latest.message);
-    let activeStep = latest.phase === "dependencies" ? 1 : launching ? 2 : running ? 3 : 0;
-    const labels = ["Preparing runtime and checking files", "Installing application dependencies", "Launching the application process", "Server is online"];
-    const title = $("#console-startup-title");
-    const detail = $("#console-startup-detail");
-    const percent = $("#console-startup-percent");
-    const fill = $("#console-startup-fill");
-    if (title) title.textContent = unavailable ? "Execution unavailable locally" : failed ? "Startup failed" : running ? "Startup complete" : "Server startup";
-    if (detail) detail.textContent = unavailable ? latest.message : failed ? latest.message.replace(/^Server (start|restart) failed:\s*/i, "") : labels[activeStep];
-    if (percent) percent.textContent = unavailable ? "Unavailable" : failed ? "Failed" : ((running ? 4 : activeStep + 1) + "/4");
-    if (fill) fill.style.width = unavailable ? "0%" : failed ? "100%" : (running ? "100%" : [25, 50, 75, 100][activeStep] + "%");
-    panel.classList.toggle("is-failed", failed);
-    panel.classList.toggle("is-complete", running);
-    panel.classList.toggle("is-unavailable", unavailable);
-    panel.hidden = false;
-
-    panel.querySelectorAll("[data-progress-step]").forEach(item => {
-        const step = Number(item.dataset.progressStep);
-        item.classList.toggle("is-complete", !failed && !unavailable && (running || step < activeStep));
-        item.classList.toggle("is-current", !failed && !unavailable && !running && step === activeStep);
-        item.classList.toggle("is-pending", unavailable || (!failed && !running && step > activeStep));
-        item.classList.toggle("is-error", failed && step === activeStep);
-    });
+function consoleLogElement() {
+    return document.querySelector("#details-content .cx-log");
 }
 
-function renderFilteredConsoleLogs() {
-    const output = $("#details-content").querySelector(".log-output");
+function isConsoleLogEmpty(text) {
+    const value = String(text || "").trim();
+    return !value || value === "Waiting for server activity..." || value === "No logs available.";
+}
+
+// Draws the log. It keeps following new output while the reader is at the
+// bottom, leaves the scroll position alone once they scroll up to read, and
+// never redraws while they are selecting text to copy.
+function renderConsoleLog(text) {
+    const output = consoleLogElement();
+    if (!output || consoleRenderedLogText === text) return;
+    const selection = window.getSelection?.();
+    if (selection && !selection.isCollapsed && output.contains(selection.anchorNode)) return;
+
+    const follow = consoleRenderedLogText === null ||
+        output.scrollHeight - output.scrollTop - output.clientHeight < 48;
+    const empty = isConsoleLogEmpty(text);
+    output.classList.toggle("is-empty", empty);
+    output.innerHTML = empty
+        ? '<span class="cx-placeholder">No output yet. Press Start to launch your server and its logs will appear here.</span>'
+        : renderLogLines(text);
+    consoleRenderedLogText = text;
+    if (follow) output.scrollTop = output.scrollHeight;
+}
+
+// Shows a line immediately (before the server has recorded it); the next log
+// refresh replaces it with the recorded version.
+function appendConsoleLine(line) {
+    const output = consoleLogElement();
     if (!output) return;
-    const query = consoleLogQuery.trim().toLowerCase();
-    const filtered = String(consoleRawLogText || "").split(/\r?\n/).filter(line => {
-        if (query && !line.toLowerCase().includes(query)) return false;
-        if (consoleLogLevel === "errors" && !/\b(error|fatal|exception|uncaught|failed)\b/i.test(line)) return false;
-        if (consoleLogLevel === "warnings" && !/\b(warn|warning)\b/i.test(line)) return false;
-        if (consoleLogLevel === "platform" && !/\[NEXHOST [A-Z]+\]/.test(line)) return false;
-        if (consoleLogLevel === "application" && /\[NEXHOST [A-Z]+\]/.test(line)) return false;
-        return true;
-    });
-    output.innerHTML = renderLogLines(filtered.join("\n") || "No matching log lines.");
-    if (consoleAutoFollow) output.scrollTop = output.scrollHeight;
+    if (output.classList.contains("is-empty")) {
+        output.classList.remove("is-empty");
+        output.textContent = "";
+    }
+    const span = document.createElement("span");
+    span.className = "log-platform";
+    span.textContent = (output.textContent ? "\n" : "") + line;
+    output.appendChild(span);
+    output.scrollTop = output.scrollHeight;
+    consoleRenderedLogText = null;
 }
+
 async function loadBotLogs() {
     if (logRequestRunning || !activeBotId) return;
-
-    const target = $("#details-content");
-    const output = target.querySelector(".log-output");
     const botId = activeBotId;
-
-    if (!output) return;
+    if (!consoleLogElement()) return;
 
     logRequestRunning = true;
-
     try {
-        const result = await api(
-            `/bots/${encodeURIComponent(botId)}/logs`
-        );
-
+        const result = await api(`/bots/${encodeURIComponent(botId)}/logs`);
         if (activeBotId !== botId || detailMode !== "logs") return;
-
-        const currentOutput = $("#details-content").querySelector(".log-output");
-        if (!currentOutput) return;
-
-        consoleRawLogText = result.logs || "No logs available.";
-        renderFilteredConsoleLogs();
-        updateConsoleStartupProgress(consoleRawLogText);
-
-        const status = $("#log-refresh-status");
-        if (status) {
-            status.textContent = logAutoRefresh ? "AUTO-REFRESH: ON" : "AUTO-REFRESH: PAUSED";
-        }
-        const refreshButton = $("#console-refresh-toggle");
-        if (refreshButton) refreshButton.textContent = logAutoRefresh ? "Pause" : "Resume";
-        const followButton = $("#console-follow-toggle");
-        if (followButton) followButton.textContent = consoleAutoFollow ? "Follow: ON" : "Follow: OFF";
+        renderConsoleLog(result.logs || "");
     } catch (error) {
-        if (activeBotId === botId) {
-            const status = $("#log-refresh-status");
-            if (status) status.textContent = error.message;
+        if (activeBotId === botId && detailMode === "logs" && consoleRenderedLogText === null) {
+            const output = consoleLogElement();
+            if (output) {
+                output.classList.add("is-empty");
+                output.innerHTML = '<span class="cx-placeholder">' + escapeHTML(error.message || "Unable to load logs.") + '</span>';
+            }
         }
     } finally {
         logRequestRunning = false;
@@ -3240,61 +3300,10 @@ async function submitBotTerminalCommand(event) {
 }
 
 let consoleResourceRequestRunning = false;
-const consoleMetricHistory = new Map();
-
-function rememberConsoleMetrics(botId, cpu, memory) {
-    if (!consoleMetricHistory.has(botId)) {
-        consoleMetricHistory.set(botId, { cpu: [], memory: [] });
-    }
-    const history = consoleMetricHistory.get(botId);
-    const timestamp = Date.now();
-    if (cpu !== null) history.cpu.push({ timestamp, value: cpu });
-    if (memory !== null) history.memory.push({ timestamp, value: memory });
-    const cutoff = timestamp - 30 * 60 * 1000;
-    for (const key of ["cpu", "memory"]) {
-        history[key] = history[key].filter(point => point.timestamp >= cutoff).slice(-600);
-    }
-}
-
-function consoleHistorySvg(points, stroke, suffix) {
-    if (!points.length) return '<div class="console-chart-empty">Waiting for live samples…</div>';
-    const values = points.map(point => point.value);
-    const max = Math.max(1, ...values) * 1.15;
-    const coords = values.map((value, index) => {
-        const x = points.length === 1 ? 50 : 4 + (index / (points.length - 1)) * 92;
-        const y = 54 - (value / max) * 46;
-        return x.toFixed(1) + "," + y.toFixed(1);
-    });
-    const last = values[values.length - 1];
-    const lastPoint = coords[coords.length - 1].split(",");
-    return '<svg class="console-history-svg" viewBox="0 0 100 60" role="img" aria-label="Recent values, latest ' +
-        escapeHTML(last.toFixed(2)) + " " + suffix + '">' +
-        '<path d="M4 8 H96 M4 31 H96 M4 54 H96" class="console-chart-gridline"></path>' +
-        '<polyline points="' + coords.join(" ") + '" fill="none" stroke="' + stroke +
-        '" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"></polyline>' +
-        '<circle cx="' + lastPoint[0] + '" cy="' + lastPoint[1] + '" r="1.8" fill="' + stroke + '"></circle></svg>';
-}
-
-function renderConsoleHistory(botId) {
-    const target = $("#console-history-grid");
-    if (!target) return;
-    const history = consoleMetricHistory.get(botId) || { cpu: [], memory: [] };
-    target.innerHTML =
-        '<article class="console-history-card"><div class="console-history-title">CPU usage</div>' +
-        consoleHistorySvg(history.cpu, "#8b5cf6", "%") +
-        '<div class="console-history-legend"><span><i class="legend-purple"></i> Live samples</span><span>' +
-        history.cpu.length + ' points</span></div></article>' +
-        '<article class="console-history-card"><div class="console-history-title">Memory usage</div>' +
-        consoleHistorySvg(history.memory, "#a78bfa", "MiB") +
-        '<div class="console-history-legend"><span><i class="legend-purple"></i> Live samples</span><span>' +
-        history.memory.length + ' points</span></div></article>';
-}
-
 async function loadBotConsoleResources() {
     if (consoleResourceRequestRunning || !activeBotId || detailMode !== "logs") return;
     const botId = activeBotId;
-    const grid = $("#console-resource-grid");
-    if (!grid) return;
+    if (!$("#console-process-status")) return;
     consoleResourceRequestRunning = true;
     try {
         const result = await api("/bots/" + encodeURIComponent(botId) + "/resources");
@@ -3303,46 +3312,30 @@ async function loadBotConsoleResources() {
         const running = resource.running === true;
         const cpu = resource.cpuPercent != null && Number.isFinite(Number(resource.cpuPercent)) ? Number(resource.cpuPercent) : null;
         const memory = resource.memoryMB != null && Number.isFinite(Number(resource.memoryMB)) ? Number(resource.memoryMB) : null;
-        rememberConsoleMetrics(botId, running ? cpu : null, running ? memory : null);
-        const cpuText = running && cpu !== null ? cpu.toFixed(2) + "%" : "--";
-        const memoryText = running && memory !== null ? memory.toFixed(2) + " MiB" : "--";
-        const cpuWidth = cpu === null ? 0 : Math.min(100, Math.max(0, cpu));
-        grid.innerHTML =
-            '<article class="console-metric-card cpu"><div class="console-metric-label"><span class="console-metric-symbol">▦</span> CPU LOAD</div><strong>' + escapeHTML(cpuText) +
-            '</strong><div class="console-metric-track"><div class="console-metric-fill cpu-fill" style="width:' + cpuWidth +
-            '%"></div></div><div class="console-mini-spark cpu-spark"></div></article>' +
-            '<article class="console-metric-card memory"><div class="console-metric-label"><span class="console-metric-symbol">▣</span> MEMORY (RSS)</div><strong>' + escapeHTML(memoryText) +
-            '</strong><small>Resident memory · container limit not reported</small></article>';
-        const processStatus = $("#console-process-status");
-        const displayedStatus = running ? "RUNNING" : String(resource.status || "OFFLINE").toUpperCase();
-        const lifecycleActionActive = processAction.running && processAction.botId === botId;
-        // A late resource response must never overwrite the lifecycle poll's
-        // newer STARTING / STOPPING / RESTARTING state.
-        if (!lifecycleActionActive) {
-            if (processStatus) {
-                processStatus.textContent = "● " + displayedStatus;
-                processStatus.classList.toggle("online", running);
-                processStatus.classList.toggle("offline", !running);
-            }
-            updateConsoleProcessControls(displayedStatus);
+
+        // A late resource response must never overwrite the newer STARTING /
+        // STOPPING / RESTARTING state that the lifecycle action is showing.
+        if (!(processAction.running && processAction.botId === botId)) {
+            setConsoleState(running ? "running" : String(resource.status || "stopped"));
         }
-        const serverName = $("#console-server-name");
-        const serverEntry = $("#console-server-entry");
-        const serverPid = $("#console-server-pid");
-        const serverUptime = $("#console-server-uptime");
+
         const selectedBot = bots.find(item => item.id === botId);
-        if (serverName) serverName.textContent = selectedBot?.name || resource.name || "Bot server";
-        if (serverEntry) serverEntry.textContent = selectedBot?.entry_file || "--";
-        if (serverPid) serverPid.textContent = running && resource.pid != null ? String(resource.pid) : "--";
-        if (serverUptime) serverUptime.textContent = running ? formatUptime(resource.uptimeSeconds) : "--";
-        const updated = $("#console-resource-status");
-        if (updated) updated.textContent = "Updated " + new Date().toLocaleTimeString();
-        renderConsoleHistory(botId);
+        const name = $("#console-server-name");
+        if (name) name.textContent = selectedBot?.name || resource.name || "Server";
+        const meta = $("#console-server-meta");
+        if (meta) {
+            meta.textContent = running
+                ? ["Up " + formatUptime(resource.uptimeSeconds),
+                    cpu !== null ? "CPU " + cpu.toFixed(1) + "%" : null,
+                    memory !== null ? "Memory " + Math.round(memory) + " MB" : null].filter(Boolean).join("  ·  ")
+                : "Not running";
+        }
     } catch (error) {
-        if (activeBotId === botId) {
-            grid.innerHTML = '<div class="console-resource-empty">' + escapeHTML(error.message) + '</div>';
-            const updated = $("#console-resource-status");
-            if (updated) updated.textContent = "Metrics unavailable";
+        const meta = $("#console-server-meta");
+        if (activeBotId === botId && meta) meta.textContent = error.message || "Status unavailable";
+        // Keep the buttons usable from the last known state if live status fails.
+        if (activeBotId === botId && !(processAction.running && processAction.botId === botId)) {
+            setConsoleState(bots.find(item => item.id === botId)?.status || "stopped");
         }
     } finally {
         consoleResourceRequestRunning = false;
@@ -3364,184 +3357,6 @@ async function deleteBotEnvironmentVariable(name) {
     } catch (error) {
         notify(error.message);
     }
-}
-
-async function loadBotConfig() {
-    const target = $("#details-content");
-    const botId = activeBotId;
-    const result = await api(`/bots/${encodeURIComponent(botId)}/config`);
-    if (activeBotId !== botId || detailMode !== "config") return;
-
-    const config = result.config || result;
-    const runtime = config.runtime === "python" ? "python" : "node";
-    const entryFile = config.entryFile || (runtime === "python" ? "main.py" : "index.js");
-    const args = Array.isArray(config.startupArgs) ? config.startupArgs.filter(argument =>
-        !(typeof argument === "string" &&
-          argument.trim() === (runtime === "python" ? "python " : "node ") + entryFile)
-    ) : [];
-    const names = config.environmentVariableNames || [];
-    const history = config.history || [];
-    const restartRequired = Boolean(config.restartRequired);
-
-    const historyLabel = item => ({
-        runtime: "Runtime settings saved",
-        startup_arguments: "Startup arguments saved",
-        environment_variables: "Environment variables saved",
-        environment_variable_deleted: "Environment variable deleted"
-    })[item.changeType] || "Configuration updated";
-
-    target.innerHTML = `
-        <div class="config-workspace">
-            <header class="config-intro">
-                <div>
-                    <span class="eyebrow">APPLICATION SETTINGS</span>
-                    <h3>Configuration</h3>
-                    <p class="muted">Changes are saved as a staged configuration. A running process keeps its current settings until you restart it.</p>
-                </div>
-                <span class="config-state ${restartRequired ? "pending" : "saved"}">${restartRequired ? "Restart required" : "Settings applied"}</span>
-            </header>
-
-            ${restartRequired ? `
-                <div class="config-notice warning">
-                    <strong>Pending restart</strong>
-                    <p>Saved settings will be used the next time this application starts. Open Console and restart it when you're ready.</p>
-                </div>
-            ` : `
-                <div class="config-notice">
-                    <strong>Configuration is up to date</strong>
-                    <p>There are no saved changes waiting for a restart.</p>
-                </div>
-            `}
-
-            <section class="settings-section config-card">
-                <div class="config-section-title">
-                    <span class="config-icon">⌘</span>
-                    <div><h3>Runtime & startup</h3><p class="muted">Choose how your application is launched.</p></div>
-                </div>
-                <form id="runtime-config-form">
-                    <div class="config-form-grid">
-                        <div>
-                            <label for="config-runtime">Runtime</label>
-                            <select id="config-runtime" required>
-                                <option value="node" ${runtime === "node" ? "selected" : ""}>Node.js</option>
-                                <option value="python" ${runtime === "python" ? "selected" : ""}>Python</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label for="config-entry-file">Entry file</label>
-                            <input id="config-entry-file" required maxlength="255"
-                                value="${escapeHTML(config.entryFile || (runtime === "python" ? "main.py" : "index.js"))}"
-                                placeholder="${runtime === "python" ? "main.py" : "index.js"}">
-                        </div>
-                        <div id="node-version-field" class="${runtime === "node" ? "" : "hidden"}">
-                            <label for="config-node-version">Node.js version</label>
-                            <select id="config-node-version">
-                                ${["18", "20", "22", "24"].map(v => `<option value="${v}" ${String(config.nodeVersion || "22") === v ? "selected" : ""}>Node.js ${v}</option>`).join("")}
-                            </select>
-                        </div>
-                        <div id="python-version-field" class="${runtime === "python" ? "" : "hidden"}">
-                            <label for="config-python-version">Python version</label>
-                            <select id="config-python-version">
-                                ${["3.10", "3.11", "3.12", "3.13"].map(v => `<option value="${v}" ${String(config.pythonVersion || "3.12") === v ? "selected" : ""}>Python ${v}</option>`).join("")}
-                            </select>
-                        </div>
-                    </div>
-                    <p class="muted config-help">Docker hosts use the selected runtime version. Local development uses the runtime installed on the host.</p>
-                    <label for="startup-args">Startup arguments <span class="muted">(one argument per line)</span></label>
-                    <textarea id="startup-args" rows="5" maxlength="9000" placeholder="--mode&#10;production">${escapeHTML(args.join("\n"))}</textarea>
-                    <p class="muted config-help">Each line is passed as one separate argument to your application. Arguments are not run through a shell.</p>
-                    <div class="config-command-preview">
-                        <span class="muted">COMMAND PREVIEW</span>
-                        <code id="config-command-preview">${escapeHTML(runtime === "python" ? "python main.py" : "node index.js")}</code>
-                    </div>
-                    <button class="primary-btn" type="submit">Save runtime & startup settings</button>
-                </form>
-            </section>
-
-            <section class="settings-section config-card">
-                <div class="config-section-title">
-                    <span class="config-icon">⌁</span>
-                    <div><h3>Environment variables</h3><p class="muted">Private application settings and secrets.</p></div>
-                </div>
-                <div class="config-notice">
-                    Values are encrypted before storage. NEXHOST only shows variable names after saving; it never returns saved secret values. To replace a value, enter the same variable name with its new value.
-                </div>
-                <form id="environment-config-form">
-                    <div class="config-form-grid">
-                        <div>
-                            <label for="environment-name">Variable name</label>
-                            <input id="environment-name" required maxlength="128"
-                                pattern="[A-Za-z_][A-Za-z0-9_]*" placeholder="API_KEY" autocomplete="off">
-                        </div>
-                        <div>
-                            <label for="environment-value">Variable value</label>
-                            <input id="environment-value" type="password" required maxlength="8192"
-                                autocomplete="new-password" placeholder="Enter a value">
-                        </div>
-                    </div>
-                    <button class="primary-btn" type="submit">Save variable</button>
-                </form>
-                <div class="env-import-row">
-                    <div><strong>Import a .env file</strong><p class="muted">Import up to 64 KEY=value entries. Existing names are replaced.</p></div>
-                    <label class="small-btn env-import-label" for="env-file-import">Choose .env file</label>
-                    <input id="env-file-import" class="hidden" type="file" accept=".env,text/plain">
-                </div>
-                <h4>Saved variables <span class="muted">(${names.length})</span></h4>
-                <div class="environment-list">
-                    ${names.length ? names.map(name => `
-                        <div class="deployment-row">
-                            <div><strong>${escapeHTML(name)}</strong><small class="muted">Encrypted · value hidden</small></div>
-                            <button class="small-btn danger" data-action="env-delete" data-name="${escapeHTML(name)}">Delete</button>
-                        </div>
-                    `).join("") : `<p class="muted">No variables configured yet.</p>`}
-                </div>
-            </section>
-
-            <section class="settings-section config-card">
-                <div class="config-section-title">
-                    <span class="config-icon">↻</span>
-                    <div><h3>Configuration history</h3><p class="muted">Recent changes. Secret values are never recorded.</p></div>
-                </div>
-                <div class="config-history">
-                    ${history.length ? history.map(item => `
-                        <article class="config-history-item">
-                            <span class="config-history-dot"></span>
-                            <div><strong>${escapeHTML(historyLabel(item))}</strong>
-                                <small class="muted">${escapeHTML(new Date(item.createdAt).toLocaleString())}</small>
-                                <p class="muted">${escapeHTML((item.summary?.changedNames || []).join(", ") || (item.summary?.argumentCount != null ? item.summary.argumentCount + " arguments" : item.summary?.entryFile || item.summary?.runtime || "Settings updated"))}</p>
-                            </div>
-                        </article>
-                    `).join("") : `<p class="muted">Configuration changes will appear here.</p>`}
-                </div>
-            </section>
-        </div>
-    `;
-
-    const runtimeSelect = $("#config-runtime");
-    const entryInput = $("#config-entry-file");
-    const updateRuntimeFields = () => {
-        const isPython = runtimeSelect.value === "python";
-        $("#node-version-field").classList.toggle("hidden", isPython);
-        $("#python-version-field").classList.toggle("hidden", !isPython);
-        entryInput.placeholder = isPython ? "main.py" : "index.js";
-        const command = isPython ? "python " : "node ";
-        const entry = entryInput.value || (isPython ? "main.py" : "index.js");
-        const argsText = $("#startup-args").value.split(/\r?\n/)
-            .map(value => value.trim()).filter(Boolean)
-            .filter(value => value !== command.trim() + " " + entry);
-        $("#config-command-preview").textContent =
-            command + entry +
-            (argsText.length ? " " + argsText.map(value => JSON.stringify(value)).join(" ") : "");
-    };
-    runtimeSelect.addEventListener("change", () => {
-        const isPython = runtimeSelect.value === "python";
-        if (isPython && !/\.py$/i.test(entryInput.value)) entryInput.value = "main.py";
-        if (!isPython && !/\.(?:js|cjs|mjs)$/i.test(entryInput.value)) entryInput.value = "index.js";
-        updateRuntimeFields();
-    });
-    entryInput.addEventListener("input", updateRuntimeFields);
-    $("#startup-args").addEventListener("input", updateRuntimeFields);
-    updateRuntimeFields();
 }
 
 async function importEnvironmentFile(file) {
@@ -3603,6 +3418,7 @@ function saveRefreshWorkspace() {
             botId: detailsOpen ? activeBotId : null,
             detailsOpen,
             detailMode,
+            detailModeHistory: detailModeHistory.slice(-20),
             fileManagerPath,
             editingFilePath,
             pageScrollY: window.scrollY || document.documentElement.scrollTop || 0,
@@ -3802,6 +3618,12 @@ async function loadBotOverview() {
         ? Number(resource.memoryMB) : null;
     const cpuWidth = cpu == null ? 0 : Math.min(100, Math.max(0, cpu));
     const latest = deployments[0] || null;
+    const capacity = servers.find(item => item.id === botId) || {};
+    const cpuLimit = capacity.cpu_limit != null ? String(capacity.cpu_limit) + " vCPU" : "Not available";
+    const memoryLimit = capacity.memory_limit_mb != null
+        ? (Number(capacity.memory_limit_mb) >= 1024 ? (Number(capacity.memory_limit_mb) / 1024).toFixed(1) + " GB" : String(capacity.memory_limit_mb) + " MB")
+        : "Not available";
+    const storageLimit = capacity.storage_limit_bytes != null ? formatUsageBytes(capacity.storage_limit_bytes) : "Not available";
     const sourceLabel = bot.source_type === "github" ? "GitHub" :
         bot.source_type === "zip" ? "File upload" : "No source connected";
     const created = bot.created_at ? new Date(bot.created_at) : null;
@@ -3844,6 +3666,9 @@ async function loadBotOverview() {
                 <div class="server-overview-section-heading"><h3>Server information</h3><span class="muted">Configuration summary</span></div>
                 <div class="server-overview-info-grid">
                     <div><span>Runtime</span><strong>${bot.runtime === "python" ? "Python" : "Node.js"}</strong></div>
+                    <div><span>CPU capacity</span><strong>${escapeHTML(cpuLimit)}</strong></div>
+                    <div><span>Memory capacity</span><strong>${escapeHTML(memoryLimit)}</strong></div>
+                    <div><span>Storage capacity</span><strong>${escapeHTML(storageLimit)}</strong></div>
                     <div><span>Entry file</span><strong>${escapeHTML(bot.entry_file || "Not configured")}</strong></div>
                     <div><span>Application source</span><strong>${escapeHTML(sourceLabel)}</strong></div>
                     <div><span>Branch</span><strong>${escapeHTML(bot.source_branch || bot.last_git_branch || "—")}</strong></div>
@@ -3860,100 +3685,116 @@ async function loadBotOverview() {
                 <div class="server-overview-actions">
                     <button class="primary-btn" type="button" data-detail="logs">Open Console</button>
                     <button class="secondary-btn" type="button" data-detail="files">Manage Files</button>
-                    <button class="secondary-btn" type="button" data-detail="config">Configuration</button>
                     <button class="secondary-btn" type="button" data-detail="deployments">Deployments</button>
                 </div>
+            </section>
+            <section class="server-overview-section">
+                <div class="server-overview-section-heading"><h3>Server settings</h3><span class="muted">Name and removal</span></div>
+                <div class="server-overview-actions">
+                    <button class="secondary-btn" type="button" data-server-rename="${botId}">✎ Rename server</button>
+                    <button class="danger-btn" type="button" data-server-delete="${botId}">🗑 Delete server</button>
+                </div>
+                <p class="muted server-settings-note">Deleting a server permanently removes its files, configuration and deployment history.</p>
             </section>
             ${resourceResult.status === "rejected" ? '<p class="muted">Live resource measurements could not be loaded. Other server information is shown where available.</p>' : ""}
         </div>
     `;
 }
 
+
+async function loadStartupSettings() {
+    const target = $("#details-content"), botId = activeBotId;
+    const result = await api(`/bots/${encodeURIComponent(botId)}/config`);
+    if (activeBotId !== botId || detailMode !== "startup" || !target) return;
+    const config = result.config || result, runtime = config.runtime === "python" ? "python" : "node";
+    const entryFile = config.entryFile || (runtime === "python" ? "main.py" : "index.js");
+    const server = bots.find(item => item.id === botId) || {};
+    const status = String(server.status || (config.isRunning ? "running" : "stopped")).toLowerCase();
+    const restartRequired = Boolean(config.restartRequired);
+    target.innerHTML = `
+      <div class="startup-workspace">
+        <header class="startup-intro"><div><span class="eyebrow">APPLICATION LAUNCH SETTINGS</span><h3>Startup</h3><p class="muted">Choose the runtime and exact application file NEXHOST should execute.</p></div><span class="config-state ${restartRequired ? "pending" : "saved"}">${restartRequired ? "Restart required" : "Saved settings"}</span></header>
+        <div class="startup-status-card"><span class="startup-status-dot ${status === "running" ? "is-running" : status === "crashed" ? "is-failed" : ""}"></span><div><strong>Server status: ${escapeHTML(status)}</strong><small>${restartRequired ? "Restart the server to apply saved startup settings." : "Saved settings will be used at the next launch."}</small></div></div>
+        <form id="server-startup-form" class="startup-settings-card">
+          <div class="config-form-grid">
+            <div><label for="startup-runtime">Runtime</label><select id="startup-runtime" required><option value="node" ${runtime === "node" ? "selected" : ""}>Node.js</option><option value="python" ${runtime === "python" ? "selected" : ""}>Python</option></select></div>
+            <div id="startup-node-version-field" class="${runtime === "node" ? "" : "hidden"}"><label for="startup-node-version">Node.js version</label><select id="startup-node-version">${["18","20","22","24"].map(v => `<option value="${v}" ${String(config.nodeVersion || "22") === v ? "selected" : ""}>Node.js ${v}</option>`).join("")}</select></div>
+            <div id="startup-python-version-field" class="${runtime === "python" ? "" : "hidden"}"><label for="startup-python-version">Python version</label><select id="startup-python-version">${["3.10","3.11","3.12","3.13"].map(v => `<option value="${v}" ${String(config.pythonVersion || "3.12") === v ? "selected" : ""}>Python ${v}</option>`).join("")}</select></div>
+          </div>
+          <label for="startup-entry-file">Startup file</label><input id="startup-entry-file" required maxlength="255" value="${escapeHTML(entryFile)}" placeholder="src/main.py" autocomplete="off">
+          <p class="muted startup-help">Enter a filename or relative path, such as <code>bot.py</code> or <code>src/main.py</code>. Folder paths are supported. The exact file must exist inside this server.</p>
+          <div class="startup-command-preview"><span class="eyebrow">AUTOMATIC COMMAND PREVIEW</span><code id="startup-command-preview">${escapeHTML(runtime === "python" ? "python -u " + entryFile : "node " + entryFile)}</code></div>
+          <button class="primary-btn" type="submit">Save startup settings</button>
+        </form>
+        <section class="startup-dependencies-card"><h3>Dependencies</h3><p class="muted">NEXHOST checks for application dependency files and installs detected dependencies automatically when you start or restart this server.</p><div class="startup-dependency-row"><strong>Node.js</strong><span>package.json</span></div><div class="startup-dependency-row"><strong>Python</strong><span>requirements.txt</span></div></section>
+        <div class="startup-warning"><strong>Missing startup file?</strong><p>If the selected file does not exist when the server starts, NEXHOST stops startup and shows the exact missing path. It never silently switches to another file.</p></div>
+      </div>`;
+    const runtimeSelect=$("#startup-runtime"), entryInput=$("#startup-entry-file");
+    const updatePreview=()=>{const rt=runtimeSelect.value, entry=entryInput.value.trim()||(rt==="python"?"main.py":"index.js");$("#startup-node-version-field")?.classList.toggle("hidden",rt!=="node");$("#startup-python-version-field")?.classList.toggle("hidden",rt!=="python");const preview=$("#startup-command-preview");if(preview)preview.textContent=rt==="python"?"python -u "+entry:"node "+entry;};
+    runtimeSelect.addEventListener("change",updatePreview);entryInput.addEventListener("input",updatePreview);
+}
+
 async function loadDetails() {
     const target = $("#details-content");
+    if (!target) {
+        console.error("[SERVER WORKSPACE] Details content container is missing.");
+        return;
+    }
     target.innerHTML = `<p class="muted">Loading...</p>`;
 
     try {
         if (detailMode === "overview") {
             await loadBotOverview();
+        } else if (detailMode === "startup") {
+            await loadStartupSettings();
         } else if (detailMode === "logs") {
             const botId = escapeHTML(activeBotId);
+            consoleRenderedLogText = null;
             target.innerHTML = `
-                <div class="console-screen">
-                <header class="console-workspace-header">
-                    <div class="console-workspace-brand"><strong>NEXHOST</strong><span>Control Panel</span></div>
-                    <div class="console-workspace-actions"><span class="console-header-live"><i></i> LIVE MONITORING</span><button type="button" class="console-screen-close" data-close="details-modal" aria-label="Close console">×</button></div>
-                </header>
-                <section class="console-server-overview">
-                    <div class="console-server-identity">
-                        <div class="console-server-title-row">
-                            <h2 id="console-server-name">Loading server...</h2>
-                            <span id="console-process-status" class="console-live-state">CHECKING</span>
+                <div class="console-screen cx" data-state="stopped">
+                    <header class="cx-header">
+                        <div class="cx-heading">
+                            <h2 id="console-server-name">Loading…</h2>
+                            <span id="console-process-status" class="cx-state" role="status">Checking</span>
                         </div>
-                        <div class="console-server-meta">
-                            <span>APPLICATION SERVER</span>
-                            <span>Entry: <strong id="console-server-entry">--</strong></span>
-                            <span>PID: <strong id="console-server-pid">--</strong></span>
-                            <span>Uptime: <strong id="console-server-uptime">--</strong></span>
+                        <button type="button" class="console-screen-close cx-close" data-close="details-modal" aria-label="Close console">×</button>
+                    </header>
+                    <p id="console-server-meta" class="cx-meta">Checking status…</p>
+
+                    <div class="cx-controls" role="group" aria-label="Server controls">
+                        <button type="button" class="cx-btn cx-start" data-action="start" data-id="${botId}" disabled>
+                            <svg class="cx-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor"></path></svg><span class="cx-btn-label">Start</span>
+                        </button>
+                        <button type="button" class="cx-btn cx-restart" data-action="restart" data-id="${botId}" disabled>
+                            <svg class="cx-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"></path></svg><span class="cx-btn-label">Restart</span>
+                        </button>
+                        <button type="button" class="cx-btn cx-stop" data-action="stop" data-id="${botId}" disabled>
+                            <svg class="cx-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"></rect></svg><span class="cx-btn-label">Stop</span>
+                        </button>
+                    </div>
+
+                    <section class="cx-terminal" aria-label="Server console">
+                        <div class="cx-terminal-bar">
+                            <span class="cx-live"><i aria-hidden="true"></i>Live</span>
+                            <div class="cx-terminal-actions">
+                                <button type="button" class="cx-tool" data-log-action="copy">Copy logs</button>
+                                <button type="button" class="cx-tool" data-log-action="clear">Clear</button>
+                            </div>
                         </div>
-                    </div>
-                    <div class="console-process-controls">
-                        <button type="button" class="console-start-btn" data-action="start" data-id="${botId}">▶ Start</button>
-                        <button type="button" class="console-restart-btn" data-action="restart" data-id="${botId}">↻ Restart</button>
-                        <button type="button" class="console-stop-btn" data-action="stop" data-id="${botId}">■ Stop</button>
-                    </div>
-                </section>
-                <section id="console-startup-progress" class="console-startup-progress" aria-live="polite" hidden>
-                    <div class="console-startup-progress-heading">
-                        <div><strong id="console-startup-title">Startup progress</strong><span id="console-startup-detail">Waiting for server activity</span></div>
-                        <span id="console-startup-percent">0%</span>
-                    </div>
-                    <div class="console-startup-track"><span id="console-startup-fill"></span></div>
-                    <ol class="console-startup-steps">
-                        <li data-progress-step="0"><i></i><span>Prepare runtime</span></li>
-                        <li data-progress-step="1"><i></i><span>Install dependencies</span></li>
-                        <li data-progress-step="2"><i></i><span>Launch application</span></li>
-                        <li data-progress-step="3"><i></i><span>Server online</span></li>
-                    </ol>
-                </section>
-                <div class="console-live-grid">
-                <section class="console-terminal-card console-live-output">
-                    <div class="console-terminal-heading">
-                        <span><i class="console-terminal-dot"></i> LIVE CONSOLE</span>
-                        <span id="log-refresh-status">● AUTO-REFRESH: ON</span>
-                        <div class="log-controls">
-                            <button id="console-refresh-toggle" class="small-btn" data-log-action="refresh-toggle" aria-pressed="false">Pause</button>
-                            <button id="console-follow-toggle" class="small-btn" data-log-action="follow-toggle" aria-pressed="true">Follow: ON</button>
-                            <button class="small-btn" data-log-action="copy" title="Copy visible console logs to clipboard">Copy logs</button>
-                            <button class="small-btn" data-log-action="clear">Clear</button>
-                        </div>
-                    </div>
-                    <div class="console-log-tools">
-                        <input id="console-log-search" type="search" placeholder="Search console output…" aria-label="Search console output">
-                        <select id="console-log-level" aria-label="Filter console output">
-                            <option value="all">All output</option>
-                            <option value="errors">Errors</option>
-                            <option value="warnings">Warnings</option>
-                            <option value="platform">Platform events</option>
-                            <option value="application">Application output</option>
-                        </select>
-                    </div>
-                    <pre class="log-output" aria-live="polite">Waiting for server activity...</pre>
-                    <div class="console-stream-status"><i></i> Platform events and application output · Auto-follow enabled</div>
-                </section>
-                <aside class="console-resource-rail">
-                    <div id="console-resource-grid" class="console-metric-grid">
-                        <div class="console-resource-empty">Loading resource data…</div>
-                    </div>
-                </aside>
-                </div>
-                <section class="console-history-section">
-                    <div class="console-history-header"><div><strong>History</strong><span>Resource samples collected during this console session</span></div><span class="console-history-note">SESSION HISTORY</span></div>
-                    <div id="console-history-grid" class="console-history-grid"><div class="console-chart-empty">Collecting resource samples…</div></div>
-                </section>
-                <p id="console-resource-status" class="console-resource-updated">Waiting for resource data…</p>
+                        <pre class="log-output cx-log is-empty" role="log" aria-live="off" aria-label="Server console output" tabindex="0"><span class="cx-placeholder">Loading console output…</span></pre>
+                    </section>
                 </div>
             `;
+
+            // Show what is already known straight away; the status request refines it.
+            const knownBot = bots.find(item => item.id === activeBotId);
+            const knownName = $("#console-server-name");
+            if (knownName && knownBot) knownName.textContent = knownBot.name;
+            if (processAction.running && processAction.botId === activeBotId) {
+                setConsoleState({ start: "starting", stop: "stopping", restart: "restarting" }[processAction.action], processAction.action);
+            } else {
+                setConsoleState(knownBot?.status || "stopped");
+            }
 
             await Promise.all([
                 loadBotLogs(),
@@ -4000,15 +3841,29 @@ Each command starts in /app. Use: cd folder && command
             `;
             await loadBotTerminalStatus(activeBotId);
         } else if (detailMode === "deployments") {
+            const gitServer = servers.find(item => item.id === activeBotId) || {};
+            if (gitServer.source_type === "github" && typeof window.loadGitWorkspace === "function") {
+                await window.loadGitWorkspace(target);
+                return;
+            }
             const result = await api(
                 `/bots/${encodeURIComponent(activeBotId)}/deployments`
             );
 
+            const serverSource = servers.find(item => item.id === activeBotId) || {};
+            const githubSource = serverSource.source_type === "github";
             target.innerHTML = `
                 <div class="deployments-history-heading">
-                    <h3>Deployment History</h3>
-                    <p class="muted">Connect or change your application source from the server dashboard.</p>
+                    <h3>Deployments</h3>
+                    <p class="muted">Review deployment records and manage the connected GitHub branch.</p>
                 </div>
+                ${githubSource ? "" : `
+                    <section class="server-overview-section">
+                        <h3>Git deployment settings</h3>
+                        <p class="muted">Connect a GitHub repository to enable Git deployments, commit history and rollback.</p>
+                        <button class="primary-btn" type="button" data-server-connect-github="${escapeHTML(activeBotId)}">Connect GitHub repository</button>
+                    </section>
+                `}
             ` + (result.deployments.length
                 ? result.deployments.map(deployment => `
                     <div class="deployment-row">
@@ -4036,8 +3891,6 @@ Each command starts in /app. Use: cd folder && command
                     </div>
                 `).join("")
                 : `<p class="muted">No deployments found.</p>`);
-        } else if (detailMode === "config") {
-            await loadBotConfig();
         } else if (detailMode === "files") {
             await loadFileManager();
         
@@ -4177,17 +4030,26 @@ function toggleMobileNav() {
     }
 }
 
-document.addEventListener("input", event => {
-    if (event.target.id === "console-log-search") {
-        consoleLogQuery = event.target.value || "";
-        renderFilteredConsoleLogs();
-    }
-});
-
-document.addEventListener("change", event => {
-    if (event.target.id === "console-log-level") {
-        consoleLogLevel = event.target.value || "all";
-        renderFilteredConsoleLogs();
+document.addEventListener("submit", async event => {
+    const startupForm = event.target.closest("#server-startup-form");
+    if (startupForm) {
+        event.preventDefault();
+        const submit = startupForm.querySelector("button[type='submit']");
+        submit.disabled = true;
+        try {
+            const runtime = $("#startup-runtime").value;
+            const result = await api(`/bots/${encodeURIComponent(activeBotId)}/config`, {
+                method: "PUT",
+                body: { runtime, entryFile: $("#startup-entry-file").value.trim(),
+                    nodeVersion: $("#startup-node-version").value,
+                    pythonVersion: $("#startup-python-version").value, startupArgs: [] }
+            });
+            notify(result.message || "Startup settings saved.", "success");
+            await loadBots(); await loadStartupSettings();
+        } catch (error) {
+            notify(error.message || "Unable to save startup settings.", "error");
+        } finally { submit.disabled = false; }
+        return;
     }
 });
 
@@ -4202,8 +4064,7 @@ document.addEventListener("change", event => {
 
 document.addEventListener("click", async event => {
     if (event.target.closest("#notification-center-btn")) {
-        $("#dashboard-notifications-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
-        await loadNotifications();
+        switchView("notifications");
         return;
     }
 
@@ -4249,7 +4110,8 @@ document.addEventListener("click", async event => {
     }
     const renameButton = event.target.closest("[data-server-rename]");
     if (renameButton) {
-        const server = servers.find(item => item.id === renameButton.dataset.serverRename);
+        const server = servers.find(item => item.id === renameButton.dataset.serverRename) ||
+            bots.find(item => item.id === renameButton.dataset.serverRename);
         if (!server) return;
         const name = prompt("Enter a new server name (3–80 characters):", server.name);
         if (name === null || name.trim() === server.name) return;
@@ -4263,8 +4125,12 @@ document.addEventListener("click", async event => {
                 body: { name: name.trim() }
             });
             notify(result.message || "Server renamed.");
-            await loadServers();
-        } catch (error) { notify(error.message); }
+            await Promise.all([loadServers(), loadBots()]);
+            if (activeBotId === server.id) {
+                const title = $("#details-title");
+                if (title) title.textContent = name.trim();
+            }
+        } catch (error) { notify(error.message, "error"); }
         return;
     }
     if (!event.target.closest(".server-menu-wrap")) {
@@ -4273,6 +4139,7 @@ document.addEventListener("click", async event => {
     }
     const githubButton = event.target.closest("[data-server-connect-github]");
     if (githubButton) {
+        resetConnectGitHubForm();
         $("#connect-github-server-id").value = githubButton.dataset.serverConnectGithub;
         $("#server-source-modal").classList.remove("hidden");
         return;
@@ -4280,11 +4147,6 @@ document.addEventListener("click", async event => {
     const retryButton = event.target.closest("[data-server-retry]");
     if (retryButton) {
         retryServerInstallation(retryButton.dataset.serverRetry);
-        return;
-    }
-    const redeployButton = event.target.closest("[data-redeploy-latest]");
-    if (redeployButton) {
-        redeployLatest(redeployButton.dataset.redeployLatest, redeployButton);
         return;
     }
     const deleteButton = event.target.closest("[data-server-delete]");
@@ -4340,18 +4202,56 @@ document.addEventListener("click", async event => {
     if (authTab) setAuthMode(authTab.dataset.auth);
 
     const nav = event.target.closest("[data-view]");
-    if (nav) switchView(nav.dataset.view);
+    if (nav) switchView(nav.dataset.view, { pushHistory: true });
     if (nav) closeMobileNav();
+
+    if (event.target.closest("[data-scroll-premium]")) {
+        setTimeout(() => $("#premium-servers")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+    }
 
     const close = event.target.closest("[data-close]");
     if (close) {
+        // Console and Terminal are focused screens inside the server workspace.
+        // Their own X controls return to the previous server section.
+        if (
+            close.dataset.close === "details-modal" &&
+            close.classList.contains("console-screen-close") &&
+            ["logs", "terminal"].includes(detailMode)
+        ) {
+            const previousMode = detailModeHistory.pop();
+            if (previousMode && ["overview", "logs", "terminal", "files", "startup", "deployments"].includes(previousMode)) {
+                detailMode = previousMode;
+            } else {
+                $("#details-modal").classList.add("hidden");
+                detailModeHistory = [];
+                saveRefreshWorkspace();
+                return;
+            }
+            document.querySelectorAll(".detail-tab").forEach(button => {
+                const active = button.dataset.detail === detailMode;
+                button.classList.toggle("active", active);
+                button.setAttribute("aria-selected", String(active));
+            });
+            loadDetails();
+            saveRefreshWorkspace();
+            return;
+        }
+
         $(`#${close.dataset.close}`).classList.add("hidden");
-        if (close.dataset.close === "details-modal") saveRefreshWorkspace();
+        if (close.dataset.close === "details-modal") {
+            detailModeHistory = [];
+            saveRefreshWorkspace();
+        }
     }
 
     const detailTab = event.target.closest("[data-detail]");
     if (detailTab) {
-        detailMode = detailTab.dataset.detail;
+        const nextMode = detailTab.dataset.detail;
+        if (nextMode !== detailMode) {
+            pushNexhostNavigationState();
+            detailModeHistory.push(detailMode);
+        }
+        detailMode = nextMode;
         document.querySelectorAll(".detail-tab").forEach(button => {
             const active = button.dataset.detail === detailMode;
             button.classList.toggle("active", active);
@@ -4459,41 +4359,25 @@ document.addEventListener("click", async event => {
     if (logAction) {
         const action = logAction.dataset.logAction;
 
-        if (action === "refresh-toggle") {
-            logAutoRefresh = !logAutoRefresh;
-            logAction.textContent = logAutoRefresh ? "Pause" : "Resume";
-            logAction.setAttribute("aria-pressed", String(!logAutoRefresh));
-            const status = $("#log-refresh-status");
-            if (status) status.textContent = logAutoRefresh ? "AUTO-REFRESH: ON" : "AUTO-REFRESH: PAUSED";
-            if (logAutoRefresh) loadBotLogs();
-        } else if (action === "follow-toggle") {
-            consoleAutoFollow = !consoleAutoFollow;
-            logAction.textContent = consoleAutoFollow ? "Follow: ON" : "Follow: OFF";
-            logAction.setAttribute("aria-pressed", String(consoleAutoFollow));
-            if (consoleAutoFollow) {
-                const output = $("#details-content").querySelector(".log-output");
-                if (output) output.scrollTop = output.scrollHeight;
-            }
-        } else if (action === "copy") {
-            await copyConsoleOutput($("#details-content").querySelector(".log-output"));
+        if (action === "copy") {
+            await copyConsoleOutput(consoleLogElement());
         } else if (action === "clear") {
-            logRequestRunning = true;
+            if (logAction.disabled) return;
             logAction.disabled = true;
+            logRequestRunning = true;
             try {
                 await api(`/bots/${encodeURIComponent(activeBotId)}/logs`, { method: "DELETE" });
-                const output = $("#details-content").querySelector(".log-output");
-                consoleRawLogText = "";
-                if (output) output.textContent = "";
-                const status = $("#log-refresh-status");
-                if (status) status.textContent = "LOGS CLEARED";
-                notify("Console logs cleared.");
+                consoleRenderedLogText = null;
+                renderConsoleLog("");
+                notify("Console logs cleared.", "success");
             } catch (error) {
-                notify(error.message || "Unable to clear console logs.");
+                notify(error.message || "Unable to clear console logs.", "error");
             } finally {
                 logRequestRunning = false;
                 logAction.disabled = false;
             }
         }
+        return;
     }
 
     const action = event.target.closest("[data-action]");
@@ -4506,21 +4390,10 @@ document.addEventListener("click", async event => {
             processAction(id, action.dataset.action);
         } else if (action.dataset.action === "rollback") {
             rollbackBot(id, action.dataset.deploymentId);
-        } else if (action.dataset.action === "delete") {
-            deleteBot(id);
         } else if (action.dataset.action === "details") {
             openDetails(id, "logs");
         } else if (action.dataset.action === "deployments") {
             openDetails(id, "deployments");
-        } else if (action.dataset.action === "upload") {
-            const card = action.closest(".bot-card");
-            const input = card?.querySelector("[data-upload-id]");
-
-            if (input) input.click();
-            else notify("Unable to open the ZIP file selector.");
-
-
-
         }
     }
 });
@@ -4638,10 +4511,6 @@ document.addEventListener("change", event => {
         event.target.value = "";
         return;
     }
-    if (event.target.matches("[data-upload-id]")) {
-        uploadBot(event.target.dataset.uploadId, event.target.files);
-        event.target.value = "";
-    }
 });
 
 $("#auth-form").addEventListener("submit", submitAuth);
@@ -4666,6 +4535,10 @@ document.querySelectorAll("[data-auth-back]").forEach(button => {
 
 $("#create-server-form").addEventListener("submit", createServer);
 $("#connect-github-form").addEventListener("submit", connectGitHubSource);
+$("#connect-github-form").addEventListener("input", () => {
+    const box = $("#connect-github-error");
+    if (box) box.classList.add("hidden");
+});
 $("#support-ticket-form").addEventListener("submit", submitSupportTicket);
 $("#refresh-support-tickets").addEventListener("click", loadSupportTickets);
 
@@ -4691,8 +4564,7 @@ $("#mobile-nav-overlay").addEventListener("click", closeMobileNav);
 
 
 $("#theme-select").addEventListener("change", event => {
-    currentSettings.theme =
-        event.target.value === "light" ? "light" : "dark";
+    currentSettings.theme = ["light", "system"].includes(event.target.value) ? event.target.value : "dark";
 
     applySettings();
     showSettingsFeedback("Theme preview changed. Save to keep it.");
@@ -4725,10 +4597,27 @@ $("#compact-layout-toggle").addEventListener("change", event => {
     showSettingsFeedback("Layout preview changed. Save to keep it.");
 });
 
+$("#petals-toggle").addEventListener("change", event => {
+    currentSettings.petals = event.target.checked;
+    applySettings();
+    showSettingsFeedback(event.target.checked && currentSettings.reducedMotion
+        ? "Petals are on but paused while Reduce Animations is on."
+        : "Falling petals " + (event.target.checked ? "on" : "off") + ". Save to keep it.");
+});
+
 $("#reduced-motion-toggle").addEventListener("change", event => {
     currentSettings.reducedMotion = event.target.checked;
     applySettings();
-    showSettingsFeedback("Motion preference updated. Save to keep it.");
+    showSettingsFeedback(event.target.checked && currentSettings.petals
+        ? "Reduce Animations is on, so falling petals are paused. Save to keep it."
+        : "Motion preference updated. Save to keep it.");
+});
+
+$("#petals-hint-action").addEventListener("click", () => {
+    currentSettings.reducedMotion = false;
+    $("#reduced-motion-toggle").checked = false;
+    applySettings();
+    showSettingsFeedback("Reduce Animations is off, petals are back. Save to keep it.");
 });
 
 $("#notify-server-toggle").addEventListener("change", event => {
@@ -4785,7 +4674,6 @@ setInterval(() => {
     if (token && !$("#dashboard").classList.contains("hidden")) {
         loadBots();
         loadServers();
-        loadServerUptime();
     }
 }, 5000);
 
@@ -4796,6 +4684,13 @@ setInterval(() => {
 }, 60000);
 
 
+// The console log is always live: no pausing, refreshed while the console is open.
+setInterval(() => {
+    if (document.hidden || !token || detailMode !== "logs") return;
+    if ($("#details-modal").classList.contains("hidden")) return;
+    loadBotLogs();
+}, 1500);
+
 setInterval(() => {
     if (token && !$("#dashboard").classList.contains("hidden")) {
         loadResources();
@@ -4804,7 +4699,6 @@ setInterval(() => {
             !$("#details-modal").classList.contains("hidden") &&
             detailMode === "logs"
         ) {
-            if (logAutoRefresh) loadBotLogs();
             loadBotConsoleResources();
         }
     }
@@ -4860,6 +4754,10 @@ async function loadOwnerDashboard() {
     customerList.innerHTML = '<tr><td colspan="7">Loading registered users...</td></tr>';
     ticketList.innerHTML = '<tr><td colspan="6">Loading tickets...</td></tr>';
     if (restrictedList) restrictedList.innerHTML = '<tr><td colspan="5">Loading restricted addresses...</td></tr>';
+
+    loadPaymentReconciliation();
+    loadAdminServerOverview();
+    loadAdminRefunds();
 
     try {
         const result = await api("/support/owner/dashboard");
@@ -5035,6 +4933,12 @@ async function updateOwnerTicketStatus(ticketId, status) {
 }
 
 document.addEventListener("click", event => {
+    const approveRefund = event.target.closest("[data-refund-approve]");
+    if (approveRefund) { reviewOwnerRefund(approveRefund.dataset.refundApprove, "approved"); return; }
+    const rejectRefund = event.target.closest("[data-refund-reject]");
+    if (rejectRefund) { reviewOwnerRefund(rejectRefund.dataset.refundReject, "rejected"); return; }
+    if (event.target.closest("#owner-server-refresh")) { loadAdminServerOverview(); return; }
+    if (event.target.closest("#owner-refund-refresh")) { loadAdminRefunds(); return; }
     const ban = event.target.closest("[data-owner-ban]");
     if (ban) { banOwnerCustomer(ban.dataset.ownerBan); return; }
     const unban = event.target.closest("[data-owner-unban]");
@@ -5063,22 +4967,17 @@ document.addEventListener("click", event => {
     }
 });
 
-/* Console and file navigation shortcuts */
+
 document.addEventListener("click", event => {
-    const button = event.target.closest("[data-open-bot-view]");
-    if (!button) return;
-
-    closeMobileNav();
-    const selectedBot = bots.find(item => item.id === activeBotId) || bots[0];
-    if (!selectedBot) {
-        switchView("bots");
-        notify("Create a server before opening its console or files.");
-        return;
-    }
-
-    document.querySelectorAll(".nav-item").forEach(item => {
-        item.classList.toggle("active", item === button);
-    });
-    openDetails(selectedBot.id, button.dataset.openBotView);
+    const card = event.target.closest("[data-server-card]");
+    if (!card || event.target.closest("button, a, input, select, textarea")) return;
+    const id = card.dataset.serverCard;
+    if (id && bots.some(bot => bot.id === id)) openDetails(id, "overview");
 });
-
+document.addEventListener("keydown", event => {
+    const card = event.target.closest("[data-server-card]");
+    if (!card || event.target !== card || !["Enter", " "].includes(event.key)) return;
+    event.preventDefault();
+    const id = card.dataset.serverCard;
+    if (id && bots.some(bot => bot.id === id)) openDetails(id, "overview");
+});

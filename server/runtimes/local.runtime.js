@@ -148,8 +148,12 @@ async function startBotInternal(botId, ownerId) {
         throw new Error("Invalid bot entry file.");
     }
 
-    if (!fs.existsSync(entryFile) || !fs.statSync(entryFile).isFile()) {
-        throw new Error("Bot entry file not found. Upload your source files first.");
+    let entryStat = null;
+    try { entryStat = fs.lstatSync(entryFile); } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+    }
+    if (!entryStat || !entryStat.isFile() || entryStat.isSymbolicLink()) {
+        throw new Error(`Cannot find ${bot.entry_file} as the selected startup file. Upload it or choose an existing file.`);
     }
 
     const realBotDir = fs.realpathSync(botDir);

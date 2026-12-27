@@ -1,4 +1,5 @@
 const fs = require("node:fs");
+const path = require("node:path");
 const crypto = require("node:crypto");
 const { query, withTransaction } = require("../../database/postgres");
 const storage = require("../../storage/paths");
@@ -80,11 +81,13 @@ function validateRuntimeSettings(runtime, entryFile, nodeVersion, pythonVersion)
     if (!["node", "python"].includes(runtime)) throw new Error("Choose Node.js or Python runtime.");
     const extension = runtime === "python" ? /\.py$/i : /\.(?:js|cjs|mjs)$/i;
     if (typeof entryFile !== "string" || entryFile.length > 255 ||
-        entryFile.includes("/") || entryFile.includes("\\") ||
-        entryFile === "." || entryFile === ".." || !extension.test(entryFile)) {
+        !entryFile.trim() || entryFile.includes("\\") || entryFile.includes("\0") ||
+        path.posix.isAbsolute(entryFile) ||
+        entryFile.split("/").some(part => !part || part === "." || part === "..") ||
+        !extension.test(entryFile)) {
         throw new Error(runtime === "python"
-            ? "Python entry file must be a .py filename."
-            : "Node.js entry file must be a .js, .cjs or .mjs filename.");
+            ? "Python startup file must be a .py file path inside the server directory."
+            : "Node.js startup file must be a .js, .cjs or .mjs file path inside the server directory.");
     }
     if (!["18", "20", "22", "24"].includes(nodeVersion)) {
         throw new Error("Choose Node.js 18, 20, 22 or 24.");
@@ -151,10 +154,10 @@ async function updateRuntimeSettings(botId, actorId, settings) {
         entryFile,
         nodeVersion = "22",
         pythonVersion = "3.12",
-        startupArgs = []
+        startupArgs
     } = settings || {};
     validateRuntimeSettings(runtime, entryFile, nodeVersion, pythonVersion);
-    validateStartupArgs(startupArgs);
+    if (startupArgs !== undefined) validateStartupArgs(startupArgs);
 
     await withTransaction(async client => {
         const result = await client.query(
@@ -170,7 +173,8 @@ async function updateRuntimeSettings(botId, actorId, settings) {
         if (String(current.node_version || "22") !== nodeVersion) changed.push("nodeVersion");
         if (String(current.python_version || "3.12") !== pythonVersion) changed.push("pythonVersion");
         const previousArgs = JSON.parse(current.startup_args || "[]");
-        const argsChanged = JSON.stringify(previousArgs) !== JSON.stringify(startupArgs);
+        const nextArgs = startupArgs === undefined ? previousArgs : startupArgs;
+        const argsChanged = JSON.stringify(previousArgs) !== JSON.stringify(nextArgs);
 
         if (!changed.length && !argsChanged) return;
 
@@ -180,7 +184,7 @@ async function updateRuntimeSettings(botId, actorId, settings) {
                  startup_args = $5, config_revision = config_revision + 1,
                  updated_at = CURRENT_TIMESTAMP
              WHERE id = $6`,
-            [runtime, entryFile, nodeVersion, pythonVersion, JSON.stringify(startupArgs), botId]
+            [runtime, entryFile, nodeVersion, pythonVersion, JSON.stringify(nextArgs), botId]
         );
         if (changed.length) {
             await recordHistory(client, botId, actorId, "runtime", {

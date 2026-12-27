@@ -1080,6 +1080,168 @@ const MIGRATIONS = [
             `);
         }
     },
+    {
+        version: 37,
+        name: "per-server Git deployment workspace",
+        async up(client) {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS server_git_settings (
+                    bot_id TEXT PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+                    folder TEXT NOT NULL DEFAULT '/',
+                    auto_deploy BOOLEAN NOT NULL DEFAULT FALSE,
+                    show_on_github BOOLEAN NOT NULL DEFAULT FALSE,
+                    restart_after_deploy BOOLEAN NOT NULL DEFAULT FALSE,
+                    start_if_offline BOOLEAN NOT NULL DEFAULT FALSE,
+                    webhook_secret_iv TEXT,
+                    webhook_secret_auth_tag TEXT,
+                    webhook_secret_ciphertext TEXT,
+                    deployed_deployment_id TEXT
+                        REFERENCES deployments(id) ON DELETE SET NULL,
+                    deployed_commit_sha TEXT,
+                    pending_commit_sha TEXT,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                ALTER TABLE deployments
+                    ADD COLUMN IF NOT EXISTS trigger_type TEXT NOT NULL DEFAULT 'manual',
+                    ADD COLUMN IF NOT EXISTS initiated_by_user_id TEXT
+                        REFERENCES users(id) ON DELETE SET NULL,
+                    ADD COLUMN IF NOT EXISTS initiated_by_label TEXT,
+                    ADD COLUMN IF NOT EXISTS warning_message TEXT,
+                    ADD COLUMN IF NOT EXISTS restart_action TEXT;
+
+                ALTER TABLE deployments
+                    DROP CONSTRAINT IF EXISTS deployments_trigger_type_check;
+                ALTER TABLE deployments
+                    ADD CONSTRAINT deployments_trigger_type_check
+                    CHECK (trigger_type IN ('manual', 'webhook', 'rollback', 'import'));
+
+                ALTER TABLE deployments
+                    DROP CONSTRAINT IF EXISTS deployments_status_check;
+                ALTER TABLE deployments
+                    ADD CONSTRAINT deployments_status_check
+                    CHECK (status IN (
+                        'queued', 'installing', 'starting', 'running',
+                        'failed', 'stopped', 'succeeded'
+                    ));
+
+                ALTER TABLE deployment_git_sources
+                    ADD COLUMN IF NOT EXISTS commit_message TEXT,
+                    ADD COLUMN IF NOT EXISTS commit_author TEXT,
+                    ADD COLUMN IF NOT EXISTS committed_at TIMESTAMPTZ,
+                    ADD COLUMN IF NOT EXISTS folder TEXT NOT NULL DEFAULT '/',
+                    ADD COLUMN IF NOT EXISTS file_manifest JSONB,
+                    ADD COLUMN IF NOT EXISTS github_deployment_id BIGINT,
+                    ADD COLUMN IF NOT EXISTS status_publish_error TEXT;
+
+                -- Migrations run at boot, before any import worker starts, so
+                -- Git deployments still in flight were interrupted. Close them
+                -- so the uniqueness index below can always be created.
+                UPDATE deployments
+                   SET status = 'failed',
+                       finished_at = COALESCE(finished_at, CURRENT_TIMESTAMP),
+                       error_message = COALESCE(error_message, 'Deployment was interrupted before it completed.')
+                 WHERE source_type = 'git'
+                   AND status IN ('queued', 'installing', 'starting');
+
+                -- At most one in-flight Git deployment per server, enforced by
+                -- the database as well as the in-process lifecycle lock.
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_deployments_one_active_git
+                    ON deployments (bot_id)
+                    WHERE source_type = 'git'
+                      AND status IN ('queued', 'installing', 'starting');
+
+                CREATE TABLE IF NOT EXISTS git_webhook_deliveries (
+                    bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+                    delivery_id TEXT NOT NULL,
+                    event TEXT NOT NULL,
+                    commit_sha TEXT,
+                    outcome TEXT NOT NULL,
+                    deployment_id TEXT REFERENCES deployments(id) ON DELETE SET NULL,
+                    received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (bot_id, delivery_id)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_git_webhook_deliveries_received
+                    ON git_webhook_deliveries (received_at);
+            `);
+        }
+    },
+    {
+        version: 38,
+        name: "align server capacities with common hosting tiers",
+        async up(client) {
+            // Free: 1 GB storage, one running server. Paid levels move to the
+            // RAM-heavier 1 vCPU/2 GB, 2 vCPU/4 GB, 4 vCPU/8 GB shape that other
+            // hosting platforms sell. Prices are intentionally unchanged.
+            await client.query(`
+                UPDATE payment_plans
+                   SET storage_limit_bytes = 1073741824,
+                       running_server_limit = 1,
+                       updated_at = CURRENT_TIMESTAMP
+                 WHERE id = 'free-testing';
+
+                UPDATE payment_plans SET features = features || '{"cpu_limit": 1, "memory_limit_mb": 2048}'::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = 'premium-starter';
+                UPDATE payment_plans SET features = features || '{"cpu_limit": 2, "memory_limit_mb": 4096}'::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = 'premium-growth';
+                UPDATE payment_plans SET features = features || '{"cpu_limit": 4, "memory_limit_mb": 8192}'::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = 'premium-professional';
+
+                UPDATE server_products
+                   SET memory_mb = 2048,
+                       description = 'Entry-level Premium server for small bots and lightweight applications. Includes 1 vCPU, 2 GB RAM and 10 GB storage.',
+                       updated_at = CURRENT_TIMESTAMP
+                 WHERE id = 'premium-server-starter';
+                UPDATE server_products
+                   SET memory_mb = 4096,
+                       description = 'For growing applications that need more processing power. Includes 2 vCPU, 4 GB RAM and 20 GB storage.',
+                       updated_at = CURRENT_TIMESTAMP
+                 WHERE id = 'premium-server-level-2';
+                UPDATE server_products
+                   SET memory_mb = 8192,
+                       description = 'For demanding applications that need higher capacity. Includes 4 vCPU, 8 GB RAM and 40 GB storage.',
+                       updated_at = CURRENT_TIMESTAMP
+                 WHERE id = 'premium-server-level-3';
+            `);
+        }
+    },
+    {
+        version: 39,
+        name: "match server plans to Silly Development capacities and prices",
+        async up(client) {
+            // Three paid server levels with fixed capacities and prices:
+            //   Standard 0.5 vCPU / 512 MB / 2 GB  (GBP 0.75 ~ 600 XAF)
+            //   Plus     1.25 vCPU / 1.25 GB / 5 GB (GBP 1.75 ~ 1,400 XAF)
+            //   Ultra    2.5 vCPU / 2.5 GB / 10 GB  (GBP 3.50 ~ 2,750 XAF)
+            // USD base amounts are converted from GBP and are only a fallback for
+            // countries without a regional price.
+            await client.query(`
+                UPDATE server_products SET name = 'Standard', cpu_cores = 0.5, memory_mb = 512,
+                    included_storage_bytes = 2147483648, base_amount_minor = 100,
+                    description = 'Twice a free server. For a bot in a few big servers, or one whose cache keeps it near the free limit. Includes 0.5 vCPU, 512 MB RAM and 2 GB storage.',
+                    updated_at = CURRENT_TIMESTAMP WHERE id = 'premium-server-starter';
+                UPDATE server_products SET name = 'Plus', cpu_cores = 1.25, memory_mb = 1280,
+                    included_storage_bytes = 5368709120, base_amount_minor = 235,
+                    description = 'Five times a free server. For a bot with a dashboard or API beside it, or one that processes images or files. Includes 1.25 vCPU, 1.25 GB RAM and 5 GB storage.',
+                    updated_at = CURRENT_TIMESTAMP WHERE id = 'premium-server-level-2';
+                UPDATE server_products SET name = 'Ultra', cpu_cores = 2.5, memory_mb = 2560,
+                    included_storage_bytes = 10737418240, base_amount_minor = 470,
+                    description = 'Ten times a free server. For heavy caches, steady web traffic, or several workers in one server. Includes 2.5 vCPU, 2.5 GB RAM and 10 GB storage.',
+                    updated_at = CURRENT_TIMESTAMP WHERE id = 'premium-server-level-3';
+
+                UPDATE regional_server_prices SET amount_minor = 600, updated_at = CURRENT_TIMESTAMP
+                    WHERE product_id = 'premium-server-starter' AND country_code = 'CM' AND currency = 'XAF';
+                UPDATE regional_server_prices SET amount_minor = 1400, updated_at = CURRENT_TIMESTAMP
+                    WHERE product_id = 'premium-server-level-2' AND country_code = 'CM' AND currency = 'XAF';
+                UPDATE regional_server_prices SET amount_minor = 2750, updated_at = CURRENT_TIMESTAMP
+                    WHERE product_id = 'premium-server-level-3' AND country_code = 'CM' AND currency = 'XAF';
+
+                -- Pricing is per server, so the older per-account premium plans are
+                -- withdrawn from sale (existing subscriptions keep working).
+                UPDATE payment_plans SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP
+                    WHERE id IN ('premium-starter', 'premium-growth', 'premium-professional');
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {

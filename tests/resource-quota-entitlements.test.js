@@ -12,12 +12,12 @@ test("accounts without an active subscription retain local development quotas", 
     assert.deepEqual(resolveEntitlementLimits(null, fallback), {
         ...fallback,
         botsPerAccount: 2,
-        runningPerAccount: 2,
+        runningPerAccount: 1,
         planId: null,
         planName: "Free",
-        cpuLimit: 0.5,
-        memoryLimitMb: 512,
-        storageLimitBytes: 536870912
+        cpuLimit: 0.25,
+        memoryLimitMb: 256,
+        storageLimitBytes: 1073741824
     });
 });
 
