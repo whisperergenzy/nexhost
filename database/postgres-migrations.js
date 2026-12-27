@@ -1204,6 +1204,44 @@ const MIGRATIONS = [
             `);
         }
     },
+    {
+        version: 39,
+        name: "match server plans to Silly Development capacities and prices",
+        async up(client) {
+            // Three paid server levels with fixed capacities and prices:
+            //   Standard 0.5 vCPU / 512 MB / 2 GB  (GBP 0.75 ~ 600 XAF)
+            //   Plus     1.25 vCPU / 1.25 GB / 5 GB (GBP 1.75 ~ 1,400 XAF)
+            //   Ultra    2.5 vCPU / 2.5 GB / 10 GB  (GBP 3.50 ~ 2,750 XAF)
+            // USD base amounts are converted from GBP and are only a fallback for
+            // countries without a regional price.
+            await client.query(`
+                UPDATE server_products SET name = 'Standard', cpu_cores = 0.5, memory_mb = 512,
+                    included_storage_bytes = 2147483648, base_amount_minor = 100,
+                    description = 'Twice a free server. For a bot in a few big servers, or one whose cache keeps it near the free limit. Includes 0.5 vCPU, 512 MB RAM and 2 GB storage.',
+                    updated_at = CURRENT_TIMESTAMP WHERE id = 'premium-server-starter';
+                UPDATE server_products SET name = 'Plus', cpu_cores = 1.25, memory_mb = 1280,
+                    included_storage_bytes = 5368709120, base_amount_minor = 235,
+                    description = 'Five times a free server. For a bot with a dashboard or API beside it, or one that processes images or files. Includes 1.25 vCPU, 1.25 GB RAM and 5 GB storage.',
+                    updated_at = CURRENT_TIMESTAMP WHERE id = 'premium-server-level-2';
+                UPDATE server_products SET name = 'Ultra', cpu_cores = 2.5, memory_mb = 2560,
+                    included_storage_bytes = 10737418240, base_amount_minor = 470,
+                    description = 'Ten times a free server. For heavy caches, steady web traffic, or several workers in one server. Includes 2.5 vCPU, 2.5 GB RAM and 10 GB storage.',
+                    updated_at = CURRENT_TIMESTAMP WHERE id = 'premium-server-level-3';
+
+                UPDATE regional_server_prices SET amount_minor = 600, updated_at = CURRENT_TIMESTAMP
+                    WHERE product_id = 'premium-server-starter' AND country_code = 'CM' AND currency = 'XAF';
+                UPDATE regional_server_prices SET amount_minor = 1400, updated_at = CURRENT_TIMESTAMP
+                    WHERE product_id = 'premium-server-level-2' AND country_code = 'CM' AND currency = 'XAF';
+                UPDATE regional_server_prices SET amount_minor = 2750, updated_at = CURRENT_TIMESTAMP
+                    WHERE product_id = 'premium-server-level-3' AND country_code = 'CM' AND currency = 'XAF';
+
+                -- Pricing is per server, so the older per-account premium plans are
+                -- withdrawn from sale (existing subscriptions keep working).
+                UPDATE payment_plans SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP
+                    WHERE id IN ('premium-starter', 'premium-growth', 'premium-professional');
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {

@@ -7,21 +7,24 @@ let env;
 test.before(async () => { if (h.enabled) env = await h.setupEnvironment(); });
 test.after(async () => { if (env) await env.teardown(); });
 
-test("migrated server products follow the 1/2, 2/4 and 4/8 GB shape with prices unchanged", { skip }, async () => {
-    const { rows } = await env.postgres.query(
-        "SELECT id, cpu_cores, memory_mb, included_storage_bytes, base_amount_minor FROM server_products WHERE id LIKE 'premium-server-%' ORDER BY sort_order"
-    );
+test("paid server levels are Standard, Plus and Ultra with the agreed capacities and Cameroon prices", { skip }, async () => {
+    const { rows } = await env.postgres.query(`
+        SELECT p.id, p.name, p.cpu_cores, p.memory_mb, p.included_storage_bytes, p.base_amount_minor,
+               (SELECT r.amount_minor FROM regional_server_prices r
+                 WHERE r.product_id = p.id AND r.country_code = 'CM' AND r.currency = 'XAF' AND r.payment_method = 'mtn_momo') AS mtn,
+               (SELECT r.amount_minor FROM regional_server_prices r
+                 WHERE r.product_id = p.id AND r.country_code = 'CM' AND r.currency = 'XAF' AND r.payment_method = 'orange_money') AS orange
+        FROM server_products p WHERE p.id LIKE 'premium-server-%' ORDER BY p.sort_order`);
     assert.deepEqual(
-        rows.map(r => [r.id, Number(r.cpu_cores), r.memory_mb, Number(r.included_storage_bytes) / 1024 ** 3, Number(r.base_amount_minor)]),
-        [["premium-server-starter", 1, 2048, 10, 100], ["premium-server-level-2", 2, 4096, 20, 200], ["premium-server-level-3", 4, 8192, 40, 400]]
+        rows.map(r => [r.name, Number(r.cpu_cores), r.memory_mb, Number(r.included_storage_bytes) / 1024 ** 3, Number(r.base_amount_minor), Number(r.mtn), Number(r.orange)]),
+        [["Standard", 0.5, 512, 2, 100, 600, 600], ["Plus", 1.25, 1280, 5, 235, 1400, 1400], ["Ultra", 2.5, 2560, 10, 470, 2750, 2750]]
     );
 });
 
-test("plan catalogue and free plan carry the new capacities", { skip }, async () => {
+test("free plan keeps 1 GB / one running server and per-account premium plans are withdrawn from sale", { skip }, async () => {
     const free = (await env.postgres.query("SELECT running_server_limit, storage_limit_bytes FROM payment_plans WHERE id = 'free-testing'")).rows[0];
     assert.equal(free.running_server_limit, 1);
     assert.equal(Number(free.storage_limit_bytes), 1073741824);
-    const plans = (await env.postgres.query("SELECT id, features FROM payment_plans WHERE id LIKE 'premium-%' ORDER BY sort_order")).rows;
-    assert.deepEqual(plans.map(p => [p.id, p.features.cpu_limit, p.features.memory_limit_mb]),
-        [["premium-starter", 1, 2048], ["premium-growth", 2, 4096], ["premium-professional", 4, 8192]]);
+    const legacy = (await env.postgres.query("SELECT id FROM payment_plans WHERE id LIKE 'premium-%' AND is_active")).rows;
+    assert.deepEqual(legacy, []);
 });

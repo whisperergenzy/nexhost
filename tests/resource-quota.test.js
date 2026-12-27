@@ -72,8 +72,8 @@ test("accounts without a subscription get two servers, one running at a time, 1 
     const limits = resolveEntitlementLimits(null, { botsPerAccount: 5, runningPerAccount: 3, runningPlatform: 100 });
     assert.equal(limits.botsPerAccount, 2);
     assert.equal(limits.runningPerAccount, 1);
-    assert.equal(limits.cpuLimit, 0.5);
-    assert.equal(limits.memoryLimitMb, 512);
+    assert.equal(limits.cpuLimit, 0.25);
+    assert.equal(limits.memoryLimitMb, 256);
     assert.equal(limits.storageLimitBytes, 1073741824);
 });
 

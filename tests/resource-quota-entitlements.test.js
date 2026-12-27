@@ -15,8 +15,8 @@ test("accounts without an active subscription retain local development quotas", 
         runningPerAccount: 1,
         planId: null,
         planName: "Free",
-        cpuLimit: 0.5,
-        memoryLimitMb: 512,
+        cpuLimit: 0.25,
+        memoryLimitMb: 256,
         storageLimitBytes: 1073741824
     });
 });
