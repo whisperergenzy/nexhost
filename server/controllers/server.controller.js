@@ -100,12 +100,27 @@ async function listUptime(req, res) {
             LIMIT 20
         `, [req.user.id]);
 
+        const bucket = rangeHours === 24 ? "hour" : "day";
+        const history = await query(`
+            SELECT server_id,
+                date_trunc('${bucket}', checked_at) AS bucket,
+                COUNT(*) FILTER (WHERE state IN ('up', 'down'))::int AS observed,
+                COUNT(*) FILTER (WHERE state = 'up')::int AS up
+            FROM server_uptime_checks
+            WHERE owner_id = $1
+              AND checked_at >= CURRENT_TIMESTAMP - ($2 * INTERVAL '1 hour')
+            GROUP BY server_id, date_trunc('${bucket}', checked_at)
+            ORDER BY bucket ASC
+        `, [req.user.id, rangeHours]);
+
         return res.json({
             success: true,
             range: rangeHours === 24 ? "24h" : rangeHours === 168 ? "7d" : "30d",
             sampledEverySeconds: 60,
+            bucket,
             servers: result.rows,
-            incidents: incidents.rows
+            incidents: incidents.rows,
+            history: history.rows
         });
     } catch (error) {
         console.error("[SERVER UPTIME]", error.message);
