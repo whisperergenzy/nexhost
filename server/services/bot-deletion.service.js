@@ -10,6 +10,7 @@ const BOTS = storage.bots;
 const SNAPSHOTS = storage.snapshots;
 const LOGS = storage.logs;
 const QUARANTINE = storage.quarantine;
+const DEPENDENCY_STATE = path.join(STORAGE, "dependency-state");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -96,12 +97,14 @@ async function deleteBot(botId, ownerId) {
     checkDirectory(BOTS);
     checkDirectory(SNAPSHOTS, true);
     checkDirectory(LOGS, true);
+    checkDirectory(DEPENDENCY_STATE, true);
 
     const targets = [
         { path: path.join(BOTS, botId), type: "directory", name: "bot" },
         { path: path.join(SNAPSHOTS, botId), type: "directory", name: "snapshots" },
         { path: path.join(LOGS, botId + ".log"), type: "file", name: "runtime.log" },
-        { path: path.join(LOGS, botId + ".log.1"), type: "file", name: "runtime.log.1" }
+        { path: path.join(LOGS, botId + ".log.1"), type: "file", name: "runtime.log.1" },
+        { path: path.join(DEPENDENCY_STATE, botId + ".json"), type: "file", name: "dependency-state.json" }
     ];
 
     for (const item of targets) {
@@ -119,6 +122,7 @@ async function deleteBot(botId, ownerId) {
     checkDirectory(BOTS);
     checkDirectory(SNAPSHOTS, true);
     checkDirectory(LOGS, true);
+    checkDirectory(DEPENDENCY_STATE, true);
 
     if (!fs.existsSync(QUARANTINE)) {
         fs.mkdirSync(QUARANTINE, { mode: 0o700 });
