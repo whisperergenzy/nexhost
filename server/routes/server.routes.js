@@ -18,6 +18,8 @@ router.get("/uptime", controller.listUptime);
 router.post("/", controller.createServer);
 router.get("/:id", controller.getServer);
 router.get("/:id/installation", controller.getInstallation);
+router.get("/:id/ingress", controller.getIngress);
+router.patch("/:id/ingress", botMutationLock, controller.updateIngress);
 router.post("/:id/start", botMutationLock, controller.startServer);
 router.post("/:id/stop", botMutationLock, controller.stopServer);
 router.post("/:id/restart", botMutationLock, controller.restartServer);

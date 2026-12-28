@@ -16,3 +16,23 @@ A production ingress implementation must be deployed together with the applicati
 The base domain, DNS wildcard record, public host address, TLS strategy and reverse-proxy service are deployment-specific inputs. They cannot be safely guessed or completed in a Termux-only environment.
 
 Until this ingress layer is installed and verified on the Linux production host, web/API application cards must not display a public URL or claim public reachability. Node.js/Python worker processes and bots can still be provisioned without public ingress.
+
+
+## Implementation status (application side — built)
+
+The NEXHOST application now contains the routing layer. It is **off by default** and does nothing until `NEXHOST_INGRESS_ENABLED=true` and `NEXHOST_APPS_DOMAIN` are set.
+
+What is implemented and tested (`tests/public-ingress*.test.js`):
+- **Name per server.** `name.<NEXHOST_APPS_DOMAIN>`, unique, reserved words refused (migration 40).
+- **Who gets one.** Web and API servers with an active paid server subscription. Bots and free servers stay private. The owner can switch the address off.
+- **Port allocation.** A unique host port (default 20000–29999) is stored per server. Docker publishes only the application port, bound to `127.0.0.1`; the application listens on the `PORT` variable (default 8080, owner-editable 1024–65535).
+- **Routing.** The Node server routes by `Host` header to `127.0.0.1:<host port>`, including WebSocket upgrades, only while the application is running (503 when stopped, 404 when unknown, switched off or not eligible).
+- **Limits.** Request body size (100 MB), upstream timeout (60 s) and a per-visitor rate limit; framework identification headers are removed; `X-Forwarded-*` headers are rebuilt, not trusted.
+- **Dashboard.** Server cards show "Open site" and the server overview has a Web address panel; both stay hidden when the feature is off.
+
+Still deployment-specific (cannot be done from this repository), see item 5 above:
+1. Buy the apps domain and add a wildcard DNS record `*.apps-domain` pointing at the VPS (or through Cloudflare).
+2. Terminate HTTPS in front of NEXHOST. Simplest: Cloudflare proxying the wildcard record (free edge certificate) with the origin on port 80/443 behind Caddy or nginx forwarding to NEXHOST's port, with `NEXHOST_TRUST_PROXY=true`. Alternative: Caddy with a wildcard certificate through DNS validation.
+3. Open only ports 80 and 443 on the firewall; ports 20000–29999 must stay closed (they listen on `127.0.0.1` only).
+4. Verify on the real Linux/Docker host: start a paid web server, open its address, and check WebSockets.
+5. Release the port and name on server deletion (the row is deleted with the server, so both are freed).
