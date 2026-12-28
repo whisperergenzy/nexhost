@@ -1,7 +1,7 @@
 const fs = require("node:fs");
 const { query } = require("../../database/postgres");
 
-const FREE_SERVER_STORAGE_BYTES = 512 * 1024 * 1024;
+const FREE_SERVER_STORAGE_BYTES = 1024 * 1024 * 1024;
 
 async function getServerStorageLimitBytes(botId) {
     const result = await query(
