@@ -19,7 +19,7 @@ function fakeNotchPay({ status = "complete", amount = 600, currency = "XAF", fai
         calls.push({ url: String(url), method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : undefined });
         if (failCreate) return new Response(JSON.stringify({ message: "nope" }), { status: 422 });
         if (init.method === "POST" && url.endsWith("/payments")) {
-            return new Response(JSON.stringify({ payment: { reference: "NP-REF-1" } }), { status: 201 });
+            return new Response(JSON.stringify({ status: "Accepted", transaction: { reference: "NP-REF-1", status: "pending" } }), { status: 201 });
         }
         if (init.method === "POST" && url.includes("/payments/")) {
             return new Response(JSON.stringify({ message: "prompt sent" }), { status: 200 });

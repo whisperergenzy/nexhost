@@ -77,7 +77,7 @@ function createNotchPayAdapter(providerId, { env = process.env, fetchImpl = glob
                 merchant_reference: orderId,
                 phone
             });
-            const reference = created?.payment?.reference || created?.reference;
+            const reference = created?.transaction?.reference || created?.payment?.reference || created?.reference;
             if (typeof reference !== "string" || !reference) {
                 throw adapterError("Notch Pay did not return a payment reference.", 502);
             }
