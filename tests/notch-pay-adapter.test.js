@@ -100,27 +100,32 @@ test("only a 'complete' status counts as settled, and the amount comes from Notc
     }
 });
 
-test("webhooks with a valid signature are authentic and carry only references", () => {
+test("webhooks with a valid signature are authentic and carry only references", async () => {
     const adapter = createNotchPayAdapters({ env: TEST_ENV, fetchImpl: fakeNotchPay().fetchImpl }).mtn_momo;
-    const verified = adapter.verifyWebhook(signed(webhookBody));
+    const verified = await adapter.verifyWebhook(signed(webhookBody));
     assert.equal(verified.authentic, true);
     assert.deepEqual(verified.event, { orderId: "order-9", providerEventId: "notch-NP-REF-1", providerReference: "NP-REF-1" });
 });
 
-test("tampered, wrongly signed, unsigned or malformed webhooks are rejected", () => {
+test("tampered, wrongly signed, unsigned or malformed webhooks are rejected", async () => {
     const adapter = createNotchPayAdapters({ env: TEST_ENV, fetchImpl: fakeNotchPay().fetchImpl }).mtn_momo;
     const good = signed(webhookBody);
-    assert.equal(adapter.verifyWebhook({ rawBody: Buffer.from(webhookBody.replace("NP-REF-1", "NP-REF-2")), headers: good.headers }).authentic, false, "edited body");
-    assert.equal(adapter.verifyWebhook(signed(webhookBody, "hsk_test_someone_else")).authentic, false, "wrong key");
-    assert.equal(adapter.verifyWebhook({ rawBody: Buffer.from(webhookBody), headers: {} }).authentic, false, "unsigned");
-    assert.equal(adapter.verifyWebhook({ rawBody: Buffer.from(webhookBody), headers: { [SIGNATURE_HEADER]: "abc" } }).authentic, false, "short signature");
-    assert.equal(adapter.verifyWebhook(signed("not json")).authentic, false, "not JSON");
-    assert.equal(adapter.verifyWebhook(signed(JSON.stringify({ data: { reference: "NP-REF-1" } }))).authentic, false, "missing order id");
+    const cases = [
+        [{ rawBody: Buffer.from(webhookBody.replace("NP-REF-1", "NP-REF-2")), headers: good.headers }, "edited body"],
+        [signed(webhookBody, "hsk_test_someone_else"), "wrong key"],
+        [{ rawBody: Buffer.from(webhookBody), headers: {} }, "unsigned"],
+        [{ rawBody: Buffer.from(webhookBody), headers: { [SIGNATURE_HEADER]: "abc" } }, "short signature"],
+        [signed("not json"), "not JSON"],
+        [signed(JSON.stringify({ data: { reference: "NP-REF-1" } })), "missing order id"]
+    ];
+    for (const [input, label] of cases) {
+        assert.equal((await adapter.verifyWebhook(input)).authentic, false, label);
+    }
 });
 
-test("with no hash key configured, nothing is trusted", () => {
+test("with no hash key configured, nothing is trusted", async () => {
     const adapter = createNotchPayAdapters({ env: { ...TEST_ENV, NOTCH_PAY_HASH_KEY: "" }, fetchImpl: fakeNotchPay().fetchImpl }).mtn_momo;
-    assert.equal(adapter.verifyWebhook(signed(webhookBody, "")).authentic, false);
+    assert.equal((await adapter.verifyWebhook(signed(webhookBody, ""))).authentic, false);
 });
 
 test("the webhook and the re-fetched transaction agree, so settlement accepts a real payment", async () => {

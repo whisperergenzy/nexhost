@@ -2,7 +2,11 @@
 
 Adapter: `server/services/payment-providers/notch-pay.adapter.js`. It provides two adapters, `mtn_momo` (channel `cm.mtn`) and `orange_money` (channel `cm.orange`), so each keeps its own enable flag.
 
-**Status:** adapter and tests done. Not yet wired to a checkout endpoint or a webhook route. Both enable flags stay `false` until a sandbox purchase passes.
+**Status:** wired. Customers start a payment with `POST /api/billing/orders/:orderId/mobile-money` (`provider`: `mtn_momo` or `orange_money`, `phone`). Notch Pay confirms by calling `POST /api/webhooks/notch-pay`. Both enable flags stay `false` until a sandbox purchase passes through the app.
+
+**Order link:** Notch Pay does not return our order ID, so the reference is saved in `payment_transactions` (status `pending`) when checkout starts, and looked up from there on webhook and status checks.
+
+**Confirmed in sandbox (Termux):** create returns `transaction.reference`; prompt call returns `processing`; status returns `complete` (MTN success number) or `failed` (insufficient-funds number). Amount and currency come back as `amount` and `currency`.
 
 **Keys** (from the Notch Pay Business suite, Settings > API Keys, test mode):
 - `NOTCH_PAY_PUBLIC_KEY` (`pk_test_…`), sent as `Authorization`
@@ -20,7 +24,6 @@ All three must share one mode. Mixing test and live keys disables the adapter.
 **Test numbers (sandbox, MTN):** `+237670000000` success, `…001` insufficient funds, `…002` other failure, `…003` timeout, `…004` cancelled. Vary numbers and amounts; repeated identical payments can trigger fraud checks.
 
 **Unconfirmed against live Notch Pay (check in the first sandbox run):**
-- The webhook payload field names (`data.reference`, `data.merchant_reference`). The adapter fails closed if they differ.
-- The `transaction` and `amount` field names in the GET response.
-- Whether `merchant_reference` is accepted on `POST /payments`.
+- The webhook payload field names (`data.reference` is assumed). The adapter fails closed if it differs.
+- Notch Pay does not echo `merchant_reference`, so the order link above is used instead.
 - Whether webhooks hash the raw body (we assume yes, as the Python and PHP examples do).

@@ -34,7 +34,7 @@ function readKeys(env) {
     return { publicKey, privateKey, hashKey, mode, complete: Boolean(complete && hashKey) };
 }
 
-function createNotchPayAdapter(providerId, { env = process.env, fetchImpl = globalThis.fetch, baseUrl = BASE_URL } = {}) {
+function createNotchPayAdapter(providerId, { env = process.env, fetchImpl = globalThis.fetch, baseUrl = BASE_URL, resolveOrder = null } = {}) {
     const channel = CHANNELS[providerId];
     if (!channel) throw new Error(`Unsupported Notch Pay channel for ${providerId}`);
 
@@ -54,6 +54,15 @@ function createNotchPayAdapter(providerId, { env = process.env, fetchImpl = glob
         const json = await response.json().catch(() => null);
         if (!response.ok) throw adapterError(`Notch Pay request failed with status ${response.status}.`, 502);
         return json || {};
+    }
+
+    // Notch Pay does not echo our order ID back, so the order is found from our
+    // own record of the reference. The provider must match this adapter.
+    async function orderFor(reference, echoed) {
+        if (typeof resolveOrder !== "function") return typeof echoed === "string" && echoed ? echoed : undefined;
+        const found = await resolveOrder(reference);
+        if (!found || found.provider !== providerId) return undefined;
+        return found.orderId;
     }
 
     return {
@@ -90,7 +99,7 @@ function createNotchPayAdapter(providerId, { env = process.env, fetchImpl = glob
 
         // Authenticates a webhook: HMAC SHA-256 of the raw body, hex-encoded,
         // compared with x-notch-signature using the webhook hash key.
-        verifyWebhook({ rawBody, headers }) {
+        async verifyWebhook({ rawBody, headers }) {
             const keys = readKeys(env);
             const received = headers?.[SIGNATURE_HEADER];
             if (!keys.complete || typeof received !== "string" || !rawBody) {
@@ -110,10 +119,9 @@ function createNotchPayAdapter(providerId, { env = process.env, fetchImpl = glob
             catch { return { authentic: false }; }
             const data = payload?.data || {};
             const providerReference = data.reference;
-            const orderId = data.merchant_reference;
-            if (typeof providerReference !== "string" || !providerReference || typeof orderId !== "string" || !orderId) {
-                return { authentic: false };
-            }
+            if (typeof providerReference !== "string" || !providerReference) return { authentic: false };
+            const orderId = await orderFor(providerReference, data.merchant_reference);
+            if (!orderId) return { authentic: false };
             return { authentic: true, event: { orderId, providerEventId: eventIdFor(providerReference), providerReference } };
         },
 
@@ -124,7 +132,7 @@ function createNotchPayAdapter(providerId, { env = process.env, fetchImpl = glob
             const settled = tx.status === FINAL_SUCCESS;
             return {
                 settled,
-                orderId: tx.merchant_reference,
+                orderId: await orderFor(reference, tx.merchant_reference),
                 providerEventId: typeof tx.reference === "string" && tx.reference ? eventIdFor(tx.reference) : undefined,
                 providerReference: tx.reference,
                 amountMinor: Number.isSafeInteger(Number(tx.amount)) ? Number(tx.amount) : undefined,

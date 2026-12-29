@@ -365,4 +365,22 @@ async function requestRefund(req, res) {
     }
 }
 
-module.exports = { listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };
+async function startMobileMoneyCheckout(req, res) {
+    try {
+        const body = req.body || {};
+        const result = await require("../services/mobile-money-checkout.service").startMobileMoneyCheckout({
+            ownerId: req.user.id,
+            orderId: req.params.orderId,
+            provider: body.provider,
+            phone: body.phone
+        });
+        return res.status(result.reused ? 200 : 201).json({
+            success: true,
+            providerReference: result.providerReference,
+            reused: result.reused,
+            message: "Confirm the payment prompt on your phone. Your server starts after the payment is confirmed."
+        });
+    } catch (error) { return sendBillingError(res, error, "[MOBILE MONEY CHECKOUT]"); }
+}
+
+module.exports = { startMobileMoneyCheckout, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };
