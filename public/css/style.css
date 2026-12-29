@@ -5672,3 +5672,12 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     #auth-screen .auth-security-note { margin-top: 18px; padding-top: 14px; }
     #auth-screen .auth-copyright { margin-top: 18px; }
 }
+
+/* Backups and server billing actions */
+.backup-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.backup-row { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: space-between; align-items: center; padding: 10px 12px; border: 1px solid var(--border, rgba(255,255,255,.12)); border-radius: 12px; }
+.backup-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.backup-message { min-height: 1.2em; margin-top: 8px; }
+.billing-server-renew-actions, .billing-server-upgrade { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.billing-server-upgrade select { max-width: 100%; }
+.billing-server-lapse-note { margin: 8px 0 0; padding: 8px 10px; border-radius: 10px; background: rgba(255,170,0,.12); }

@@ -120,3 +120,20 @@ Do not enter full bank account numbers, card data, private keys, wallet seed phr
 ## Account deletion and retained payment records
 
 Payment receipts, refund requests, server subscriptions and reconciliation observations reference accounts and orders with `ON DELETE RESTRICT` so that financial records survive for audit. An account that has any of these records cannot be deleted through `POST /api/auth/delete-account`. The request is refused with HTTP 409 and code `ACCOUNT_DELETE_BILLING_RECORDS` before any hosted bot, server or file is touched, and the account stays active. The user is told to contact NEXHOST Support, who must close such accounts manually. Accounts with no payment records, including those with only unpaid or expired orders, are deleted as before.
+
+
+## Backups, lapse rules and renewals
+
+**Backups (paid servers only).** A daily automatic backup plus a Back up now button; the newest 3 are kept. Each backup is a `.tar.gz` of the server folder (without `node_modules`, `__pycache__`, `.venv`), stored under `<storage>/backups/<serverId>/`. All file access goes through `store` in `server-backup.service.js`, so an off-server store (S3 bucket) can replace local disk later. Restore needs a stopped server, checks the archive for unsafe paths first, and keeps installed dependencies. Download stays available while a server is stopped for non-payment.
+
+**When payment lapses** (`server-lifecycle.service.js`, runs every 5 minutes):
+1. Period ends: status `grace_period`, the server keeps running for 24 hours.
+2. Grace ends: status `suspended`, server is stopped, files and backups kept 7 days (`purge_after`).
+3. After 7 days: the server and its files and backups are deleted; the subscription becomes `expired`.
+A customer who cancels is stopped at period end with no grace, then the same 7 days. Renewing at any point before deletion restores the subscription.
+
+**Reminders.** Dashboard notifications 3 days and 1 day before a paid period ends, once each.
+
+**Renewals, yearly and upgrades.** New order types `renewal` and `server_upgrade`, settled through `applyVerifiedProviderPayment` like purchases. Yearly price = 12 months minus 10%. A renewal extends from the current end while still paid, otherwise from now; a scheduled downgrade is applied (and priced) at renewal. An upgrade charges the price difference for the remaining part of the period, in the subscription's currency, and keeps the period dates. Endpoints: `POST /api/billing/servers/:id/renewal-orders`, `POST /api/billing/servers/:id/upgrade-orders`, and `interval` on `POST /api/billing/server-orders`.
+
+Auto-renew is still only a flag: charging a customer automatically needs the real MTN/Orange provider integration (tracked item 1). Until then, reminders and the Renew buttons cover renewal.
