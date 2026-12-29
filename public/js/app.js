@@ -4741,6 +4741,32 @@ document.addEventListener("change", event => {
     if (event.target.matches("#payment-reconciliation-method, #payment-reconciliation-status")) loadPaymentReconciliation();
 });
 
+async function loadAdminHostCapacity() {
+    const fields = {
+        cpu: $("#owner-host-cpu"), memory: $("#owner-host-memory"),
+        disk: $("#owner-host-disk"), running: $("#owner-host-running"),
+        reservations: $("#owner-host-reservations"), queue: $("#owner-host-queues"),
+        recommendation: $("#owner-host-recommendation")
+    };
+    try {
+        const result = await api("/support/owner/host-capacity");
+        const capacity = result.capacity || {};
+        fields.cpu.textContent = capacity.cpu ? `${capacity.cpu.estimatedLoadPercent}% estimated load · ${capacity.cpu.effectiveCores} effective cores` : "Unavailable";
+        fields.memory.textContent = capacity.memory ? `${capacity.memory.usedMb} / ${capacity.memory.totalMb} MB · ${capacity.memory.usedPercent}% used` : "Unavailable";
+        fields.disk.textContent = capacity.disk ? `${(capacity.disk.usedBytes / 1073741824).toFixed(2)} / ${(capacity.disk.totalBytes / 1073741824).toFixed(2)} GB · ${capacity.disk.usedPercent.toFixed(1)}% used` : "Unavailable";
+        fields.running.textContent = String(capacity.workloads?.runningServers ?? "—");
+        fields.reservations.textContent = String(capacity.workloads?.reservedStarts ?? "—");
+        const queues = capacity.workloads?.queues || {};
+        fields.queue.textContent = Object.entries(queues).map(([name, q]) => `${name}: ${q.running} running / ${q.waiting} waiting (limit ${q.concurrency})`).join(" · ") || "No queue data";
+        const reasons = capacity.reasons || [];
+        const recommendations = capacity.recommendations || [];
+        fields.recommendation.textContent = reasons.length ? reasons.join(" ") + " " + recommendations.join(" ") : recommendations.join(" ") || "Host capacity is within configured admission thresholds.";
+        fields.recommendation.dataset.status = capacity.acceptingNewStarts ? "healthy" : "restricted";
+    } catch (error) {
+        fields.recommendation.textContent = "Host capacity metrics unavailable: " + error.message;
+    }
+}
+
 async function loadOwnerDashboard() {
     if (!currentUser || currentUser.role !== "admin") {
         switchView("overview");
@@ -4758,6 +4784,7 @@ async function loadOwnerDashboard() {
     loadPaymentReconciliation();
     loadAdminServerOverview();
     loadAdminRefunds();
+    loadAdminHostCapacity();
 
     try {
         const result = await api("/support/owner/dashboard");
