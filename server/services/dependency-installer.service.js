@@ -641,7 +641,9 @@ const workloadScheduler = require("./workload-scheduler.service");
 
 function installDependencies(directory, onOutputCallback = null, options = {}) {
     return workloadScheduler.run("install", () =>
-        installDependenciesNow(directory, onOutputCallback, options)
+        workloadScheduler.run("build", () =>
+            installDependenciesNow(directory, onOutputCallback, options)
+        )
     );
 }
 
