@@ -42,8 +42,21 @@ async function readCgroup() {
     };
 }
 
+function parsePressureAvg10(source) {
+    if (!source) return null;
+    const line = source.split(/\r?\n/).find(value => value.startsWith("some "));
+    const match = line && line.match(/\bavg10=([0-9.]+)/);
+    return match ? Number(match[1]) : null;
+}
+
 async function getSnapshot() {
-    const cgroup = await readCgroup();
+    const [cgroup, ioPressureSource, memoryPressureSource] = await Promise.all([
+        readCgroup(),
+        readText("/proc/pressure/io"),
+        readText("/proc/pressure/memory")
+    ]);
+    const ioPressureAvg10 = parsePressureAvg10(ioPressureSource);
+    const memoryPressureAvg10 = parsePressureAvg10(memoryPressureSource);
     const memoryTotalBytes = cgroup.memoryLimitBytes;
     const memoryUsedBytes = cgroup.memoryUsageBytes == null
         ? Math.max(0, memoryTotalBytes - os.freemem())
@@ -77,11 +90,15 @@ async function getSnapshot() {
     if (cpuLoadPercent >= thresholds.cpuRejectPercent) reasons.push("Host CPU pressure is above the safe start threshold.");
     if (memoryUsedPercent >= thresholds.memoryRejectPercent) reasons.push("Host memory usage is above the safe start threshold.");
     if (disk && disk.usedPercent >= thresholds.diskRejectPercent) reasons.push("Host storage usage is above the safe start threshold.");
+    if (ioPressureAvg10 != null && ioPressureAvg10 >= setting("NEXHOST_HOST_IO_PRESSURE_REJECT_PERCENT", 25, 1, 99)) {
+        reasons.push("Host disk I/O pressure is above the safe start threshold.");
+    }
     return {
         sampledAt: new Date().toISOString(),
         cpu: { logicalCores: os.cpus().length, effectiveCores: Number(cpuCount.toFixed(2)), loadAverage1m: Number(load.toFixed(2)), estimatedLoadPercent: Number(cpuLoadPercent.toFixed(1)) },
         memory: { totalMb: Math.round(memoryTotalBytes / 1048576), usedMb: Math.round(memoryUsedBytes / 1048576), availableMb: Math.max(0, Math.floor((memoryTotalBytes - memoryUsedBytes) / 1048576)), usedPercent: Number(memoryUsedPercent.toFixed(1)) },
-        disk,
+        disk: disk ? { ...disk, ioPressureAvg10 } : null,
+        pressure: { ioAvg10: ioPressureAvg10, memoryAvg10: memoryPressureAvg10 },
         thresholds,
         acceptingNewStarts: reasons.length === 0,
         reasons
