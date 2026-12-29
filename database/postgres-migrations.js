@@ -1244,6 +1244,29 @@ const MIGRATIONS = [
     },
     {
         version: 40,
+//<<<<<<< feature/free-tier-entitlement
+        name: "free tier is a real entitlement",
+        async up(client) {
+            // The free plan row was a placeholder (1 server, 0.5 vCPU, 512 MB).
+            // Align it with the published free tier so the database and the
+            // no-subscription fallback in code describe the same allowance.
+            await client.query(`
+                UPDATE payment_plans
+                   SET name = 'Free',
+                       description = 'Free tier: 2 servers per account, 1 running, 0.25 vCPU, 256 MB RAM and 1 GB storage each.',
+                       server_limit = 2,
+                       running_server_limit = 1,
+                       storage_limit_bytes = 1073741824,
+                       features = COALESCE(features, '{}'::jsonb) || jsonb_build_object(
+                           'provisioning_enabled', TRUE,
+                           'cpu_limit', 0.25,
+                           'memory_limit_mb', 256
+                       ),
+                       updated_at = CURRENT_TIMESTAMP
+                 WHERE id = 'free-testing'
+                   AND billing_interval = 'free'
+                   AND amount_minor = 0
+
         name: "public addresses for web and API servers",
         async up(client) {
             await client.query(`
@@ -1257,6 +1280,7 @@ const MIGRATIONS = [
                 ALTER TABLE servers ADD CONSTRAINT servers_public_slug_format CHECK (public_slug IS NULL OR public_slug ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$');
                 CREATE UNIQUE INDEX IF NOT EXISTS servers_public_slug_unique ON servers (public_slug) WHERE public_slug IS NOT NULL;
                 CREATE UNIQUE INDEX IF NOT EXISTS servers_host_port_unique ON servers (host_port) WHERE host_port IS NOT NULL;
+//>>>>>>> main
             `);
         }
     },
