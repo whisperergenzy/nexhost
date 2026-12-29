@@ -307,8 +307,8 @@ async function findOrCreateAccount(identity) {
                     const username = await randomUsername(client, identity.email);
                     result = await client.query(
                         `INSERT INTO users
-                         (id, username, email, password_hash, email_verified)
-                         VALUES ($1, $2, $3, $4, 1)
+                         (id, username, email, password_hash, email_verified, terms_accepted_at, terms_version)
+                         VALUES ($1, $2, $3, $4, 1, CURRENT_TIMESTAMP, '2026-12-29')
                          RETURNING id, username, email, role, email_verified`,
                         [userId, username, identity.email, generatedPasswordHash]
                     );

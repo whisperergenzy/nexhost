@@ -1242,6 +1242,17 @@ const MIGRATIONS = [
             `);
         }
     },
+    {
+        version: 40,
+        name: "record acceptance of the terms",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE users
+                    ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ,
+                    ADD COLUMN IF NOT EXISTS terms_version TEXT;
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {

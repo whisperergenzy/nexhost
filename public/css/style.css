@@ -5672,3 +5672,11 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     #auth-screen .auth-security-note { margin-top: 18px; padding-top: 14px; }
     #auth-screen .auth-copyright { margin-top: 18px; }
 }
+
+/* Legal acceptance */
+.auth-terms { margin: 4px 0 10px; }
+.auth-terms-label { display: flex; gap: 10px; align-items: flex-start; font-size: .85rem; line-height: 1.45; cursor: pointer; }
+.auth-terms-label input { margin-top: 3px; flex: 0 0 auto; width: 18px; height: 18px; }
+.auth-terms-label a, .oauth-terms-note a, .help-legal-links a { color: inherit; text-decoration: underline; }
+.oauth-terms-note { margin: 10px 0 0; font-size: .78rem; line-height: 1.4; opacity: .75; text-align: center; }
+.help-legal-links { line-height: 1.7; }

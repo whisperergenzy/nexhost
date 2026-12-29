@@ -301,6 +301,7 @@ function setAuthMode(mode) {
     $("#auth-title").textContent = registering ? "Create your account" : "Welcome back";
     $("#auth-subtitle").textContent = registering ? "Set up your NEXHOST workspace in a few steps." : "Sign in to continue to your workspace.";
     $("#auth-username-field").classList.toggle("hidden", !registering);
+    $("#auth-terms-field").classList.toggle("hidden", !registering);
     $("#auth-password-confirm-field").classList.toggle("hidden", !registering);
     $("#auth-email-label").textContent = registering ? "Email address" : "Email or username";
     $("#auth-email").placeholder = registering ? "you@example.com" : "you@example.com or username";
@@ -333,13 +334,17 @@ async function submitAuth(event) {
         $("#auth-error").textContent = "The passwords do not match.";
         return;
     }
+    if (authMode === "register" && !$("#auth-terms").checked) {
+        $("#auth-error").textContent = "Please accept the Terms, Privacy Policy and Acceptable Use Policy to create an account.";
+        return;
+    }
 
     $("#auth-submit").disabled = true;
     $("#auth-error").textContent = "";
 
     try {
         const payload = authMode === "register"
-            ? { username, email: identifier, password }
+            ? { username, email: identifier, password, acceptTerms: $("#auth-terms").checked }
             : { identifier, password };
         const result = await api(`/auth/${authMode}`, {
             method: "POST",
