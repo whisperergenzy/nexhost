@@ -9,6 +9,7 @@ router.use(authenticate);
 router.post("/", support.createTicket);
 router.get("/", support.listTickets);
 router.get("/owner/dashboard", support.getOwnerDashboard);
+router.get("/owner/host-capacity", support.getHostCapacity);
 router.post("/owner/users/:id/ban", support.banCustomer);
 router.post("/owner/users/:id/unban", support.unbanCustomer);
 router.delete("/owner/users/:id", support.deleteCustomer);
