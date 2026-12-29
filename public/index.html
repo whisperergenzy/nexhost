@@ -826,6 +826,22 @@
 
                 <div class="panel owner-section">
                     <div class="owner-heading">
+                        <div><h3>Host Capacity Monitoring</h3><p class="muted">Live host pressure, available resources, running workloads and operation queues. CPU is a load-average estimate, not exact CPU utilization.</p></div>
+                        <button class="secondary-btn" type="button" onclick="loadAdminHostCapacity()">Refresh</button>
+                    </div>
+                    <div class="owner-stats-grid">
+                        <div class="panel owner-stat"><span>CPU pressure</span><strong id="owner-host-cpu">Loading…</strong></div>
+                        <div class="panel owner-stat"><span>Memory</span><strong id="owner-host-memory">Loading…</strong></div>
+                        <div class="panel owner-stat"><span>Storage</span><strong id="owner-host-disk">Loading…</strong></div>
+                        <div class="panel owner-stat"><span>Running servers</span><strong id="owner-host-running">—</strong></div>
+                        <div class="panel owner-stat"><span>Start reservations</span><strong id="owner-host-reservations">—</strong></div>
+                    </div>
+                    <p class="muted" id="owner-host-queues">Loading workload queues…</p>
+                    <p id="owner-host-recommendation" class="billing-instruction-callout" aria-live="polite">Loading host recommendations…</p>
+                </div>
+
+                <div class="panel owner-section">
+                    <div class="owner-heading">
                         <div>
                             <h3>Payment Reconciliation</h3>
                             <p class="muted">Read-only review of bank, crypto and mobile-money orders. This screen cannot approve payments or activate subscriptions.</p>
