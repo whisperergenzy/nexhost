@@ -1,9 +1,8 @@
 const os = require("node:os");
 const fs = require("node:fs/promises");
-const path = require("node:path");
 const storage = require("../../storage/paths");
 const { query } = require("../../database/postgres");
-const scheduler = require("./workload-scheduler");
+const scheduler = require("./workload-scheduler.service");
 
 const DEFAULTS = Object.freeze({
     cpuRejectPercent: 80,
