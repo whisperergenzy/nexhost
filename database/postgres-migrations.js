@@ -1244,6 +1244,7 @@ const MIGRATIONS = [
     },
     {
         version: 40,
+//<<<<<<< feature/free-tier-entitlement
         name: "free tier is a real entitlement",
         async up(client) {
             // The free plan row was a placeholder (1 server, 0.5 vCPU, 512 MB).
@@ -1265,6 +1266,21 @@ const MIGRATIONS = [
                  WHERE id = 'free-testing'
                    AND billing_interval = 'free'
                    AND amount_minor = 0
+
+        name: "public addresses for web and API servers",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE servers ADD COLUMN IF NOT EXISTS public_slug TEXT;
+                ALTER TABLE servers ADD COLUMN IF NOT EXISTS app_port INTEGER NOT NULL DEFAULT 8080;
+                ALTER TABLE servers ADD COLUMN IF NOT EXISTS host_port INTEGER;
+                ALTER TABLE servers ADD COLUMN IF NOT EXISTS public_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+                ALTER TABLE servers DROP CONSTRAINT IF EXISTS servers_app_port_range;
+                ALTER TABLE servers ADD CONSTRAINT servers_app_port_range CHECK (app_port BETWEEN 1024 AND 65535);
+                ALTER TABLE servers DROP CONSTRAINT IF EXISTS servers_public_slug_format;
+                ALTER TABLE servers ADD CONSTRAINT servers_public_slug_format CHECK (public_slug IS NULL OR public_slug ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$');
+                CREATE UNIQUE INDEX IF NOT EXISTS servers_public_slug_unique ON servers (public_slug) WHERE public_slug IS NOT NULL;
+                CREATE UNIQUE INDEX IF NOT EXISTS servers_host_port_unique ON servers (host_port) WHERE host_port IS NOT NULL;
+//>>>>>>> main
             `);
         }
     },
