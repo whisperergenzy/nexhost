@@ -14,7 +14,7 @@
 | --- | ---: |
 | CPU pressure rejection | 80% |
 | Memory rejection | 85% |
-| Disk usage rejection | 85% |
+| Disk usage rejection | 85% |\n| Disk I/O pressure rejection (Linux PSI avg10) | 25% |
 | Host free-memory reserve | 512 MB |
 | Concurrent dependency installs | 2 |
 | Concurrent build/install jobs | 1 |
@@ -25,7 +25,7 @@
 Configure with:
 
 - `NEXHOST_HOST_CPU_REJECT_PERCENT` (50–99)
-- `NEXHOST_HOST_MEMORY_REJECT_PERCENT` (50–99)
+- `NEXHOST_HOST_MEMORY_REJECT_PERCENT` (50–99)\n- `NEXHOST_HOST_IO_PRESSURE_REJECT_PERCENT` (1–99)
 - `NEXHOST_HOST_DISK_REJECT_PERCENT` (50–99)
 - `NEXHOST_HOST_MEMORY_RESERVE_MB` (128–1048576)
 - `NEXHOST_INSTALL_CONCURRENCY`, `NEXHOST_BUILD_CONCURRENCY`
