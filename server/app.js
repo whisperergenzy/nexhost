@@ -27,6 +27,12 @@ app.use(express.json({ limit: "1mb" }));
 app.use("/api", apiLimiter);
 app.use(express.static(path.resolve(__dirname, "../public")));
 
+for (const page of ["terms", "privacy", "acceptable-use"]) {
+    app.get("/" + page, (req, res) => {
+        res.sendFile(path.resolve(__dirname, "../public/legal/" + page + ".html"));
+    });
+}
+
 app.get("/reset-password", (req, res) => {
     res.sendFile(path.resolve(__dirname, "../public/index.html"));
 });

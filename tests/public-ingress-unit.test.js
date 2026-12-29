@@ -43,4 +43,3 @@ test("the feature stays off without the switch or a valid domain", () => {
         process.env.NEXHOST_APPS_DOMAIN = saved.domain;
     }
 });
-
