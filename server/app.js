@@ -17,6 +17,8 @@ const billingRoutes = require("./routes/billing.routes");
 const webhookRoutes = require("./routes/webhook.routes");
 
 app.disable("x-powered-by");
+// Requests for <name>.<apps domain> go to that server's application before any panel middleware.
+app.use(require("./ingress/proxy").middleware);
 app.use(helmet());
 // Webhooks need the raw request body for signature verification, so they are
 // mounted before the global JSON parser.
