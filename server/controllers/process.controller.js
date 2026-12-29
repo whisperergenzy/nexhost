@@ -12,7 +12,7 @@ function handleError(res, error) {
             ? 409
             : error.code === "BOT_TERMINAL_BUSY"
                 ? 429
-                : error.code === "BOT_RUNNING_PLATFORM_LIMIT"
+                : ["BOT_RUNNING_PLATFORM_LIMIT", "HOST_CAPACITY_EXHAUSTED"].includes(error.code)
             ? 503
             : error.code === "BOT_RUNNING_ACCOUNT_LIMIT"
                 ? 429
