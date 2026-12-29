@@ -59,6 +59,7 @@ test("checkout creates a reference, then sends the prompt on the MTN channel", a
     assert.equal(np.calls.length, 2);
     assert.equal(np.calls[0].url, "https://api.notchpay.co/payments");
     assert.equal(np.calls[0].body.merchant_reference, "order-9");
+    assert.equal(np.calls[0].body.phone, "+237670000000", "Notch Pay needs a phone or email on create");
     assert.equal(np.calls[1].url, "https://api.notchpay.co/payments/NP-REF-1");
     assert.equal(np.calls[1].body.channel, "cm.mtn");
     assert.equal(np.calls[1].body.data.phone, "+237670000000");

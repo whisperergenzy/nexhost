@@ -74,7 +74,8 @@ function createNotchPayAdapter(providerId, { env = process.env, fetchImpl = glob
                 amount: Number(amountMinor),
                 currency,
                 description: String(description || "NEXHOST server").slice(0, 120),
-                merchant_reference: orderId
+                merchant_reference: orderId,
+                phone
             });
             const reference = created?.payment?.reference || created?.reference;
             if (typeof reference !== "string" || !reference) {
