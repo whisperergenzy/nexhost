@@ -4753,7 +4753,7 @@ async function loadAdminHostCapacity() {
         const capacity = result.capacity || {};
         fields.cpu.textContent = capacity.cpu ? `${capacity.cpu.estimatedLoadPercent}% estimated load · ${capacity.cpu.effectiveCores} effective cores` : "Unavailable";
         fields.memory.textContent = capacity.memory ? `${capacity.memory.usedMb} / ${capacity.memory.totalMb} MB · ${capacity.memory.usedPercent}% used` : "Unavailable";
-        fields.disk.textContent = capacity.disk ? `${(capacity.disk.usedBytes / 1073741824).toFixed(2)} / ${(capacity.disk.totalBytes / 1073741824).toFixed(2)} GB · ${capacity.disk.usedPercent.toFixed(1)}% used` : "Unavailable";
+        fields.disk.textContent = capacity.disk ? `${(capacity.disk.usedBytes / 1073741824).toFixed(2)} / ${(capacity.disk.totalBytes / 1073741824).toFixed(2)} GB · ${capacity.disk.usedPercent.toFixed(1)}% used · I/O pressure ${capacity.disk.ioPressureAvg10 == null ? "n/a" : capacity.disk.ioPressureAvg10.toFixed(1) + "%"}` : "Unavailable";
         fields.running.textContent = String(capacity.workloads?.runningServers ?? "—");
         fields.reservations.textContent = String(capacity.workloads?.reservedStarts ?? "—");
         const queues = capacity.workloads?.queues || {};
