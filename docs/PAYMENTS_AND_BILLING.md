@@ -45,14 +45,16 @@ Administrators can publish a plan with `POST /api/billing/plans` and deactivate/
 
 Plan creation body fields: `id`, `name`, `description`, `amountMinor` (integer minor units), `currency`, `billingInterval`, `serverLimit`, `runningServerLimit`, `storageLimitBytes`, and `allowedPaymentMethods`.
 
-Migration 25 inserts a `free-testing` catalog entry with one server slot and one running slot. It is explicitly marked `provisioning_enabled: false`; it is a catalog placeholder, not an active free hosting entitlement. The free tier is still not an active entitlement: trial activation and actual provisioning remain disabled until a supported hosting runtime and operational safeguards are ready.
+## Free tier
+
+Every account has the free tier without subscribing: up to 2 servers, 1 running at a time, each with 0.25 vCPU, 256 MB RAM and 1 GB storage. The allowance is defined in two places that must agree: the no-subscription fallback in `resource-quota.service.js` / `server-storage-quota.service.js`, and the `free-testing` row in `payment_plans` (kept in line by migration 40). `tests/free-tier-entitlement.test.js` checks the two against each other, the 2-server and 1-running limits, the CPU/memory caps, the 1 GB storage cap, that paid servers override the free caps, and that a lapsed subscription does not fall back to free.
 
 
 ## Subscription quota enforcement
 
 Server creation and start now read the account's current, time-valid subscription and enforce its `server_limit` and `running_server_limit`. The platform-wide running capacity remains controlled by `NEXHOST_MAX_RUNNING_BOTS_PLATFORM`. Accounts without an active subscription continue to use the existing environment-configured local development limits so this work does not interrupt the current local-first workflow.
 
-A plan whose `features.provisioning_enabled` value is explicitly `false` cannot create or start workloads. This keeps the `free-testing` catalog placeholder safe: it is not an entitlement and does not launch Docker workloads. Accounts with expired/cancelled subscription history do not fall back to legacy quotas. Existing servers and their data are not deleted or automatically stopped when a subscription expires; a separate suspension/grace-period policy must be designed before enforcing that behavior.
+A plan whose `features.provisioning_enabled` value is explicitly `false` cannot create or start workloads. This flag is how a plan can be listed without being sellable or usable yet; the free plan has it enabled. Accounts with expired/cancelled subscription history do not fall back to legacy quotas. Existing servers and their data are not deleted or automatically stopped when a subscription expires; a separate suspension/grace-period policy must be designed before enforcing that behavior.
 
 This phase does not yet activate free trials, accept provider payments, or provision public internet access. The quota checks are ready to apply once verified subscriptions are activated through a trusted server-side billing workflow.
 

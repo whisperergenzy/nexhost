@@ -2193,6 +2193,7 @@ function renderServers() {
                 ${status === "failed" && server.failure_message ? '<p class="server-card-progress-note error-text">' + escapeHTML(server.failure_message) + '</p>' : ''}
                 <div class="server-card-footer">
                     <span class="server-card-open-hint">Open server <span aria-hidden="true">→</span></span>
+                    ${server.public_url && status === "running" ? '<a class="small-btn server-site-link" href="' + escapeHTML(server.public_url) + '" target="_blank" rel="noopener noreferrer" data-stop-card aria-label="Open ' + escapeHTML(server.name) + ' website">Open site ↗</a>' : ""}
                     <div class="server-card-actions">
                         <button class="small-btn" type="button" data-server-rename="${escapeHTML(server.id)}" aria-label="Rename ${escapeHTML(server.name)}">✎ Rename</button>
                         <button class="small-btn server-delete-btn" type="button" data-server-delete="${escapeHTML(server.id)}" aria-label="Delete ${escapeHTML(server.name)}">🗑 Delete</button>
@@ -3693,6 +3694,7 @@ async function loadBotOverview() {
                     <button class="secondary-btn" type="button" data-detail="deployments">Deployments</button>
                 </div>
             </section>
+            <section class="server-overview-section hidden" id="web-address-section" aria-live="polite"></section>
             <section class="server-overview-section">
                 <div class="server-overview-section-heading"><h3>Server settings</h3><span class="muted">Name and removal</span></div>
                 <div class="server-overview-actions">
@@ -3704,6 +3706,49 @@ async function loadBotOverview() {
             ${resourceResult.status === "rejected" ? '<p class="muted">Live resource measurements could not be loaded. Other server information is shown where available.</p>' : ""}
         </div>
     `;
+    loadWebAddressPanel(botId);
+}
+
+async function loadWebAddressPanel(botId, notice = "") {
+    const section = $("#web-address-section");
+    if (!section) return;
+    let info;
+    try {
+        info = (await api("/servers/" + encodeURIComponent(botId) + "/ingress")).ingress;
+    } catch { return; }
+    if (activeBotId !== botId || !$("#web-address-section")) return;
+    // Hidden entirely when the platform has no apps domain, or for bots/workers.
+    if (!info || !info.available || info.reason === "type") { section.classList.add("hidden"); return; }
+    section.classList.remove("hidden");
+    if (!info.eligible) {
+        section.innerHTML = '<div class="server-overview-section-heading"><h3>Web address</h3><span class="muted">Paid servers</span></div>' +
+            '<p class="muted">A public web address comes with every paid server level. Upgrade this server to publish it on the internet.</p>';
+        return;
+    }
+    const address = info.url
+        ? '<a href="' + escapeHTML(info.url) + '" target="_blank" rel="noopener noreferrer">' + escapeHTML(info.url) + '</a>'
+        : '<span class="muted">Your address is created the first time you start this server.</span>';
+    section.innerHTML = '<div class="server-overview-section-heading"><h3>Web address</h3><span class="muted">' + (info.publicEnabled ? "Public" : "Private") + '</span></div>' +
+        '<p class="web-address-url">' + (info.publicEnabled ? address : '<span class="muted">The public address is switched off.</span>') + '</p>' +
+        '<form id="web-address-form" class="web-address-form">' +
+          '<label class="web-address-switch"><input type="checkbox" id="web-address-enabled"' + (info.publicEnabled ? " checked" : "") + '> Public address</label>' +
+          '<label for="web-address-port">Application port</label>' +
+          '<div class="web-address-row"><input id="web-address-port" type="number" min="1024" max="65535" inputmode="numeric" value="' + escapeHTML(String(info.appPort)) + '"><button class="secondary-btn" type="submit">Save</button></div>' +
+          '<p class="muted startup-help">NEXHOST sets the <code>PORT</code> environment variable to this number. Make your app listen on <code>0.0.0.0</code> and that port. Restart the server after changing it.</p>' +
+          '<p class="muted startup-help" id="web-address-message" role="status"></p>' +
+        '</form>';
+    if (notice) $("#web-address-message").textContent = notice;
+    $("#web-address-form").addEventListener("submit", async event => {
+        event.preventDefault();
+        const message = $("#web-address-message");
+        try {
+            const result = await api("/servers/" + encodeURIComponent(botId) + "/ingress", {
+                method: "PATCH",
+                body: JSON.stringify({ appPort: Number($("#web-address-port").value), publicEnabled: $("#web-address-enabled").checked })
+            });
+            await loadWebAddressPanel(botId, result.message || "Saved.");
+        } catch (error) { message.textContent = error.message || "Unable to save."; }
+    });
 }
 
 

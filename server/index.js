@@ -8,6 +8,8 @@ const {
 const { cleanupExpiredSessions } = require("./services/auth.service");
 
 const app = require("./app");
+const ingressService = require("./services/ingress.service");
+const ingressProxy = require("./ingress/proxy");
 const attachInteractiveTerminal = require("./services/interactive-terminal.service");
 const manager = require("./services/process-manager");
 const serverProvisioningWorker = require("./services/server-provisioning.worker");
@@ -58,6 +60,9 @@ async function startServer() {
 ║  Server: http://127.0.0.1:${PORT}  ║
 ╚══════════════════════════════════╝
         `);
+    });
+    server.on("upgrade", (req, socket, head) => {
+        if (ingressService.isAppHost(req.headers.host)) ingressProxy.handleUpgrade(req, socket, head);
     });
     attachInteractiveTerminal(server);
 }

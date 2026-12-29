@@ -1,4 +1,5 @@
 const crypto = require("node:crypto");
+const ingress = require("./ingress.service");
 const { query, withTransaction } = require("../../database/postgres");
 
 const SERVER_FIELDS = `
@@ -71,7 +72,8 @@ async function listServers(ownerId) {
                    WHEN s.status IN ('ready', 'stopped') AND b.status = 'running' THEN 'running'
                    ELSE s.status
                END AS status,
-               s.progress,
+               s.progress, s.application_type, s.public_slug, s.public_enabled, s.app_port,
+               (ss.id IS NOT NULL) AS paid,
                CASE
                    WHEN s.status IN ('ready', 'running', 'stopped') AND b.status = 'crashed'
                        THEN 'Application process stopped unexpectedly'
@@ -90,7 +92,11 @@ async function listServers(ownerId) {
         WHERE s.owner_id = $1
         ORDER BY s.created_at DESC
     `, [ownerId]);
-    return result.rows;
+    return result.rows.map(row => {
+        const info = ingress.describe(row);
+        const { paid, public_slug, public_enabled, app_port, ...rest } = row;
+        return { ...rest, public_url: info.url, public_available: info.eligible };
+    });
 }
 
 async function getServer(serverId, ownerId) {
