@@ -1,4 +1,4 @@
-const DEFAULT_LIMITS = Object.freeze({ install: 2, build: 1, start: 3, restart: 2 });
+const DEFAULT_LIMITS = Object.freeze({ install: 2, build: 1, start: 3, restart: 2, stop: 5 });
 const queues = new Map();
 const active = new Map();
 
