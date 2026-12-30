@@ -1246,7 +1246,9 @@ const MIGRATIONS = [
         version: 40,
         name: "free tier is a real entitlement",
         async up(client) {
-            // Align the free plan with its published resource allowances.
+            // The free plan row was a placeholder (1 server, 0.5 vCPU, 512 MB).
+            // Align it with the published free tier so the database and the
+            // no-subscription fallback in code describe the same allowance.
             await client.query(`
                 UPDATE payment_plans
                    SET name = 'Free',
