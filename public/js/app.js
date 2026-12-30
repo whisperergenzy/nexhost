@@ -3809,6 +3809,48 @@ async function loadBotOverview() {
     loadBackupsPanel(botId);
 }
 
+async function loadWebAddressPanel(botId, notice = "") {
+    const section = $("#web-address-section");
+    if (!section) return;
+    let info;
+    try {
+        info = (await api("/servers/" + encodeURIComponent(botId) + "/ingress")).ingress;
+    } catch { return; }
+    if (activeBotId !== botId || !$("#web-address-section")) return;
+    // Hidden entirely when the platform has no apps domain, or for bots/workers.
+    if (!info || !info.available || info.reason === "type") { section.classList.add("hidden"); return; }
+    section.classList.remove("hidden");
+    if (!info.eligible) {
+        section.innerHTML = '<div class="server-overview-section-heading"><h3>Web address</h3><span class="muted">Paid servers</span></div>' +
+            '<p class="muted">A public web address comes with every paid server level. Upgrade this server to publish it on the internet.</p>';
+        return;
+    }
+    const address = info.url
+        ? '<a href="' + escapeHTML(info.url) + '" target="_blank" rel="noopener noreferrer">' + escapeHTML(info.url) + '</a>'
+        : '<span class="muted">Your address is created the first time you start this server.</span>';
+    section.innerHTML = '<div class="server-overview-section-heading"><h3>Web address</h3><span class="muted">' + (info.publicEnabled ? "Public" : "Private") + '</span></div>' +
+        '<p class="web-address-url">' + (info.publicEnabled ? address : '<span class="muted">The public address is switched off.</span>') + '</p>' +
+        '<form id="web-address-form" class="web-address-form">' +
+          '<label class="web-address-switch"><input type="checkbox" id="web-address-enabled"' + (info.publicEnabled ? " checked" : "") + '> Public address</label>' +
+          '<label for="web-address-port">Application port</label>' +
+          '<div class="web-address-row"><input id="web-address-port" type="number" min="1024" max="65535" inputmode="numeric" value="' + escapeHTML(String(info.appPort)) + '"><button class="secondary-btn" type="submit">Save</button></div>' +
+          '<p class="muted startup-help">NEXHOST sets the <code>PORT</code> environment variable to this number. Make your app listen on <code>0.0.0.0</code> and that port. Restart the server after changing it.</p>' +
+          '<p class="muted startup-help" id="web-address-message" role="status"></p>' +
+        '</form>';
+    if (notice) $("#web-address-message").textContent = notice;
+    $("#web-address-form").addEventListener("submit", async event => {
+        event.preventDefault();
+        const message = $("#web-address-message");
+        try {
+            const result = await api("/servers/" + encodeURIComponent(botId) + "/ingress", {
+                method: "PATCH",
+                body: JSON.stringify({ appPort: Number($("#web-address-port").value), publicEnabled: $("#web-address-enabled").checked })
+            });
+            await loadWebAddressPanel(botId, result.message || "Saved.");
+        } catch (error) { message.textContent = error.message || "Unable to save."; }
+    });
+}
+
 
 async function loadStartupSettings() {
     const target = $("#details-content"), botId = activeBotId;
@@ -5116,3 +5158,108 @@ document.addEventListener("keydown", event => {
     const id = card.dataset.serverCard;
     if (id && bots.some(bot => bot.id === id)) openDetails(id, "overview");
 });
+
+async function loadAdminServerOverview() {
+    const target = $("#owner-servers-list");
+    const summary = $("#owner-server-summary");
+    if (!target) return;
+    target.innerHTML = '<tr><td colspan="10">Loading platform servers...</td></tr>';
+    try {
+        const result = await api("/billing/admin/servers");
+        const stats = result.statistics || {};
+        if (summary) {
+            summary.textContent = `Total: ${Number(stats.total_servers) || 0} · Running: ${Number(stats.running_servers) || 0} · Stopped: ${Number(stats.stopped_servers) || 0} · Awaiting source: ${Number(stats.awaiting_source_servers) || 0} · Failed: ${Number(stats.failed_servers) || 0} · Provisioning: ${Number(stats.provisioning_servers) || 0}`;
+        }
+        const servers = Array.isArray(result.servers) ? result.servers : [];
+        if (!servers.length) {
+            target.innerHTML = '<tr><td colspan="10">No servers have been created.</td></tr>';
+            return;
+        }
+        const dateText = value => {
+            if (!value) return "—";
+            const date = new Date(value);
+            return Number.isNaN(date.getTime()) ? "—" : escapeHTML(date.toLocaleDateString());
+        };
+        target.innerHTML = servers.map(server => {
+            const resources = server.cpu_cores || server.memory_mb
+                ? `${Number(server.cpu_cores) || 0} vCPU / ${Number(server.memory_mb) || 0} MB`
+                : "Free allowance";
+            const storage = server.included_storage_bytes
+                ? `${(Number(server.included_storage_bytes) / (1024 ** 3)).toFixed(1)} GiB`
+                : "Free allowance";
+            return `<tr>
+                <td><strong>${escapeHTML(server.name || "Unnamed")}</strong><br><small>${escapeHTML(server.id)}</small></td>
+                <td>${escapeHTML(server.owner_email || server.owner_id)}</td>
+                <td>${escapeHTML(server.application_type || "—")}</td>
+                <td>${escapeHTML(server.runtime || "—")}</td>
+                <td><span class="status ${server.status === "running" ? "running" : server.status === "failed" ? "stopped" : ""}">${escapeHTML(server.status || "unknown")}</span></td>
+                <td>${escapeHTML(server.product_name || "Free")}</td>
+                <td>${escapeHTML(server.subscription_status || "free")}</td>
+                <td>${resources}</td>
+                <td>${storage}</td>
+                <td>${dateText(server.created_at)}</td>
+            </tr>`;
+        }).join("");
+    } catch (error) {
+        target.innerHTML = '<tr><td colspan="10">Unable to load platform servers: ' + escapeHTML(error.message) + '</td></tr>';
+        if (summary) summary.textContent = "Server statistics are unavailable.";
+    }
+}
+
+async function loadAdminRefunds() {
+    const target = $("#owner-refunds-list");
+    if (!target) return;
+    target.innerHTML = '<tr><td colspan="9">Loading refund requests...</td></tr>';
+    const status = $("#owner-refund-status")?.value || "all";
+    try {
+        const result = await api("/billing/admin/refunds?status=" + encodeURIComponent(status));
+        const refunds = Array.isArray(result.refunds) ? result.refunds : [];
+        if (!refunds.length) {
+            target.innerHTML = '<tr><td colspan="9">No refund requests match this filter.</td></tr>';
+            return;
+        }
+        target.innerHTML = refunds.map(refund => {
+            const reviewable = ["requested", "under_review"].includes(refund.status);
+            const actions = reviewable
+                ? `<button class="small-btn" data-refund-approve="${escapeHTML(refund.id)}">Approve</button> <button class="small-btn danger" data-refund-reject="${escapeHTML(refund.id)}">Reject</button>`
+                : '<span class="muted">No action available</span>';
+            const requested = refund.created_at ? new Date(refund.created_at).toLocaleString() : "—";
+            return `<tr>
+                <td><code>${escapeHTML(refund.id)}</code></td>
+                <td>${escapeHTML(refund.user_email || refund.user_id)}</td>
+                <td><code>${escapeHTML(refund.order_id)}</code><br>${escapeHTML(refund.plan_name || "—")}</td>
+                <td>${escapeHTML(billingMoney(refund.amount_minor, refund.currency))}</td>
+                <td>${escapeHTML(refund.reason || "—")}</td>
+                <td><span class="billing-order-status ${escapeHTML(refund.status)}">${escapeHTML(refund.status)}</span></td>
+                <td>${escapeHTML(refund.review_note || "—")}</td>
+                <td>${escapeHTML(requested)}</td>
+                <td>${actions}</td>
+            </tr>`;
+        }).join("");
+    } catch (error) {
+        target.innerHTML = '<tr><td colspan="9">Unable to load refund requests: ' + escapeHTML(error.message) + '</td></tr>';
+    }
+}
+
+async function reviewOwnerRefund(refundId, status) {
+    const action = status === "approved" ? "approve" : "reject";
+    if (!confirm(`Are you sure you want to ${action} this refund request? This does not transfer money.`)) return;
+    const note = prompt("Enter a review note (at least 5 characters):");
+    if (note === null) return;
+    if (note.trim().length < 5) {
+        notify("Please enter a review note of at least 5 characters.");
+        return;
+    }
+    try {
+        const result = await api(`/billing/admin/refunds/${encodeURIComponent(refundId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ status, note: note.trim() })
+        });
+        notify(result.moneyTransferred === false
+            ? "Refund request reviewed. No money was transferred."
+            : "Refund request updated.");
+        await loadAdminRefunds();
+    } catch (error) {
+        notify(error.message);
+    }
+}

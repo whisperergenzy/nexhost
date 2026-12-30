@@ -5690,3 +5690,11 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .billing-server-renew-actions, .billing-server-upgrade { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .billing-server-upgrade select { max-width: 100%; }
 .billing-server-lapse-note { margin: 8px 0 0; padding: 8px 10px; border-radius: 10px; background: rgba(255,170,0,.12); }
+/* Web address panel and card link */
+.web-address-url { margin: 4px 0 12px; word-break: break-all; }
+.web-address-form { display: grid; gap: 8px; max-width: 420px; }
+.web-address-row { display: flex; gap: 8px; }
+.web-address-row input { flex: 1; min-width: 0; }
+.web-address-switch { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.web-address-switch input { width: 20px; height: 20px; }
+.server-site-link { text-decoration: none; }
