@@ -8,10 +8,13 @@ const {
 const { cleanupExpiredSessions } = require("./services/auth.service");
 
 const app = require("./app");
+const ingressService = require("./services/ingress.service");
+const ingressProxy = require("./ingress/proxy");
 const attachInteractiveTerminal = require("./services/interactive-terminal.service");
 const manager = require("./services/process-manager");
 const serverProvisioningWorker = require("./services/server-provisioning.worker");
 const serverUptimeMonitor = require("./services/server-uptime-monitor");
+const serverLifecycle = require("./services/server-lifecycle.service");
 
 const {
     startSupportEmailListener,
@@ -44,6 +47,7 @@ async function startServer() {
     }
     await serverProvisioningWorker.start();
     await serverUptimeMonitor.start();
+    await serverLifecycle.start();
     console.log("[NEXHOST] Server provisioning and uptime monitors started.");
 
     startSupportEmailListener();
@@ -58,6 +62,9 @@ async function startServer() {
 ║  Server: http://127.0.0.1:${PORT}  ║
 ╚══════════════════════════════════╝
         `);
+    });
+    server.on("upgrade", (req, socket, head) => {
+        if (ingressService.isAppHost(req.headers.host)) ingressProxy.handleUpgrade(req, socket, head);
     });
     attachInteractiveTerminal(server);
 }
@@ -79,6 +86,7 @@ async function shutdown(signal) {
 
     serverProvisioningWorker.stop();
     serverUptimeMonitor.stop();
+    serverLifecycle.stop();
 
     try {
         await stopSupportEmailListener();

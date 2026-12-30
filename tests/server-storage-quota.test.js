@@ -27,6 +27,6 @@ test("server storage accounting does not follow symbolic links", async t => {
     assert.equal(await getDirectorySize(root), 7);
 });
 
-test("free server storage allowance matches the published 512 MiB cap", () => {
-    assert.equal(FREE_SERVER_STORAGE_BYTES, 512 * 1024 * 1024);
+test("free server storage allowance matches the published 1 GB cap", () => {
+    assert.equal(FREE_SERVER_STORAGE_BYTES, 1024 * 1024 * 1024);
 });

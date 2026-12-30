@@ -301,6 +301,7 @@ function setAuthMode(mode) {
     $("#auth-title").textContent = registering ? "Create your account" : "Welcome back";
     $("#auth-subtitle").textContent = registering ? "Set up your NEXHOST workspace in a few steps." : "Sign in to continue to your workspace.";
     $("#auth-username-field").classList.toggle("hidden", !registering);
+    $("#auth-terms-field").classList.toggle("hidden", !registering);
     $("#auth-password-confirm-field").classList.toggle("hidden", !registering);
     $("#auth-email-label").textContent = registering ? "Email address" : "Email or username";
     $("#auth-email").placeholder = registering ? "you@example.com" : "you@example.com or username";
@@ -333,13 +334,17 @@ async function submitAuth(event) {
         $("#auth-error").textContent = "The passwords do not match.";
         return;
     }
+    if (authMode === "register" && !$("#auth-terms").checked) {
+        $("#auth-error").textContent = "Please accept the Terms, Privacy Policy and Acceptable Use Policy to create an account.";
+        return;
+    }
 
     $("#auth-submit").disabled = true;
     $("#auth-error").textContent = "";
 
     try {
         const payload = authMode === "register"
-            ? { username, email: identifier, password }
+            ? { username, email: identifier, password, acceptTerms: $("#auth-terms").checked }
             : { identifier, password };
         const result = await api(`/auth/${authMode}`, {
             method: "POST",
@@ -1461,7 +1466,22 @@ function renderServerSubscriptions() {
     target.innerHTML = billingServerSubscriptions.map(subscription => {
         const end = subscription.current_period_end ? new Date(subscription.current_period_end).toLocaleDateString() : "—";
         const renewal = subscription.auto_renew ? "Automatic renewal on" : "Automatic renewal off";
-        return '<article class="billing-server-subscription-row"><div><strong>' + escapeHTML(subscription.server_name || "Server") + '</strong><p class="muted">' + escapeHTML(subscription.product_name || subscription.product_id) + ' · ' + escapeHTML(billingMoney(subscription.amount_minor, subscription.currency)) + ' · ' + escapeHTML(subscription.status) + '</p><p class="muted">Paid through ' + escapeHTML(end) + ' · ' + renewal + (subscription.cancel_at_period_end ? ' · Cancels at period end' : '') + '</p></div><label class="billing-renew-toggle"><input type="checkbox" data-server-auto-renew="' + escapeHTML(subscription.server_id) + '"' + (subscription.auto_renew ? ' checked' : '') + '> Auto-renew</label></article>';
+        const sid = escapeHTML(subscription.server_id);
+        const lapsed = ["grace_period", "past_due", "suspended", "cancelled"].includes(subscription.status);
+        const purge = subscription.purge_after ? new Date(subscription.purge_after).toLocaleDateString() : "";
+        const graceEnd = subscription.grace_period_end ? new Date(subscription.grace_period_end).toLocaleString() : "";
+        let notice = "";
+        if (subscription.status === "grace_period" || subscription.status === "past_due") notice = "Expired. It keeps running until " + graceEnd + ", then stops. Renew now.";
+        else if (subscription.status === "suspended" || subscription.status === "cancelled") notice = "Stopped. Files and backups are kept until " + (purge || "7 days after it stopped") + ", then deleted. Renew to restore it.";
+        const current = billingServerProducts.find(item => item.id === subscription.product_id);
+        const upgrades = subscription.status === "active" && current
+            ? billingServerProducts.filter(item => item.currency === subscription.currency && Number(item.amount_minor) > Number(current.amount_minor) && Number(item.memory_mb) >= Number(current.memory_mb))
+            : [];
+        const yearly = subscription.billing_interval === "yearly";
+        const upgradeMarkup = upgrades.length
+            ? '<div class="billing-server-upgrade"><select data-upgrade-product="' + sid + '" aria-label="Upgrade to">' + upgrades.map(item => '<option value="' + escapeHTML(item.id) + '">' + escapeHTML(item.name) + '</option>').join("") + '</select><button class="secondary-btn" type="button" data-server-upgrade="' + sid + '">Upgrade (pay the difference)</button></div>'
+            : "";
+        return '<article class="billing-server-subscription-row"><div><strong>' + escapeHTML(subscription.server_name || "Server") + '</strong><p class="muted">' + escapeHTML(subscription.product_name || subscription.product_id) + ' · ' + escapeHTML(billingMoney(subscription.amount_minor, subscription.currency)) + (yearly ? ' / year' : ' / month') + ' · ' + escapeHTML(subscription.status) + '</p><p class="muted">Paid through ' + escapeHTML(end) + ' · ' + renewal + (subscription.cancel_at_period_end ? ' · Cancels at period end' : '') + '</p>' + (notice ? '<p class="billing-server-lapse-note' + (lapsed ? '' : ' hidden') + '">' + escapeHTML(notice) + '</p>' : '') + '<div class="billing-server-renew-actions"><button class="primary-btn" type="button" data-server-renew="' + sid + '" data-interval="monthly">Renew 1 month</button><button class="secondary-btn" type="button" data-server-renew="' + sid + '" data-interval="yearly">Renew 1 year (10% off)</button></div>' + upgradeMarkup + '</div><label class="billing-renew-toggle"><input type="checkbox" data-server-auto-renew="' + sid + '"' + (subscription.auto_renew ? ' checked' : '') + '> Auto-renew</label></article>';
     }).join("");
 }
 
@@ -1513,6 +1533,7 @@ async function createServerPurchase(productId) {
     const runtime = $("#server-purchase-runtime")?.value || "node";
     const selection = serverPurchaseSelection();
     const autoRenew = $("#server-purchase-auto-renew")?.checked === true;
+    const interval = $("#server-purchase-interval")?.value === "yearly" ? "yearly" : "monthly";
     if (!product) return;
     if (!/^[A-Za-z0-9][A-Za-z0-9 _-]{2,47}$/.test(name)) {
         notify("Enter a server name between 3 and 48 characters. Use letters, numbers, spaces, underscores or hyphens.", "error");
@@ -1523,7 +1544,7 @@ async function createServerPurchase(productId) {
         notify("Enter a valid two-letter country code.", "error");
         return;
     }
-    const payload = { productId, serverName: name, applicationType, runtime, paymentMethod: selection.method, countryCode: selection.country, currency: selection.currency, autoRenew };
+    const payload = { productId, serverName: name, applicationType, runtime, paymentMethod: selection.method, countryCode: selection.country, currency: selection.currency, autoRenew, interval };
     const signature = JSON.stringify(payload);
     const idempotencyKey = serverPurchaseKey(signature);
     serverPurchaseBusy = true;
@@ -1553,6 +1574,60 @@ async function createServerPurchase(productId) {
         if (confirm) { confirm.disabled = false; confirm.textContent = "Create server order"; }
         renderServerProducts();
     }
+}
+
+async function createFollowUpOrder(serverId, kind, extra, button) {
+    const selection = serverPurchaseSelection();
+    if (!/^[A-Z]{2}$/.test(selection.country)) { notify("Enter a valid two-letter country code.", "error"); return; }
+    const subscription = billingServerSubscriptions.find(item => item.server_id === serverId);
+    const currency = kind === "upgrade-orders" && subscription ? subscription.currency : selection.currency;
+    if (button) button.disabled = true;
+    try {
+        const body = { ...extra, paymentMethod: selection.method, countryCode: selection.country, currency, idempotencyKey: "fu-" + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)) };
+        const result = await api("/billing/servers/" + encodeURIComponent(serverId) + "/" + kind, { method: "POST", body });
+        const order = result.order || {};
+        notify("Order recorded for " + billingMoney(order.amount_minor, order.currency) + ". Reference " + (order.id || "unavailable") + ". No payment was taken; it applies only after a provider verifies payment.");
+    } catch (error) {
+        notify(error.message || "Unable to create the order.", "error");
+    } finally {
+        if (button) button.disabled = false;
+    }
+}
+
+function backupSize(bytes) { return formatUsageBytes(Number(bytes) || 0); }
+
+async function loadBackupsPanel(botId, notice = "") {
+    const panel = $("#server-backups-panel");
+    if (!panel) return;
+    let data;
+    try { data = await api("/servers/" + encodeURIComponent(botId) + "/backups"); }
+    catch (error) { if (activeBotId === botId) panel.innerHTML = '<div class="server-overview-section-heading"><h3>Backups</h3></div><p class="muted">Backups are unavailable right now.</p>'; return; }
+    if (activeBotId !== botId || !$("#server-backups-panel")) return;
+    const heading = '<div class="server-overview-section-heading"><h3>Backups</h3><span class="muted">Last ' + data.keep + ' are kept</span></div>';
+    const rows = (data.backups || []).map(item => '<li class="backup-row"><div><strong>' + escapeHTML(new Date(item.created_at).toLocaleString()) + '</strong><span class="muted"> · ' + (item.kind === "automatic" ? "Automatic" : "Manual") + ' · ' + escapeHTML(backupSize(item.size_bytes)) + '</span></div><div class="backup-actions"><button class="small-btn" type="button" data-backup-download="' + escapeHTML(item.id) + '">Download</button>' + (data.paid ? '<button class="small-btn" type="button" data-backup-restore="' + escapeHTML(item.id) + '">Restore</button>' : '') + '<button class="small-btn danger" type="button" data-backup-delete="' + escapeHTML(item.id) + '">Delete</button></div></li>').join("");
+    if (!data.paid && !rows) {
+        panel.innerHTML = heading + '<p class="muted">Backups come with paid servers: a daily automatic backup plus a Back up now button. Upgrade this server to use them.</p>';
+        return;
+    }
+    panel.innerHTML = heading + (data.paid ? '<div class="server-overview-actions"><button class="secondary-btn" type="button" data-backup-create="' + escapeHTML(botId) + '">Back up now</button></div>' : '<p class="muted">This server is not currently paid, so new backups are paused. You can still download the ones below.</p>') + (rows ? '<ul class="backup-list">' + rows + '</ul>' : '<p class="muted">No backups yet. A daily one is made automatically.</p>') + '<p class="backup-message muted" role="status">' + escapeHTML(notice) + '</p>';
+}
+
+async function backupAction(button, work, doneMessage) {
+    const botId = activeBotId;
+    button.disabled = true;
+    try { await work(botId); await loadBackupsPanel(botId, doneMessage); }
+    catch (error) { await loadBackupsPanel(botId, error.message || "That did not work."); }
+}
+
+async function downloadBackup(botId, backupId) {
+    const response = await fetch(API + "/servers/" + encodeURIComponent(botId) + "/backups/" + encodeURIComponent(backupId) + "/download", { headers: { Authorization: "Bearer " + token } });
+    if (!response.ok) throw new Error("The backup could not be downloaded.");
+    const blob = await response.blob();
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "backup-" + backupId.slice(0, 8) + ".tar.gz";
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 }
 
 async function updateServerAutoRenew(serverId, enabled, checkbox) {
@@ -1707,6 +1782,30 @@ document.addEventListener("click", async event => {
         selectedServerProductId = null;
         renderServerProducts();
         $("#server-catalogue-heading")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+        return;
+    }
+    const renewButton = event.target.closest("[data-server-renew]");
+    if (renewButton) { await createFollowUpOrder(renewButton.dataset.serverRenew, "renewal-orders", { interval: renewButton.dataset.interval }, renewButton); return; }
+    const upgradeButton = event.target.closest("[data-server-upgrade]");
+    if (upgradeButton) {
+        const select = document.querySelector('[data-upgrade-product="' + CSS.escape(upgradeButton.dataset.serverUpgrade) + '"]');
+        if (select?.value) await createFollowUpOrder(upgradeButton.dataset.serverUpgrade, "upgrade-orders", { productId: select.value }, upgradeButton);
+        return;
+    }
+    const backupCreate = event.target.closest("[data-backup-create]");
+    if (backupCreate) { await backupAction(backupCreate, id => api("/servers/" + encodeURIComponent(id) + "/backups", { method: "POST" }), "Backup created."); return; }
+    const backupDownload = event.target.closest("[data-backup-download]");
+    if (backupDownload) { backupDownload.disabled = true; try { await downloadBackup(activeBotId, backupDownload.dataset.backupDownload); } catch (error) { notify(error.message, "error"); } backupDownload.disabled = false; return; }
+    const backupRestore = event.target.closest("[data-backup-restore]");
+    if (backupRestore) {
+        if (!window.confirm("Restore this backup? Files changed since then will be replaced. The server must be stopped.")) return;
+        await backupAction(backupRestore, id => api("/servers/" + encodeURIComponent(id) + "/backups/" + encodeURIComponent(backupRestore.dataset.backupRestore) + "/restore", { method: "POST" }), "Backup restored.");
+        return;
+    }
+    const backupDelete = event.target.closest("[data-backup-delete]");
+    if (backupDelete) {
+        if (!window.confirm("Delete this backup?")) return;
+        await backupAction(backupDelete, id => api("/servers/" + encodeURIComponent(id) + "/backups/" + encodeURIComponent(backupDelete.dataset.backupDelete), { method: "DELETE" }), "Backup deleted.");
         return;
     }
     const renewToggle = event.target.closest("[data-server-auto-renew]");
@@ -2188,6 +2287,7 @@ function renderServers() {
                 ${status === "failed" && server.failure_message ? '<p class="server-card-progress-note error-text">' + escapeHTML(server.failure_message) + '</p>' : ''}
                 <div class="server-card-footer">
                     <span class="server-card-open-hint">Open server <span aria-hidden="true">→</span></span>
+                    ${server.public_url && status === "running" ? '<a class="small-btn server-site-link" href="' + escapeHTML(server.public_url) + '" target="_blank" rel="noopener noreferrer" data-stop-card aria-label="Open ' + escapeHTML(server.name) + ' website">Open site ↗</a>' : ""}
                     <div class="server-card-actions">
                         <button class="small-btn" type="button" data-server-rename="${escapeHTML(server.id)}" aria-label="Rename ${escapeHTML(server.name)}">✎ Rename</button>
                         <button class="small-btn server-delete-btn" type="button" data-server-delete="${escapeHTML(server.id)}" aria-label="Delete ${escapeHTML(server.name)}">🗑 Delete</button>
@@ -3688,6 +3788,11 @@ async function loadBotOverview() {
                     <button class="secondary-btn" type="button" data-detail="deployments">Deployments</button>
                 </div>
             </section>
+            <section class="server-overview-section hidden" id="web-address-section" aria-live="polite"></section>
+            <section class="server-overview-section" id="server-backups-panel">
+                <div class="server-overview-section-heading"><h3>Backups</h3></div>
+                <p class="muted">Loading backups…</p>
+            </section>
             <section class="server-overview-section">
                 <div class="server-overview-section-heading"><h3>Server settings</h3><span class="muted">Name and removal</span></div>
                 <div class="server-overview-actions">
@@ -3696,9 +3801,12 @@ async function loadBotOverview() {
                 </div>
                 <p class="muted server-settings-note">Deleting a server permanently removes its files, configuration and deployment history.</p>
             </section>
+            <section class="server-overview-section" id="server-backups-panel"><div class="server-overview-section-heading"><h3>Backups</h3></div><p class="muted">Loading backups…</p></section>
             ${resourceResult.status === "rejected" ? '<p class="muted">Live resource measurements could not be loaded. Other server information is shown where available.</p>' : ""}
         </div>
     `;
+    loadWebAddressPanel(botId);
+    loadBackupsPanel(botId);
 }
 
 

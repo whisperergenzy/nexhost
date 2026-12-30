@@ -147,7 +147,7 @@ async function createOrder({ ownerId, planId, paymentMethod, idempotencyKey }) {
 }
 
 
-async function createServerOrder({ ownerId, productId, serverName, applicationType = "other", runtime = "node", paymentMethod, countryCode, currency, idempotencyKey, autoRenew = false }) {
+async function createServerOrder({ ownerId, productId, serverName, applicationType = "other", runtime = "node", paymentMethod, countryCode, currency, idempotencyKey, autoRenew = false, billingInterval = "monthly" }) {
     const country = String(countryCode || "").trim().toUpperCase();
     const selectedCurrency = String(currency || "").trim().toUpperCase();
     const cleanName = typeof serverName === "string" ? serverName.trim() : "";
@@ -158,10 +158,11 @@ async function createServerOrder({ ownerId, productId, serverName, applicationTy
         !/^[A-Za-z0-9][A-Za-z0-9 _-]{2,47}$/.test(cleanName) ||
         !["bot", "web", "api", "other"].includes(applicationType) ||
         !["node", "python"].includes(runtime) || typeof autoRenew !== "boolean" ||
+        !["monthly", "yearly"].includes(billingInterval) ||
         typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
         throw billingError(400, "Server order details, payment method, currency or idempotency key are invalid.");
     }
-    const config = { name: cleanName, applicationType, runtime, entryFile: runtime === "python" ? "main.py" : "index.js" };
+    const config = { name: cleanName, applicationType, runtime, entryFile: runtime === "python" ? "main.py" : "index.js", interval: billingInterval };
     return withTransaction(async client => {
         const existing = await client.query(
             `SELECT id, order_type, product_id, server_id, server_config, amount_minor,
@@ -173,7 +174,7 @@ async function createServerOrder({ ownerId, productId, serverName, applicationTy
             const order = existing.rows[0], prior = order.server_config || {};
             if (order.order_type !== "server_purchase" || order.product_id !== productId ||
                 order.payment_method !== paymentMethod || order.currency.trim() !== selectedCurrency || order.country_code !== country ||
-                prior.name !== config.name || prior.applicationType !== config.applicationType || prior.runtime !== config.runtime || order.auto_renew !== autoRenew) {
+                prior.name !== config.name || prior.applicationType !== config.applicationType || prior.runtime !== config.runtime || (prior.interval || "monthly") !== config.interval || order.auto_renew !== autoRenew) {
                 throw billingError(409, "The idempotency key has already been used for a different order.");
             }
             return { order, reused: true };
@@ -203,7 +204,7 @@ async function createServerOrder({ ownerId, productId, serverName, applicationTy
              ON CONFLICT (owner_id, idempotency_key) DO NOTHING
              RETURNING id, order_type, product_id, server_id, server_config, plan_name,
                        amount_minor, currency, payment_method, status, expires_at, created_at, auto_renew`,
-            [crypto.randomUUID(), ownerId, product.name, product.amount_minor, product.currency,
+            [crypto.randomUUID(), ownerId, product.name, periodAmount(product.amount_minor, billingInterval), product.currency,
                 paymentMethod, idempotencyKey, productId, serverId, country, autoRenew, JSON.stringify(config)]
         );
         if (inserted.rowCount) return { order: inserted.rows[0], reused: false };
@@ -216,10 +217,150 @@ async function createServerOrder({ ownerId, productId, serverName, applicationTy
         const order = raced.rows[0], prior = order?.server_config || {};
         if (!order || order.order_type !== "server_purchase" || order.product_id !== productId ||
             order.payment_method !== paymentMethod || order.currency.trim() !== selectedCurrency || order.country_code !== country ||
-            prior.name !== config.name || prior.applicationType !== config.applicationType || prior.runtime !== config.runtime || order.auto_renew !== autoRenew) {
+            prior.name !== config.name || prior.applicationType !== config.applicationType || prior.runtime !== config.runtime || (prior.interval || "monthly") !== config.interval || order.auto_renew !== autoRenew) {
             throw billingError(409, "The idempotency key has already been used for a different order.");
         }
         return { order, reused: true };
+    }, { isolationLevel: "SERIALIZABLE" });
+}
+
+const YEARLY_DISCOUNT = 0.10;
+
+function periodAmount(monthlyMinor, interval) {
+    const monthly = Number(monthlyMinor);
+    if (interval === "yearly") return Math.round(monthly * 12 * (1 - YEARLY_DISCOUNT));
+    return monthly;
+}
+
+async function lookupProductPrice(client, productId, country, currency, paymentMethod) {
+    const result = await client.query(
+        `SELECT p.id, p.name, p.cpu_cores, p.memory_mb, p.included_storage_bytes,
+                COALESCE(r.amount_minor, p.base_amount_minor) AS amount_minor,
+                COALESCE(r.currency, p.base_currency) AS currency
+         FROM server_products p
+         LEFT JOIN regional_server_prices r
+           ON r.product_id = p.id AND r.country_code = $2
+          AND r.currency = $3 AND r.payment_method = $4 AND r.is_active = TRUE
+         WHERE p.id = $1 AND p.is_active = TRUE
+           AND ($3 = p.base_currency OR r.id IS NOT NULL)`,
+        [productId, country, currency, paymentMethod]
+    );
+    return result.rows[0] || null;
+}
+
+function validateFollowUpInput({ paymentMethod, countryCode, currency, idempotencyKey, interval }) {
+    const country = String(countryCode || "").trim().toUpperCase();
+    const selectedCurrency = String(currency || "").trim().toUpperCase();
+    const cameroonMobileMoney = country === "CM" && ["mtn_momo", "orange_money"].includes(paymentMethod);
+    const expectedCurrency = cameroonMobileMoney ? "XAF" : "USD";
+    if (!PAYMENT_METHODS.includes(paymentMethod) || !/^[A-Z]{2}$/.test(country) ||
+        selectedCurrency !== expectedCurrency || !["monthly", "yearly"].includes(interval) ||
+        typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+        throw billingError(400, "Order details, payment method, currency, billing period or idempotency key are invalid.");
+    }
+    return { country, selectedCurrency };
+}
+
+async function insertFollowUpOrder(client, { ownerId, orderType, product, amountMinor, currency, paymentMethod, idempotencyKey, serverId, country, autoRenew, config }) {
+    const existing = await client.query(
+        `SELECT id, order_type, product_id, server_id, server_config, plan_name, amount_minor, currency,
+                payment_method, status, expires_at, created_at, auto_renew
+         FROM payment_orders WHERE owner_id = $1 AND idempotency_key = $2 FOR UPDATE`,
+        [ownerId, idempotencyKey]
+    );
+    if (existing.rowCount) {
+        const order = existing.rows[0];
+        if (order.order_type !== orderType || order.server_id !== serverId || order.product_id !== product.id ||
+            order.payment_method !== paymentMethod || JSON.stringify(order.server_config) !== JSON.stringify(config)) {
+            throw billingError(409, "The idempotency key has already been used for a different order.");
+        }
+        return { order, reused: true };
+    }
+    const inserted = await client.query(
+        `INSERT INTO payment_orders
+            (id, owner_id, plan_id, plan_name, amount_minor, currency, payment_method,
+             idempotency_key, expires_at, order_type, product_id, server_id,
+             country_code, auto_renew, server_config)
+         VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,CURRENT_TIMESTAMP + INTERVAL '30 minutes',
+                 $8,$9,$10,$11,$12,$13::jsonb)
+         RETURNING id, order_type, product_id, server_id, server_config, plan_name,
+                   amount_minor, currency, payment_method, status, expires_at, created_at, auto_renew`,
+        [crypto.randomUUID(), ownerId, product.name, amountMinor, currency, paymentMethod,
+            idempotencyKey, orderType, product.id, serverId, country, autoRenew, JSON.stringify(config)]
+    );
+    return { order: inserted.rows[0], reused: false };
+}
+
+async function loadOwnedSubscription(client, ownerId, serverId) {
+    const result = await client.query(
+        `SELECT ss.id, ss.product_id, ss.status, ss.currency, ss.auto_renew, ss.billing_interval,
+                ss.current_period_start, ss.current_period_end, ss.downgrade_product_id
+         FROM server_subscriptions ss
+         JOIN servers s ON s.id = ss.server_id AND s.owner_id = ss.user_id
+         WHERE ss.user_id = $1 AND ss.server_id = $2 FOR UPDATE OF ss`,
+        [ownerId, serverId]
+    );
+    return result.rows[0] || null;
+}
+
+// Pay for another month or year of an existing paid server. Allowed while the
+// server is active, in grace, or stopped for non-payment but not yet deleted.
+async function createServerRenewalOrder({ ownerId, serverId, interval = "monthly", paymentMethod, countryCode, currency, idempotencyKey }) {
+    const { country, selectedCurrency } = validateFollowUpInput({ paymentMethod, countryCode, currency, idempotencyKey, interval });
+    return withTransaction(async client => {
+        const subscription = await loadOwnedSubscription(client, ownerId, serverId);
+        if (!subscription || !["active", "past_due", "grace_period", "suspended", "cancelled"].includes(subscription.status)) {
+            throw billingError(404, "A renewable server subscription was not found.");
+        }
+        // A scheduled downgrade takes effect at renewal, so it is priced here.
+        const productId = subscription.downgrade_product_id || subscription.product_id;
+        const product = await lookupProductPrice(client, productId, country, selectedCurrency, paymentMethod);
+        if (!product) throw billingError(404, "The server product or regional price is unavailable.");
+        const amountMinor = periodAmount(product.amount_minor, interval);
+        return insertFollowUpOrder(client, {
+            ownerId, orderType: "renewal", product, amountMinor, currency: product.currency,
+            paymentMethod, idempotencyKey, serverId, country, autoRenew: subscription.auto_renew,
+            config: { interval }
+        });
+    }, { isolationLevel: "SERIALIZABLE" });
+}
+
+// Move a running paid server to a bigger product and pay only for the rest of
+// the current period.
+async function createServerUpgradeOrder({ ownerId, serverId, targetProductId, paymentMethod, countryCode, currency, idempotencyKey }) {
+    if (typeof targetProductId !== "string" || !targetProductId) throw billingError(400, "A valid target product is required.");
+    return withTransaction(async client => {
+        const subscription = await loadOwnedSubscription(client, ownerId, serverId);
+        if (!subscription || subscription.status !== "active" ||
+            !subscription.current_period_end || new Date(subscription.current_period_end) <= new Date()) {
+            throw billingError(409, "Only a server with an active, paid period can be upgraded. Renew it first.");
+        }
+        const interval = subscription.billing_interval;
+        const { country, selectedCurrency } = validateFollowUpInput({ paymentMethod, countryCode, currency, idempotencyKey, interval });
+        if (String(subscription.currency).trim() !== selectedCurrency) {
+            throw billingError(409, "Upgrades must be paid in the same currency as this server's subscription.");
+        }
+        if (subscription.product_id === targetProductId) throw billingError(400, "This server is already on that plan.");
+        const [current, target] = await Promise.all([
+            lookupProductPrice(client, subscription.product_id, country, selectedCurrency, paymentMethod),
+            lookupProductPrice(client, targetProductId, country, selectedCurrency, paymentMethod)
+        ]);
+        if (!target || !current) throw billingError(404, "The selected plan or its regional price is unavailable.");
+        if (Number(target.cpu_cores) < Number(current.cpu_cores) || target.memory_mb < current.memory_mb ||
+            BigInt(String(target.included_storage_bytes)) < BigInt(String(current.included_storage_bytes)) ||
+            Number(target.amount_minor) <= Number(current.amount_minor)) {
+            throw billingError(400, "That plan is not an upgrade. Use the downgrade option instead.");
+        }
+        const start = new Date(subscription.current_period_start).getTime();
+        const end = new Date(subscription.current_period_end).getTime();
+        const remaining = Math.max(0, Math.min(1, (end - Date.now()) / Math.max(1, end - start)));
+        const difference = periodAmount(target.amount_minor, interval) - periodAmount(current.amount_minor, interval);
+        const amountMinor = Math.max(1, Math.ceil(difference * remaining));
+        return insertFollowUpOrder(client, {
+            ownerId, orderType: "server_upgrade", product: target, amountMinor, currency: target.currency,
+            paymentMethod, idempotencyKey, serverId, country, autoRenew: subscription.auto_renew,
+            config: { fromProductId: subscription.product_id, toProductId: targetProductId }
+        });
     }, { isolationLevel: "SERIALIZABLE" });
 }
 
@@ -427,7 +568,7 @@ async function applyVerifiedProviderPayment(verification) {
         if (order.status !== "pending" || (order.expires_at && new Date(order.expires_at) <= new Date())) {
             throw billingError(409, "This order is no longer payable.");
         }
-        if (!["legacy_plan", "server_purchase"].includes(order.order_type)) {
+        if (!["legacy_plan", "server_purchase", "renewal", "server_upgrade"].includes(order.order_type)) {
             throw billingError(409, "This order type is not yet supported for payment settlement.");
         }
         const billingInterval = order.order_type === "legacy_plan" ? order.legacy_billing_interval : order.product_billing_interval;
@@ -495,11 +636,12 @@ async function applyVerifiedProviderPayment(verification) {
             const subscription = await client.query(
                 `INSERT INTO server_subscriptions
                     (id, user_id, server_id, product_id, status, currency, amount_minor,
-                     auto_renew, current_period_start, current_period_end)
-                 VALUES ($1,$2,$3,$4,'active',$5,$6,$7,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + INTERVAL '1 month')
+                     auto_renew, current_period_start, current_period_end, billing_interval)
+                 VALUES ($1,$2,$3,$4,'active',$5,$6,$7,CURRENT_TIMESTAMP,
+                    CURRENT_TIMESTAMP + CASE WHEN $8='yearly' THEN INTERVAL '1 year' ELSE INTERVAL '1 month' END,$8)
                  RETURNING id, server_id, product_id, status, currency, amount_minor, auto_renew,
                            current_period_start, current_period_end`,
-                [subscriptionId, order.owner_id, order.server_id, order.product_id, currency, amountMinor, order.auto_renew]
+                [subscriptionId, order.owner_id, order.server_id, order.product_id, currency, amountMinor, order.auto_renew, config.interval === "yearly" ? "yearly" : "monthly"]
             );
             await client.query(
                 `INSERT INTO billing_audit_events (actor_user_id, event_type, entity_type, entity_id, details)
@@ -507,6 +649,59 @@ async function applyVerifiedProviderPayment(verification) {
                 [order.owner_id, subscriptionId, JSON.stringify({ orderId, serverId: order.server_id, productId: order.product_id })]
             );
             activated = { serverId: order.server_id, serverSubscription: subscription.rows[0] };
+        } else if (order.order_type === "renewal" || order.order_type === "server_upgrade") {
+            const sub = (await client.query(
+                `SELECT id, product_id, status, billing_interval, current_period_start, current_period_end
+                 FROM server_subscriptions WHERE user_id=$1 AND server_id=$2 FOR UPDATE`,
+                [order.owner_id, order.server_id]
+            )).rows[0];
+            if (!sub) throw billingError(409, "The server subscription for this order no longer exists. Payment has not been activated.");
+            let updated;
+            if (order.order_type === "renewal") {
+                const interval = order.server_config?.interval === "yearly" ? "yearly" : "monthly";
+                const stillPaid = sub.status === "active" && sub.current_period_end && new Date(sub.current_period_end) > new Date();
+                updated = await client.query(
+                    `UPDATE server_subscriptions SET
+                        product_id=$3, downgrade_product_id=NULL, status='active', billing_interval=$4,
+                        amount_minor=$5, currency=$6,
+                        current_period_start=CASE WHEN $7 THEN current_period_start ELSE CURRENT_TIMESTAMP END,
+                        current_period_end=(CASE WHEN $7 THEN current_period_end ELSE CURRENT_TIMESTAMP END)
+                            + CASE WHEN $4='yearly' THEN INTERVAL '1 year' ELSE INTERVAL '1 month' END,
+                        grace_period_end=NULL, purge_after=NULL, cancel_at_period_end=FALSE,
+                        updated_at=CURRENT_TIMESTAMP
+                     WHERE id=$1 AND user_id=$2
+                     RETURNING id, server_id, product_id, status, billing_interval, current_period_start, current_period_end`,
+                    [sub.id, order.owner_id, order.product_id, interval, amountMinor, currency, stillPaid]
+                );
+            } else {
+                if (sub.status !== "active" || sub.product_id !== order.server_config?.fromProductId ||
+                    !sub.current_period_end || new Date(sub.current_period_end) <= new Date()) {
+                    throw billingError(409, "This server changed after the upgrade order was created. Payment has not been activated.");
+                }
+                const full = await client.query(
+                    `SELECT COALESCE(r.amount_minor, p.base_amount_minor) AS amount_minor
+                     FROM server_products p
+                     LEFT JOIN regional_server_prices r ON r.product_id=p.id AND r.country_code=$2
+                      AND r.currency=$3 AND r.payment_method=$4 AND r.is_active=TRUE
+                     WHERE p.id=$1`,
+                    [order.product_id, order.country_code, currency, paymentMethod]
+                );
+                const newPeriodAmount = periodAmount(full.rows[0]?.amount_minor ?? amountMinor, sub.billing_interval);
+                updated = await client.query(
+                    `UPDATE server_subscriptions SET product_id=$3, amount_minor=$4, downgrade_product_id=NULL,
+                        updated_at=CURRENT_TIMESTAMP
+                     WHERE id=$1 AND user_id=$2
+                     RETURNING id, server_id, product_id, status, billing_interval, current_period_start, current_period_end`,
+                    [sub.id, order.owner_id, order.product_id, newPeriodAmount]
+                );
+            }
+            await client.query(
+                `INSERT INTO billing_audit_events (actor_user_id, event_type, entity_type, entity_id, details)
+                 VALUES ($1,$2,'server_subscription',$3,$4::jsonb)`,
+                [order.owner_id, order.order_type === "renewal" ? "server_subscription_renewed" : "server_subscription_upgraded",
+                    sub.id, JSON.stringify({ orderId, serverId: order.server_id, productId: order.product_id })]
+            );
+            activated = { serverId: order.server_id, serverSubscription: updated.rows[0] };
         } else {
             await client.query(
                 `UPDATE subscriptions SET status='expired', ends_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
@@ -649,7 +844,7 @@ async function listServerSubscriptions(ownerId) {
         `SELECT ss.id,ss.server_id,s.name AS server_name,ss.product_id,p.name AS product_name,
                 p.cpu_cores,p.memory_mb,p.included_storage_bytes,ss.status,ss.currency,ss.amount_minor,
                 ss.auto_renew,ss.current_period_start,ss.current_period_end,ss.grace_period_end,
-                ss.cancel_at_period_end,ss.downgrade_product_id,ss.created_at
+                ss.cancel_at_period_end,ss.downgrade_product_id,ss.billing_interval,ss.purge_after,ss.created_at
          FROM server_subscriptions ss
          JOIN servers s ON s.id=ss.server_id AND s.owner_id=ss.user_id
          JOIN server_products p ON p.id=ss.product_id
@@ -832,6 +1027,9 @@ module.exports = {
     listServerProducts,
     listServerSubscriptions,
     setServerAutoRenew,
+    createServerRenewalOrder,
+    createServerUpgradeOrder,
+    periodAmount,
     cancelServerSubscription,
     scheduleServerDowngrade,
     listPaymentReceipts,

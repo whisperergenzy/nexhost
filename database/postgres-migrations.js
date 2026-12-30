@@ -1244,12 +1244,99 @@ const MIGRATIONS = [
     },
     {
         version: 40,
+        name: "free tier is a real entitlement",
+        async up(client) {
+            // The free plan row was a placeholder (1 server, 0.5 vCPU, 512 MB).
+            // Align it with the published free tier so the database and the
+            // no-subscription fallback in code describe the same allowance.
+            await client.query(`
+                UPDATE payment_plans
+                   SET name = 'Free',
+                       description = 'Free tier: 2 servers per account, 1 running, 0.25 vCPU, 256 MB RAM and 1 GB storage each.',
+                       server_limit = 2,
+                       running_server_limit = 1,
+                       storage_limit_bytes = 1073741824,
+                       features = COALESCE(features, '{}'::jsonb) || jsonb_build_object(
+                           'provisioning_enabled', TRUE,
+                           'cpu_limit', 0.25,
+                           'memory_limit_mb', 256
+                       ),
+                       updated_at = CURRENT_TIMESTAMP
+                 WHERE id = 'free-testing'
+                   AND billing_interval = 'free'
+                   AND amount_minor = 0
+            `);
+        }
+    },
+    {
+        version: 41,
         name: "record acceptance of the terms",
         async up(client) {
             await client.query(`
                 ALTER TABLE users
                     ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ,
                     ADD COLUMN IF NOT EXISTS terms_version TEXT;
+            `);
+        }
+    },
+    {
+        version: 42,
+        name: "public addresses for web and API servers",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE servers ADD COLUMN IF NOT EXISTS public_slug TEXT;
+                ALTER TABLE servers ADD COLUMN IF NOT EXISTS app_port INTEGER NOT NULL DEFAULT 8080;
+                ALTER TABLE servers ADD COLUMN IF NOT EXISTS host_port INTEGER;
+                ALTER TABLE servers ADD COLUMN IF NOT EXISTS public_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+
+                ALTER TABLE servers DROP CONSTRAINT IF EXISTS servers_app_port_range;
+                ALTER TABLE servers ADD CONSTRAINT servers_app_port_range
+                    CHECK (app_port BETWEEN 1024 AND 65535);
+
+                ALTER TABLE servers DROP CONSTRAINT IF EXISTS servers_public_slug_format;
+                ALTER TABLE servers ADD CONSTRAINT servers_public_slug_format
+                    CHECK (public_slug IS NULL OR public_slug ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$');
+
+                CREATE UNIQUE INDEX IF NOT EXISTS servers_public_slug_unique
+                    ON servers (public_slug) WHERE public_slug IS NOT NULL;
+                CREATE UNIQUE INDEX IF NOT EXISTS servers_host_port_unique
+                    ON servers (host_port) WHERE host_port IS NOT NULL;
+            `);
+        }
+    },
+
+    {
+        version: 43,
+        name: "server backups, lapse retention and renewal reminders",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE server_subscriptions
+                    ADD COLUMN IF NOT EXISTS billing_interval TEXT NOT NULL DEFAULT 'monthly'
+                        CHECK (billing_interval IN ('monthly', 'yearly')),
+                    ADD COLUMN IF NOT EXISTS purge_after TIMESTAMPTZ;
+
+                CREATE INDEX IF NOT EXISTS idx_server_subscriptions_lifecycle
+                    ON server_subscriptions(status, current_period_end, grace_period_end, purge_after);
+
+                CREATE TABLE IF NOT EXISTS server_backups (
+                    id TEXT PRIMARY KEY,
+                    server_id TEXT NOT NULL,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    kind TEXT NOT NULL CHECK (kind IN ('manual', 'automatic')),
+                    file_name TEXT NOT NULL,
+                    size_bytes BIGINT NOT NULL CHECK (size_bytes >= 0),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_server_backups_server
+                    ON server_backups(server_id, created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS server_billing_notices (
+                    subscription_id TEXT NOT NULL,
+                    period_end TIMESTAMPTZ NOT NULL,
+                    kind TEXT NOT NULL,
+                    sent_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (subscription_id, period_end, kind)
+                );
             `);
         }
     },
