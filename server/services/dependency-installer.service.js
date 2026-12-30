@@ -606,7 +606,7 @@ async function rememberDependencies(botId, fingerprint) {
     }
 }
 
-async function installDependencies(directory, onOutputCallback = null, options = {}) {
+async function installDependenciesNow(directory, onOutputCallback = null, options = {}) {
     const absoluteDirectory = await validateBotDirectory(directory);
     const botId = path.basename(absoluteDirectory);
     const driver = currentRuntimeDriver();
@@ -635,6 +635,16 @@ async function installDependencies(directory, onOutputCallback = null, options =
         if (installedFingerprint) await rememberDependencies(botId, installedFingerprint);
     }
     return result;
+}
+
+const workloadScheduler = require("./workload-scheduler.service");
+
+function installDependencies(directory, onOutputCallback = null, options = {}) {
+    return workloadScheduler.run("install", () =>
+        workloadScheduler.run("build", () =>
+            installDependenciesNow(directory, onOutputCallback, options)
+        )
+    );
 }
 
 module.exports = {

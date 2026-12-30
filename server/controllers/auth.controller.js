@@ -79,6 +79,9 @@ async function register(req, res) {
     try {
         const body = req.body || {};
         const { email, username, password } = body;
+        if (body.acceptTerms !== true) {
+            return res.status(400).json({ success: false, code: "TERMS_NOT_ACCEPTED", message: "Please accept the Terms of Service, Privacy Policy and Acceptable Use Policy to create an account." });
+        }
         if (!email || !username || !password) {
             return res.status(400).json({ success: false, message: "Username, email and password are required." });
         }
@@ -135,8 +138,8 @@ async function register(req, res) {
         const passwordHash = await hashPassword(password);
 
         await query(`
-            INSERT INTO users (id, username, email, password_hash, email_verified)
-            VALUES ($1, $2, $3, $4, 0)
+            INSERT INTO users (id, username, email, password_hash, email_verified, terms_accepted_at, terms_version)
+            VALUES ($1, $2, $3, $4, 0, CURRENT_TIMESTAMP, '2026-12-29')
         `, [userId, normalizedUsername, normalizedEmail, passwordHash]);
 
         try {

@@ -45,14 +45,16 @@ Administrators can publish a plan with `POST /api/billing/plans` and deactivate/
 
 Plan creation body fields: `id`, `name`, `description`, `amountMinor` (integer minor units), `currency`, `billingInterval`, `serverLimit`, `runningServerLimit`, `storageLimitBytes`, and `allowedPaymentMethods`.
 
-Migration 25 inserts a `free-testing` catalog entry with one server slot and one running slot. It is explicitly marked `provisioning_enabled: false`; it is a catalog placeholder, not an active free hosting entitlement. The free tier is still not an active entitlement: trial activation and actual provisioning remain disabled until a supported hosting runtime and operational safeguards are ready.
+## Free tier
+
+Every account has the free tier without subscribing: up to 2 servers, 1 running at a time, each with 0.25 vCPU, 256 MB RAM and 1 GB storage. The allowance is defined in two places that must agree: the no-subscription fallback in `resource-quota.service.js` / `server-storage-quota.service.js`, and the `free-testing` row in `payment_plans` (kept in line by migration 40). `tests/free-tier-entitlement.test.js` checks the two against each other, the 2-server and 1-running limits, the CPU/memory caps, the 1 GB storage cap, that paid servers override the free caps, and that a lapsed subscription does not fall back to free.
 
 
 ## Subscription quota enforcement
 
 Server creation and start now read the account's current, time-valid subscription and enforce its `server_limit` and `running_server_limit`. The platform-wide running capacity remains controlled by `NEXHOST_MAX_RUNNING_BOTS_PLATFORM`. Accounts without an active subscription continue to use the existing environment-configured local development limits so this work does not interrupt the current local-first workflow.
 
-A plan whose `features.provisioning_enabled` value is explicitly `false` cannot create or start workloads. This keeps the `free-testing` catalog placeholder safe: it is not an entitlement and does not launch Docker workloads. Accounts with expired/cancelled subscription history do not fall back to legacy quotas. Existing servers and their data are not deleted or automatically stopped when a subscription expires; a separate suspension/grace-period policy must be designed before enforcing that behavior.
+A plan whose `features.provisioning_enabled` value is explicitly `false` cannot create or start workloads. This flag is how a plan can be listed without being sellable or usable yet; the free plan has it enabled. Accounts with expired/cancelled subscription history do not fall back to legacy quotas. Existing servers and their data are not deleted or automatically stopped when a subscription expires; a separate suspension/grace-period policy must be designed before enforcing that behavior.
 
 This phase does not yet activate free trials, accept provider payments, or provision public internet access. The quota checks are ready to apply once verified subscriptions are activated through a trusted server-side billing workflow.
 
@@ -120,3 +122,20 @@ Do not enter full bank account numbers, card data, private keys, wallet seed phr
 ## Account deletion and retained payment records
 
 Payment receipts, refund requests, server subscriptions and reconciliation observations reference accounts and orders with `ON DELETE RESTRICT` so that financial records survive for audit. An account that has any of these records cannot be deleted through `POST /api/auth/delete-account`. The request is refused with HTTP 409 and code `ACCOUNT_DELETE_BILLING_RECORDS` before any hosted bot, server or file is touched, and the account stays active. The user is told to contact NEXHOST Support, who must close such accounts manually. Accounts with no payment records, including those with only unpaid or expired orders, are deleted as before.
+
+
+## Backups, lapse rules and renewals
+
+**Backups (paid servers only).** A daily automatic backup plus a Back up now button; the newest 3 are kept. Each backup is a `.tar.gz` of the server folder (without `node_modules`, `__pycache__`, `.venv`), stored under `<storage>/backups/<serverId>/`. All file access goes through `store` in `server-backup.service.js`, so an off-server store (S3 bucket) can replace local disk later. Restore needs a stopped server, checks the archive for unsafe paths first, and keeps installed dependencies. Download stays available while a server is stopped for non-payment.
+
+**When payment lapses** (`server-lifecycle.service.js`, runs every 5 minutes):
+1. Period ends: status `grace_period`, the server keeps running for 1 day (24 hours).
+2. Grace ends: status `suspended`, server is stopped, files and backups kept 7 days (`purge_after`).
+3. After 7 days: the server and its files and backups are deleted; the subscription becomes `expired`.
+A customer who cancels is stopped at period end with no grace, then the same 7 days. Renewing at any point before deletion restores the subscription.
+
+**Reminders.** Dashboard notifications 3 days and 1 day before a paid period ends, once each.
+
+**Renewals, yearly and upgrades.** New order types `renewal` and `server_upgrade`, settled through `applyVerifiedProviderPayment` like purchases. Yearly price = 12 months minus 10%. A renewal extends from the current end while still paid, otherwise from now; a scheduled downgrade is applied (and priced) at renewal. An upgrade charges the price difference for the remaining part of the period, in the subscription's currency, and keeps the period dates. Endpoints: `POST /api/billing/servers/:id/renewal-orders`, `POST /api/billing/servers/:id/upgrade-orders`, and `interval` on `POST /api/billing/server-orders`.
+
+Auto-renew is still only a flag: charging a customer automatically needs the real MTN/Orange provider integration (tracked item 1). Until then, reminders and the Renew buttons cover renewal.

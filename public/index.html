@@ -12,7 +12,7 @@
     <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application Hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261227-sillydev">
+    <link rel="stylesheet" href="/css/style.css?v=20261229-merge27">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -38,9 +38,9 @@
             }, 15000);
         });
     </script>
-    <script src="/js/petals.js?v=20261227-sillydev" defer></script>
-    <script src="/js/app.js?v=20261227-sillydev" defer></script>
-    <script src="/js/git-deployments.js?v=20261227-sillydev" defer></script>
+    <script src="/js/petals.js?v=20261229-merge27" defer></script>
+    <script src="/js/app.js?v=20261229-merge27" defer></script>
+    <script src="/js/git-deployments.js?v=20261229-merge27" defer></script>
     <script>
         // Register the root-scoped PWA worker. The worker only caches public
         // static assets and never intercepts API or authenticated data.
@@ -65,6 +65,7 @@
 <div class="auth-field"><label id="auth-email-label" for="auth-email">Email or username</label><div class="auth-input-wrap"><span class="auth-input-icon">✉</span><input id="auth-email" type="text" placeholder="you@example.com or username" required autocomplete="username" autocapitalize="none" spellcheck="false"></div></div>
 <div class="auth-field"><div class="auth-label-row"><label for="auth-password">Password</label><button type="button" id="forgot-password-link" class="text-link">Forgot password?</button></div><div class="auth-input-wrap"><span class="auth-input-icon">▣</span><input id="auth-password" type="password" placeholder="Enter your password" required minlength="10" maxlength="128" autocomplete="current-password"><button class="password-toggle" type="button" data-toggle-password="auth-password" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
 <div id="auth-password-confirm-field" class="auth-field hidden"><label for="auth-password-confirm">Confirm password</label><div class="auth-input-wrap"><span class="auth-input-icon">▣</span><input id="auth-password-confirm" type="password" placeholder="Enter password again" minlength="10" maxlength="128" autocomplete="new-password"><button class="password-toggle" type="button" data-toggle-password="auth-password-confirm" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
+<div id="auth-terms-field" class="auth-field auth-terms hidden"><label class="auth-terms-label"><input id="auth-terms" type="checkbox"> <span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a>, <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> and <a href="/acceptable-use" target="_blank" rel="noopener">Acceptable Use Policy</a>.</span></label></div>
 <button id="auth-submit" class="primary-btn full-btn auth-submit" type="submit">Sign in <span>→</span></button><p id="auth-error" class="error-text" role="alert" aria-live="polite"></p><button type="button" class="secondary-btn auth-support-button" data-contact-support>Contact Support</button></form>
 <div id="oauth-options" class="oauth-options">
     <div class="oauth-divider"><span id="oauth-divider-label">OR CONTINUE WITH</span></div>
@@ -76,6 +77,7 @@
         <span class="oauth-provider-icon github-icon">⌘</span>
         <span data-oauth-label="GitHub">Continue with GitHub</span>
     </a>
+    <p class="oauth-terms-note">By continuing with Google or GitHub you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a>, <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> and <a href="/acceptable-use" target="_blank" rel="noopener">Acceptable Use Policy</a>.</p>
 </div>
 <form id="verify-email-form" class="hidden"><h3>Verify your email</h3><p id="verify-email-description" class="muted">Enter the 8-digit confirmation code sent to your email address.</p><label for="verification-code">Confirmation code</label><input id="verification-code" type="text" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" minlength="8" placeholder="12345678" autocomplete="one-time-code" required><button id="verify-email-submit" class="primary-btn full-btn" type="submit">Verify email</button><p id="verify-email-error" class="error-text" role="alert"></p><button type="button" id="resend-verification-code" class="text-link">Resend confirmation code</button><p id="resend-verification-feedback" class="muted"></p><button type="button" class="text-link" data-auth-back>Back to sign in</button></form>
 <form id="forgot-password-form" class="hidden"><h3>Reset your password</h3><p class="muted">Enter your account email. If an account exists, we'll send a reset link.</p><label for="forgot-email">Email address</label><input id="forgot-email" type="email" required autocomplete="email"><button id="forgot-submit" class="primary-btn full-btn" type="submit">Send reset link</button><p id="forgot-error" class="error-text" role="alert"></p><button type="button" class="text-link" data-auth-back>Back to sign in</button></form>
@@ -476,6 +478,7 @@
                             <label>Server name<input id="server-purchase-name" type="text" minlength="3" maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9 _-]{2,47}" placeholder="My application server" required></label>
                             <label>Application type<select id="server-purchase-app"><option value="bot">Bot</option><option value="web">Website</option><option value="api">API</option><option value="other">Other</option></select></label>
                             <label>Runtime<select id="server-purchase-runtime"><option value="node">Node.js</option><option value="python">Python</option></select></label>
+                            <label>Billing period<select id="server-purchase-interval"><option value="monthly">Monthly</option><option value="yearly">Yearly (10% off)</option></select></label>
                             <label class="billing-auto-renew-choice"><input id="server-purchase-auto-renew" type="checkbox"> Enable automatic renewal (optional)</label>
                         </div>
                         <button id="server-purchase-confirm" class="primary-btn" type="button">Create server order</button>
@@ -826,6 +829,22 @@
 
                 <div class="panel owner-section">
                     <div class="owner-heading">
+                        <div><h3>Host Capacity Monitoring</h3><p class="muted">Live host pressure, available resources, running workloads and operation queues. CPU is a load-average estimate, not exact CPU utilization.</p></div>
+                        <button class="secondary-btn" type="button" onclick="loadAdminHostCapacity()">Refresh</button>
+                    </div>
+                    <div class="owner-stat-grid">
+                        <div class="panel owner-stat"><span>CPU pressure</span><strong id="owner-host-cpu">Loading…</strong></div>
+                        <div class="panel owner-stat"><span>Memory</span><strong id="owner-host-memory">Loading…</strong></div>
+                        <div class="panel owner-stat"><span>Storage</span><strong id="owner-host-disk">Loading…</strong></div>
+                        <div class="panel owner-stat"><span>Running servers</span><strong id="owner-host-running">—</strong></div>
+                        <div class="panel owner-stat"><span>Start reservations</span><strong id="owner-host-reservations">—</strong></div>
+                    </div>
+                    <p class="muted" id="owner-host-queues">Loading workload queues…</p>
+                    <p id="owner-host-recommendation" class="billing-instruction-callout" aria-live="polite">Loading host recommendations…</p>
+                </div>
+
+                <div class="panel owner-section">
+                    <div class="owner-heading">
                         <div>
                             <h3>Payment Reconciliation</h3>
                             <p class="muted">Read-only review of bank, crypto and mobile-money orders. This screen cannot approve payments or activate subscriptions.</p>
@@ -1018,59 +1037,20 @@
 
                 <div class="panel help-content" id="help-terms">
                     <span class="eyebrow">PLATFORM RULES</span>
-                    <h2>Terms & Conditions</h2>
-                    <p class="muted">Last updated: November 13, 2026</p>
-
-                    <h3>1. Acceptance of Terms</h3>
-                    <p>By creating an account or using NEXHOST, you agree to follow these terms. If you do not agree, you should stop using the platform.</p>
-
-                    <h3>2. Account Responsibility</h3>
-                    <p>You are responsible for keeping your login credentials secure and for activities performed through your account. Provide accurate account information and do not share access without authorization.</p>
-
-                    <h3>3. Acceptable Use</h3>
-                    <p>You must not use NEXHOST to host malware, conduct unauthorized access, distribute illegal content, send abusive traffic, attack other systems or violate applicable laws.</p>
-
-                    <h3>4. Application Responsibility</h3>
-                    <p>You are responsible for the source code, dependencies, data and behavior of applications you upload or run. You must have the necessary rights to use the files and services included in your applications.</p>
-
-                    <h3>5. Platform Availability</h3>
-                    <p>NEXHOST may experience maintenance, interruptions, failures or changes. Continuous availability is not guaranteed. Keep independent backups of important application files and data.</p>
-
-                    <h3>6. Suspension and Termination</h3>
-                    <p>Accounts or applications may be restricted or suspended when necessary to address abuse, security threats, unlawful activity or violations of these terms, subject to applicable law.</p>
-
-                    <h3>7. Changes to These Terms</h3>
-                    <p>These terms may be updated as NEXHOST develops. Continued use after an update constitutes acceptance where permitted by applicable law.</p>
-
-                    <h3>8. Contact</h3>
-                    <p>Questions about these terms should be directed through the NEXHOST support channel once its contact details are published.</p>
+                    <h2>Terms, Privacy and Acceptable Use</h2>
+                    <p class="muted">Last updated: December 29, 2026</p>
+                    <p>The full documents open as their own pages so you can read, print or share them.</p>
+                    <ul class="help-legal-links">
+                        <li><a href="/terms" target="_blank" rel="noopener">Terms of Service</a>: accounts, free and paid servers, renewal, deletion after 7 days, refunds.</li>
+                        <li><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>: what we keep, who handles it, how long, your choices.</li>
+                        <li><a href="/acceptable-use" target="_blank" rel="noopener">Acceptable Use Policy</a>: what is not allowed and what happens when rules are broken.</li>
+                    </ul>
                 </div>
 
                 <div class="panel help-content" id="help-privacy">
                     <span class="eyebrow">YOUR INFORMATION</span>
                     <h2>Privacy Policy</h2>
-                    <p class="muted">Last updated: November 13, 2026</p>
-
-                    <h3>1. Information We Handle</h3>
-                    <p>NEXHOST handles account information such as email addresses, password hashes, session records, bot information and deployment records to operate the hosting platform.</p>
-
-                    <h3>2. Password Security</h3>
-                    <p>Passwords are stored as cryptographic password hashes rather than plain-text passwords. Authentication sessions use generated tokens.</p>
-
-                    <h3>3. How Information Is Used</h3>
-                    <p>Information is used to authenticate users, manage applications, maintain deployments, provide platform functionality and protect the service.</p>
-
-                    <h3>4. Storage and Protection</h3>
-                    <p>NEXHOST uses database storage and security controls to protect platform information. No method of electronic storage or transmission can be guaranteed completely secure.</p>
-
-                    <h3>5. Data Retention</h3>
-                    <p>Information may be retained for as long as needed to provide the service, maintain security, meet legal obligations or resolve disputes.</p>
-
-                    <h3>6. Your Choices</h3>
-                    <p>Keep your account credentials secure. For questions about access, correction or deletion of account information, contact the platform operator through the support channel once published.</p>
-
-                    <h3>7. Policy Updates</h3>
-                    <p>This policy may change as platform features and legal requirements evolve. Updated versions will be published here.</p>
+                    <p>Read the <a href="/privacy" target="_blank" rel="noopener">full Privacy Policy</a>. In short: we keep what is needed to run your account, servers and payments, we do not sell your data, and you can delete your account.</p>
                 </div>
 
                 <div class="panel help-content" id="help-contact">

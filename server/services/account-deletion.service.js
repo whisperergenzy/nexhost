@@ -3,6 +3,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const storage = require("../../storage/paths");
 const { query, withTransaction } = require("../../database/postgres");
+const { auditAccountDeletion } = require("./account-deletion-audit.service");
 
 async function removeServerSourceArchives(archivePaths) {
     if (!archivePaths.length) return;
@@ -51,7 +52,8 @@ function createAccountDeletionService({
     verifyPassword,
     deleteBot,
     acquireBotLock = botLifecycleLock.acquire,
-    database = { query, withTransaction }
+    database = { query, withTransaction },
+    runDeletionAudit = auditAccountDeletion
 }) {
     if (
         typeof verifyPassword !== "function" ||
@@ -214,6 +216,21 @@ function createAccountDeletionService({
             }
 
             await removeServerSourceArchives(sourceArchives);
+
+            const audit = await runDeletionAudit({
+                userId,
+                botIds: bots.map(bot => bot.id),
+                sourceArchives,
+                database
+            });
+
+            if (!audit.passed) {
+                console.error("[ACCOUNT DELETE AUDIT FAILED]", audit.failures);
+                throw accountError(
+                    "ACCOUNT_DELETE_CLEANUP_FAILED",
+                    "Account deletion was stopped because some hosted resources could not be verified as removed. Contact NEXHOST Support before retrying."
+                );
+            }
         } catch (error) {
             releaseAllBotLocks();
             try {
