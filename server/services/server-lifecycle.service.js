@@ -3,11 +3,11 @@ const notifications = require("./notification.service");
 const manager = require("./process-manager");
 
 // Rules (agreed with the owner):
-//  - When a paid period ends without renewal: 3 days of grace, server keeps running.
+//  - When a paid period ends without renewal: 1 day of grace, server keeps running.
 //  - After grace: the server is stopped. Files and backups are kept 7 days.
 //  - After those 7 days: the server and its files are deleted.
 //  - A customer who cancels is stopped at period end (no grace), same 7 days.
-const GRACE_HOURS = 72;
+const GRACE_HOURS = 24;
 const RETENTION_DAYS = 7;
 const POLL_INTERVAL_MS = 5 * 60 * 1000;
 const REMINDERS = [
@@ -54,14 +54,12 @@ async function expireEndedPeriods(summary) {
                 ? `UPDATE server_subscriptions SET status='cancelled', purge_after = current_period_end + make_interval(days => $2),
                        auto_renew=FALSE, updated_at=CURRENT_TIMESTAMP
                    WHERE id=$1 AND status='active'
-                     AND current_period_end=$3
                      AND current_period_end <= CURRENT_TIMESTAMP RETURNING id`
                 : `UPDATE server_subscriptions SET status='grace_period', grace_period_end = current_period_end + make_interval(hours => $2),
                        updated_at=CURRENT_TIMESTAMP
                    WHERE id=$1 AND status='active'
-                     AND current_period_end=$3
                      AND current_period_end <= CURRENT_TIMESTAMP RETURNING id`,
-            [row.id, cancelled ? RETENTION_DAYS : GRACE_HOURS, row.current_period_end]
+            [row.id, cancelled ? RETENTION_DAYS : GRACE_HOURS]
         );
         if (!moved.rowCount) continue;
         if (cancelled) {
@@ -70,7 +68,7 @@ async function expireEndedPeriods(summary) {
             await notify(row, "Server stopped", `${row.server_name} was cancelled and has stopped. Its files are kept for ${RETENTION_DAYS} days; renew to keep it.`);
         } else {
             summary.graced += 1;
-            await notify(row, "Renew your server within 3 days", `${row.server_name} has expired. It keeps running for ${GRACE_HOURS} hours, then stops. Renew now to avoid downtime.`);
+            await notify(row, "Renew your server today", `${row.server_name} has expired. It keeps running for ${GRACE_HOURS} hours, then stops. Renew now to avoid downtime.`);
         }
     }
 }
@@ -84,9 +82,8 @@ async function suspendEndedGrace(summary) {
             `UPDATE server_subscriptions SET status='suspended',
                  purge_after = grace_period_end + make_interval(days => $2), updated_at=CURRENT_TIMESTAMP
              WHERE id=$1 AND status IN ('grace_period','past_due')
-               AND grace_period_end=$3
                AND grace_period_end <= CURRENT_TIMESTAMP RETURNING id`,
-            [row.id, RETENTION_DAYS, row.grace_period_end]
+            [row.id, RETENTION_DAYS]
         );
         if (!moved.rowCount) continue;
         summary.suspended += 1;
