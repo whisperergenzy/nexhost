@@ -233,6 +233,12 @@ async function reserveBotStart(botId, ownerId) {
                 );
             }
         }
+        const hostCapacity = require("./host-capacity.service");
+        const runtimeLimits = await getRuntimeResourceLimits(ownerId, botId);
+        await hostCapacity.assertCanStart({
+            memoryLimit: runtimeLimits.memoryLimit,
+            cpuLimit: runtimeLimits.cpuLimit
+        });
         const platformCount = await client.query("SELECT COUNT(*)::integer AS total FROM bot_runtime_reservations");
         if (platformCount.rows[0].total >= limits.runningPlatform) {
             throw quotaError("BOT_RUNNING_PLATFORM_LIMIT", "The platform has reached its running-server capacity. Please try again later.");

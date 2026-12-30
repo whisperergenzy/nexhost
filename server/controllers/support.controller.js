@@ -371,6 +371,19 @@ async function grantEmailAccess(req,res){
  }catch(e){console.error("[OWNER GRANT EMAIL ACCESS]",e.message);return res.status(500).json({success:false,message:"Unable to grant access to this email address."});}
 }
 
+async function getHostCapacity(req, res) {
+    if (req.user.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Not found." });
+    }
+    try {
+        const capacity = await require("../services/host-capacity.service").getAdminOverview();
+        return res.json({ success: true, capacity });
+    } catch (error) {
+        console.error("[OWNER HOST CAPACITY]", error.message);
+        return res.status(503).json({ success: false, message: "Host capacity metrics are temporarily unavailable." });
+    }
+}
+
 async function getOwnerDashboard(req, res) {
     try {
         if (req.user.role !== "admin") {
@@ -447,6 +460,7 @@ module.exports = {
     replyTicket,
     updateTicketStatus,
     getOwnerDashboard,
+    getHostCapacity,
     banCustomer,
     unbanCustomer,
     deleteCustomer,
