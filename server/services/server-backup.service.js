@@ -2,9 +2,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
-const { query, withTransaction } = require("../../database/postgres");
+const { query } = require("../../database/postgres");
 const storage = require("../../storage/paths");
-const manager = require("./process-manager");
 
 const BACKUP_ROOT = path.join(storage.root, "backups");
 const KEEP_BACKUPS = 3;

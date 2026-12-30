@@ -10,7 +10,6 @@ const POLL_INTERVAL = 60000;
 const LOOKBACK_DAYS = 30;
 
 let running = false;
-let timer = null;
 let activeClient = null;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));

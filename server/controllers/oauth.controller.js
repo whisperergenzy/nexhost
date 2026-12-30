@@ -1,5 +1,5 @@
 const crypto = require("node:crypto");
-const { query, withTransaction } = require("../../database/postgres");
+const { withTransaction } = require("../../database/postgres");
 const { hashPassword, createSession } = require("../services/auth.service");
 
 const COOKIE_NAME = "nexhost_oauth_state";

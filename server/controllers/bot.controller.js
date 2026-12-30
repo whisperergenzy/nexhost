@@ -1,6 +1,4 @@
 const crypto = require("node:crypto");
-const fs = require("node:fs");
-const path = require("node:path");
 const storage = require("../../storage/paths");
 const { query } = require("../../database/postgres");
 const botConfigService = require("../services/bot-config.service");

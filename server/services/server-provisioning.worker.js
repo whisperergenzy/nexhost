@@ -14,14 +14,6 @@ const STALE_JOB_MS = 15 * 60 * 1000;
 let timer = null;
 let busy = false;
 
-async function recordEvent(serverId, jobId, phase, message, level = "info", progress = null) {
-    await query(`
-        INSERT INTO server_installation_events
-            (server_id, job_id, phase, message, level, progress)
-        VALUES ($1, $2, $3, $4, $5, $6)
-    `, [serverId, jobId, phase, String(message).slice(0, 2000), level, progress]);
-}
-
 async function setPhase(serverId, jobId, status, progress, message) {
     await withTransaction(async client => {
         const updated = await client.query(`
