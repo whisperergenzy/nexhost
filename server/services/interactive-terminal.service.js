@@ -33,6 +33,8 @@ function reject(socket, status, message) {
 
 function attachInteractiveTerminal(server) {
     server.on("upgrade", (req, socket) => {
+        // Public application hostnames are handled by the ingress proxy.
+        if (require("./ingress.service").isAppHost(req.headers.host)) return;
         let url;
         try {
             url = new URL(req.url, "http://localhost");

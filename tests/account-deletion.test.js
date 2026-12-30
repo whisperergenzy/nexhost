@@ -112,6 +112,7 @@ function fixture(options = {}) {
     const removed = [];
     const service = createAccountDeletionService({
         database,
+        runDeletionAudit: async () => ({ passed: true, failures: [] }),
         verifyPassword: async (password, hash) =>
             password === "correct-password" && hash === "hash-1",
         acquireBotLock: botId => options.busyBot === botId ? null : () => {},

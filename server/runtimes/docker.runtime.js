@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { query } = require("../../database/postgres");
 const botConfigService = require("../services/bot-config.service");
+const ingressService = require("../services/ingress.service");
 
 const storage = require("../../storage/paths");
 const BOTS_DIR = storage.bots;
@@ -368,6 +369,7 @@ async function startBotInternal(botId, ownerId) {
 
     const { botDir, entryFile } = resolveBotEntry(bot);
     const runtimeConfig = await botConfigService.getRuntimeConfig(botId);
+    const publish = await ingressService.preparePublish(botId);
 
     if (!["node", "python"].includes(bot.runtime)) {
         throw new Error("Unsupported application runtime. Choose Node.js or Python.");
@@ -428,6 +430,7 @@ async function startBotInternal(botId, ownerId) {
             ...Object.entries(runtimeConfig.environment).flatMap(
                 ([key, value]) => ["--env", `${key}=${value}`]
             ),
+            ...ingressService.dockerPublishArgs(publish),
             runtimeImage,
             ...runtimeCommand
         ], { timeout: 120000 });

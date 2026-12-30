@@ -216,6 +216,17 @@ async function pollMailbox() {
         logger: false
     });
 
+    // ImapFlow emits socket and protocol failures through EventEmitter.
+    // Always handle this event so transient network errors cannot crash Node.js.
+    // pollMailbox() will still reject/finish through its awaited operations and
+    // pollLoop() will log the failure and retry on the next polling cycle.
+    client.on("error", error => {
+        console.error(
+            "[SUPPORT IMAP] Connection error:",
+            error?.message || String(error)
+        );
+    });
+
     activeClient = client;
 
     try {

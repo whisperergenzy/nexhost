@@ -10,6 +10,7 @@ const botDeletionService = require("../services/bot-deletion.service");
 const botConfigService = require("../services/bot-config.service");
 const github = require("../services/github-import.service");
 const dependencyInstaller = require("../services/dependency-installer.service");
+const ingress = require("../services/ingress.service");
 const { createNotification } = require("../services/notification.service");
 
 const APPLICATION_TYPES = new Set(["bot", "web", "api", "other"]);
@@ -412,6 +413,44 @@ async function restartServer(req, res) {
 
 
 
+async function getIngress(req, res) {
+    try {
+        const row = await ingress.getForOwner(req.params.id, req.user.id);
+        if (!row) return res.status(404).json({ success: false, message: "Server not found." });
+        return res.json({ success: true, ingress: ingress.describe(row) });
+    } catch (error) {
+        console.error("[INGRESS GET]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load the web address settings." });
+    }
+}
+
+async function updateIngress(req, res) {
+    try {
+        const body = req.body || {};
+        const changes = {};
+        if (body.appPort !== undefined) changes.appPort = body.appPort;
+        if (body.publicEnabled !== undefined) {
+            if (typeof body.publicEnabled !== "boolean") return res.status(400).json({ success: false, message: "publicEnabled must be true or false." });
+            changes.publicEnabled = body.publicEnabled;
+        }
+        const row = await ingress.update(req.params.id, req.user.id, changes);
+        if (!row) return res.status(404).json({ success: false, message: "Server not found." });
+        const info = ingress.describe(row);
+        return res.json({
+            success: true,
+            ingress: info,
+            restartRequired: row.bot_status === "running" && changes.appPort !== undefined,
+            message: row.bot_status === "running" && changes.appPort !== undefined
+                ? "Saved. Restart the server to apply the new port."
+                : "Saved."
+        });
+    } catch (error) {
+        if (error.status === 400) return res.status(400).json({ success: false, message: error.message });
+        console.error("[INGRESS UPDATE]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to save the web address settings." });
+    }
+}
+
 async function retryServer(req, res) {
     try {
         const result = await provisioning.retryServer(req.params.id, req.user.id);
@@ -526,4 +565,56 @@ async function deleteServer(req, res) {
     }
 }
 
-module.exports = { createServer, listServers, listActivity, listUptime, getServer, getInstallation, connectGitHubSource, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer, renameServer };
+function backupFailure(res, error, label) {
+    const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+    if (status >= 500) console.error(label, error.message);
+    return res.status(status).json({ success: false, code: error.code, message: status >= 500 ? "The backup request failed." : error.message });
+}
+
+async function listBackups(req, res) {
+    try { return res.json({ success: true, ...(await require("../services/server-backup.service").listBackups(req.params.id, req.user.id)) }); }
+    catch (error) { return backupFailure(res, error, "[BACKUPS LIST]"); }
+}
+async function createBackup(req, res) {
+    try { return res.status(201).json({ success: true, backup: await require("../services/server-backup.service").createBackup(req.params.id, req.user.id, "manual") }); }
+    catch (error) { return backupFailure(res, error, "[BACKUP CREATE]"); }
+}
+async function downloadBackup(req, res) {
+    try {
+        const file = await require("../services/server-backup.service").getBackupFile(req.params.id, req.user.id, req.params.backupId);
+        return res.download(file.filePath, file.downloadName);
+    } catch (error) { return backupFailure(res, error, "[BACKUP DOWNLOAD]"); }
+}
+async function restoreBackup(req, res) {
+    try { await require("../services/server-backup.service").restoreBackup(req.params.id, req.user.id, req.params.backupId); return res.json({ success: true, message: "Backup restored." }); }
+    catch (error) { return backupFailure(res, error, "[BACKUP RESTORE]"); }
+}
+async function deleteBackup(req, res) {
+    try { await require("../services/server-backup.service").deleteBackup(req.params.id, req.user.id, req.params.backupId); return res.json({ success: true }); }
+    catch (error) { return backupFailure(res, error, "[BACKUP DELETE]"); }
+}
+
+
+module.exports = {
+    getIngress,
+    updateIngress,
+    listBackups,
+    createBackup,
+    downloadBackup,
+    restoreBackup,
+    deleteBackup,
+    createServer,
+    listServers,
+    listActivity,
+    listUptime,
+    getServer,
+    getInstallation,
+    connectGitHubSource,
+    uploadSource,
+    startServer,
+    stopServer,
+    restartServer,
+    deleteServer,
+    retryServer,
+    renameServer
+};

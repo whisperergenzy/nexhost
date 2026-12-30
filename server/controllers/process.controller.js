@@ -4,6 +4,7 @@ const path = require("node:path");
 const storage = require("../../storage/paths");
 const { query } = require("../../database/postgres");
 const { createNotification } = require("../services/notification.service");
+const workloadScheduler = require("../services/workload-scheduler.service");
 
 function handleError(res, error) {
     const status = error.message === "Bot not found."
@@ -12,7 +13,7 @@ function handleError(res, error) {
             ? 409
             : error.code === "BOT_TERMINAL_BUSY"
                 ? 429
-                : error.code === "BOT_RUNNING_PLATFORM_LIMIT"
+                : ["BOT_RUNNING_PLATFORM_LIMIT", "HOST_CAPACITY_EXHAUSTED"].includes(error.code)
             ? 503
             : error.code === "BOT_RUNNING_ACCOUNT_LIMIT"
                 ? 429
@@ -89,7 +90,7 @@ async function queueLifecycleOperation(req, res, action) {
     const transitionalStatus = action === "restart" ? "restarting" : action === "stop" ? "stopping" : "starting";
     await recordConsoleEvent(botId, transitionalStatus, action === "start" ? "Start requested by user." : action === "stop" ? "Stop requested by user." : "Restart requested by user.");
 
-    const operation = (async () => {
+    const operation = workloadScheduler.run(action, async () => {
         let dependencyOutput = "";
         let dependencyOutputCount = 0;
         let dependencyOutputQueue = Promise.resolve();
@@ -153,7 +154,7 @@ async function queueLifecycleOperation(req, res, action) {
         } finally {
             lifecycleOperations.delete(botId);
         }
-    })();
+    });
 
     lifecycleOperations.set(botId, { status: transitionalStatus, promise: operation });
     return res.status(202).json({

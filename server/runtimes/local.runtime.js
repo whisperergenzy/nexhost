@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { query } = require("../../database/postgres");
 const botConfigService = require("../services/bot-config.service");
+const ingressService = require("../services/ingress.service");
 
 const storage = require("../../storage/paths");
 const BOTS_DIR = storage.bots;
@@ -201,6 +202,7 @@ async function startBotInternal(botId, ownerId) {
     let child;
 
     const runtimeConfig = await botConfigService.getRuntimeConfig(botId);
+    const publish = await ingressService.preparePublish(botId).catch(() => null);
 
     try {
         const pythonExecutable = path.join(botDir, ".venv", "bin", "python");
@@ -226,7 +228,9 @@ async function startBotInternal(botId, ownerId) {
                     TMPDIR: botTmp,
                     NODE_ENV: "production",
                     PYTHONUNBUFFERED: "1",
-                    ...runtimeConfig.environment
+                    ...runtimeConfig.environment,
+                    // The process binds the published host port directly (no container).
+                    ...(publish ? { PORT: String(publish.hostPort) } : {})
                 }
             }
         );
