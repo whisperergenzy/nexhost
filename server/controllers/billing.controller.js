@@ -102,7 +102,8 @@ async function createServerOrder(req, res) {
             countryCode: body.countryCode,
             currency: body.currency,
             idempotencyKey: body.idempotencyKey,
-            autoRenew: body.autoRenew === true
+            autoRenew: body.autoRenew === true,
+            billingInterval: body.interval || "monthly"
         });
         return res.status(202).json({
             success: true,
@@ -365,4 +366,40 @@ async function requestRefund(req, res) {
     }
 }
 
-module.exports = { listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };
+function sendBillingError(res, error, label) {
+    const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+    if (status >= 500) console.error(label, error.message);
+    return res.status(status).json({ success: false, message: status >= 500 ? "Unable to create your order." : error.message });
+}
+
+const FOLLOW_UP_CHECKOUT = {
+    available: false,
+    livePaymentsEnabled: false,
+    message: "Your order is recorded. It takes effect only after a payment provider verifies settlement."
+};
+
+async function createServerRenewalOrder(req, res) {
+    try {
+        const body = req.body || {};
+        const result = await billing.createServerRenewalOrder({
+            ownerId: req.user.id, serverId: req.params.serverId, interval: body.interval || "monthly",
+            paymentMethod: body.paymentMethod, countryCode: body.countryCode, currency: body.currency,
+            idempotencyKey: body.idempotencyKey
+        });
+        return res.status(202).json({ success: true, order: result.order, reused: result.reused, checkout: FOLLOW_UP_CHECKOUT });
+    } catch (error) { return sendBillingError(res, error, "[SERVER RENEWAL ORDER]"); }
+}
+
+async function createServerUpgradeOrder(req, res) {
+    try {
+        const body = req.body || {};
+        const result = await billing.createServerUpgradeOrder({
+            ownerId: req.user.id, serverId: req.params.serverId, targetProductId: body.productId,
+            paymentMethod: body.paymentMethod, countryCode: body.countryCode, currency: body.currency,
+            idempotencyKey: body.idempotencyKey
+        });
+        return res.status(202).json({ success: true, order: result.order, reused: result.reused, checkout: FOLLOW_UP_CHECKOUT });
+    } catch (error) { return sendBillingError(res, error, "[SERVER UPGRADE ORDER]"); }
+}
+
+module.exports = { createServerRenewalOrder, createServerUpgradeOrder, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };

@@ -118,8 +118,8 @@
           </div>`;
     }
 
-    function toggle(name, label, hint, checked) {
-        return `<label class="git-toggle"><input type="checkbox" name="${name}" ${checked ? "checked" : ""}>
+    function toggle(name, label, hint, checked, disabled = false) {
+        return `<label class="git-toggle${disabled ? " is-disabled" : ""}"><input type="checkbox" name="${name}" ${checked && !disabled ? "checked" : ""} ${disabled ? "disabled" : ""}>
           <span class="git-switch" aria-hidden="true"></span>
           <span class="git-toggle-text"><strong>${label}</strong><small>${hint}</small></span></label>`;
     }
@@ -138,12 +138,11 @@
                 <input id="git-folder" name="folder" value="${esc(s.folder)}" maxlength="200" autocomplete="off" spellcheck="false" placeholder="/">
                 <small class="muted"><code>/</code> deploys the whole repository. A subfolder deploys only its files, placed at the server root.</small></div>
               ${toggle("autoDeploy", "Deploy on every push", "Automatically deploy verified pushes to the branch above.", s.autoDeploy)}
-              ${toggle("showOnGitHub", "Show deployments on GitHub", "Publish deployment status and a <code>nexhost/deploy</code> commit status. Needs a token with deployment write access.", s.showOnGitHub)}
+              ${o.tokenConfigured
+                ? toggle("showOnGitHub", "Show deployments on GitHub", "Publish deployment status and a <code>nexhost/deploy</code> commit status. Uses the token saved when the repository was connected; it needs deployment write access.", s.showOnGitHub)
+                : toggle("showOnGitHub", "Show deployments on GitHub", "Not available: this repository was connected without an access token. Publishing deployment status needs a token with deployment write access, so connect the repository with one to use this.", false, true)}
               ${toggle("restartAfterDeploy", "Restart after deploying", "Restart a running server after a successful deployment. When off, a running server is left alone.", s.restartAfterDeploy)}
               ${toggle("startIfOffline", "Start if offline", "Start the server after a successful deployment if it was offline.", s.startIfOffline)}
-              <div class="git-field"><label for="git-token">Replace GitHub access token <span class="muted">(optional)</span></label>
-                <input id="git-token" name="githubToken" type="password" autocomplete="new-password" maxlength="500" placeholder="${o.tokenConfigured ? "A token is saved — leave blank to keep it" : "No token saved (public repositories only)"}">
-                <small class="muted">Tokens are encrypted and never shown again.</small></div>
               <div class="git-settings-actions">
                 <button class="primary-btn" type="submit" ${state.busyAction === "settings" ? "disabled" : ""}>${state.busyAction === "settings" ? "Saving…" : "Save settings"}</button>
                 <button class="secondary-btn" type="button" data-git-action="toggle-settings">Close</button>
@@ -321,8 +320,6 @@
             restartAfterDeploy: form.elements.restartAfterDeploy.checked,
             startIfOffline: form.elements.startIfOffline.checked
         };
-        const token = String(data.get("githubToken") || "").trim();
-        if (token) body.githubToken = token;
 
         state.busyAction = "settings";
         render();

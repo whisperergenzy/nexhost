@@ -52,3 +52,6 @@ storage/*.pid
 storage/test-*.zip
 
 /storage/config-encryption.key
+
+# Generated dependency installer state
+storage/dependency-state/

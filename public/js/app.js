@@ -301,6 +301,7 @@ function setAuthMode(mode) {
     $("#auth-title").textContent = registering ? "Create your account" : "Welcome back";
     $("#auth-subtitle").textContent = registering ? "Set up your NEXHOST workspace in a few steps." : "Sign in to continue to your workspace.";
     $("#auth-username-field").classList.toggle("hidden", !registering);
+    $("#auth-terms-field").classList.toggle("hidden", !registering);
     $("#auth-password-confirm-field").classList.toggle("hidden", !registering);
     $("#auth-email-label").textContent = registering ? "Email address" : "Email or username";
     $("#auth-email").placeholder = registering ? "you@example.com" : "you@example.com or username";
@@ -333,13 +334,17 @@ async function submitAuth(event) {
         $("#auth-error").textContent = "The passwords do not match.";
         return;
     }
+    if (authMode === "register" && !$("#auth-terms").checked) {
+        $("#auth-error").textContent = "Please accept the Terms, Privacy Policy and Acceptable Use Policy to create an account.";
+        return;
+    }
 
     $("#auth-submit").disabled = true;
     $("#auth-error").textContent = "";
 
     try {
         const payload = authMode === "register"
-            ? { username, email: identifier, password }
+            ? { username, email: identifier, password, acceptTerms: $("#auth-terms").checked }
             : { identifier, password };
         const result = await api(`/auth/${authMode}`, {
             method: "POST",
@@ -669,7 +674,7 @@ function loadSavedSettings() {
             const parsed = JSON.parse(stored);
 
             savedSettings = {
-                theme: parsed.theme === "light" ? "light" : "dark",
+                theme: ["light", "system"].includes(parsed.theme) ? parsed.theme : "dark",
                 resources: parsed.resources !== false,
                 hostingHealth: parsed.hostingHealth !== false,
                 resourceHistory: parsed.resourceHistory !== false,
@@ -690,9 +695,24 @@ function loadSavedSettings() {
     applySettings();
 }
 
+const systemThemeQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
+
+function effectiveTheme(choice) {
+    if (choice === "system") return systemThemeQuery && systemThemeQuery.matches ? "light" : "dark";
+    return choice === "light" ? "light" : "dark";
+}
+
+const followSystemTheme = () => { if (currentSettings && currentSettings.theme === "system") applySettings(); };
+if (systemThemeQuery) {
+    if (systemThemeQuery.addEventListener) systemThemeQuery.addEventListener("change", followSystemTheme);
+    else if (systemThemeQuery.addListener) systemThemeQuery.addListener(followSystemTheme);
+}
+
 function applySettings() {
-    document.documentElement.dataset.theme = currentSettings.theme;
-    document.documentElement.style.colorScheme = currentSettings.theme;
+    const theme = effectiveTheme(currentSettings.theme);
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f4f7fb" : "#0b0f14");
     document.body.classList.toggle("compact-dashboard", currentSettings.compactLayout);
     document.documentElement.classList.toggle("reduce-motion", currentSettings.reducedMotion);
     // Falling petals are decorative motion, so "Reduce Animations" switches them off too.
@@ -988,7 +1008,7 @@ function switchView(view, options = {}) {
         notifications: "Notifications",
         bots: "My Servers",
         deployments: "Deployments",
-        "server-hosting": "Server Hosting",
+        "server-hosting": "Create a Server",
         vps: "VPS Hosting",
         databases: "Managed Databases",
         storage: "Cloud Storage",
@@ -1391,7 +1411,6 @@ async function loadDashboardExtras() {
 }
 
 
-let billingPlans = [];
 let billingOrders = [];
 let billingSubscription = null;
 let selectedBillingOrder = null;
@@ -1447,7 +1466,22 @@ function renderServerSubscriptions() {
     target.innerHTML = billingServerSubscriptions.map(subscription => {
         const end = subscription.current_period_end ? new Date(subscription.current_period_end).toLocaleDateString() : "—";
         const renewal = subscription.auto_renew ? "Automatic renewal on" : "Automatic renewal off";
-        return '<article class="billing-server-subscription-row"><div><strong>' + escapeHTML(subscription.server_name || "Server") + '</strong><p class="muted">' + escapeHTML(subscription.product_name || subscription.product_id) + ' · ' + escapeHTML(billingMoney(subscription.amount_minor, subscription.currency)) + ' · ' + escapeHTML(subscription.status) + '</p><p class="muted">Paid through ' + escapeHTML(end) + ' · ' + renewal + (subscription.cancel_at_period_end ? ' · Cancels at period end' : '') + '</p></div><label class="billing-renew-toggle"><input type="checkbox" data-server-auto-renew="' + escapeHTML(subscription.server_id) + '"' + (subscription.auto_renew ? ' checked' : '') + '> Auto-renew</label></article>';
+        const sid = escapeHTML(subscription.server_id);
+        const lapsed = ["grace_period", "past_due", "suspended", "cancelled"].includes(subscription.status);
+        const purge = subscription.purge_after ? new Date(subscription.purge_after).toLocaleDateString() : "";
+        const graceEnd = subscription.grace_period_end ? new Date(subscription.grace_period_end).toLocaleString() : "";
+        let notice = "";
+        if (subscription.status === "grace_period" || subscription.status === "past_due") notice = "Expired. It keeps running until " + graceEnd + ", then stops. Renew now.";
+        else if (subscription.status === "suspended" || subscription.status === "cancelled") notice = "Stopped. Files and backups are kept until " + (purge || "7 days after it stopped") + ", then deleted. Renew to restore it.";
+        const current = billingServerProducts.find(item => item.id === subscription.product_id);
+        const upgrades = subscription.status === "active" && current
+            ? billingServerProducts.filter(item => item.currency === subscription.currency && Number(item.amount_minor) > Number(current.amount_minor) && Number(item.memory_mb) >= Number(current.memory_mb))
+            : [];
+        const yearly = subscription.billing_interval === "yearly";
+        const upgradeMarkup = upgrades.length
+            ? '<div class="billing-server-upgrade"><select data-upgrade-product="' + sid + '" aria-label="Upgrade to">' + upgrades.map(item => '<option value="' + escapeHTML(item.id) + '">' + escapeHTML(item.name) + '</option>').join("") + '</select><button class="secondary-btn" type="button" data-server-upgrade="' + sid + '">Upgrade (pay the difference)</button></div>'
+            : "";
+        return '<article class="billing-server-subscription-row"><div><strong>' + escapeHTML(subscription.server_name || "Server") + '</strong><p class="muted">' + escapeHTML(subscription.product_name || subscription.product_id) + ' · ' + escapeHTML(billingMoney(subscription.amount_minor, subscription.currency)) + (yearly ? ' / year' : ' / month') + ' · ' + escapeHTML(subscription.status) + '</p><p class="muted">Paid through ' + escapeHTML(end) + ' · ' + renewal + (subscription.cancel_at_period_end ? ' · Cancels at period end' : '') + '</p>' + (notice ? '<p class="billing-server-lapse-note' + (lapsed ? '' : ' hidden') + '">' + escapeHTML(notice) + '</p>' : '') + '<div class="billing-server-renew-actions"><button class="primary-btn" type="button" data-server-renew="' + sid + '" data-interval="monthly">Renew 1 month</button><button class="secondary-btn" type="button" data-server-renew="' + sid + '" data-interval="yearly">Renew 1 year (10% off)</button></div>' + upgradeMarkup + '</div><label class="billing-renew-toggle"><input type="checkbox" data-server-auto-renew="' + sid + '"' + (subscription.auto_renew ? ' checked' : '') + '> Auto-renew</label></article>';
     }).join("");
 }
 
@@ -1499,6 +1533,7 @@ async function createServerPurchase(productId) {
     const runtime = $("#server-purchase-runtime")?.value || "node";
     const selection = serverPurchaseSelection();
     const autoRenew = $("#server-purchase-auto-renew")?.checked === true;
+    const interval = $("#server-purchase-interval")?.value === "yearly" ? "yearly" : "monthly";
     if (!product) return;
     if (!/^[A-Za-z0-9][A-Za-z0-9 _-]{2,47}$/.test(name)) {
         notify("Enter a server name between 3 and 48 characters. Use letters, numbers, spaces, underscores or hyphens.", "error");
@@ -1509,7 +1544,7 @@ async function createServerPurchase(productId) {
         notify("Enter a valid two-letter country code.", "error");
         return;
     }
-    const payload = { productId, serverName: name, applicationType, runtime, paymentMethod: selection.method, countryCode: selection.country, currency: selection.currency, autoRenew };
+    const payload = { productId, serverName: name, applicationType, runtime, paymentMethod: selection.method, countryCode: selection.country, currency: selection.currency, autoRenew, interval };
     const signature = JSON.stringify(payload);
     const idempotencyKey = serverPurchaseKey(signature);
     serverPurchaseBusy = true;
@@ -1521,7 +1556,7 @@ async function createServerPurchase(productId) {
         const order = result.order || {};
         const panel = $("#billing-server-order-result");
         if (panel) {
-            panel.innerHTML = '<strong>Server order recorded — payment is not available yet.</strong><p>Order reference: <code>' + escapeHTML(order.id || "unavailable") + '</code></p><p>Server: ' + escapeHTML(order.plan_name || product.name) + ' · ' + escapeHTML(billingMoney(order.amount_minor, order.currency)) + '</p><p>Payment status: Pending — no payment was taken.</p><p>' + escapeHTML(result.checkout?.message || "The server will be provisioned only after verified payment settlement.") + '</p><button id="server-purchase-another" class="primary-btn" type="button">Choose another server</button>';
+            panel.innerHTML = '<strong>Server order recorded — payment is not available yet.</strong><p>Order reference: <code>' + escapeHTML(order.id || "unavailable") + '</code></p><p>Server: ' + escapeHTML(order.plan_name || product.name) + ' · ' + escapeHTML(billingMoney(order.amount_minor, order.currency)) + '</p><p>Payment status: Pending — no payment was taken.</p><p>' + escapeHTML(result.checkout?.message || "The server will be provisioned only after verified payment settlement.") + '</p><div class="billing-heading-actions"><button class="secondary-btn" type="button" data-view="billing">View in Billing</button><button id="server-purchase-another" class="primary-btn" type="button">Choose another server</button></div>';
             panel.classList.remove("hidden");
         }
         $("#server-purchase-config")?.classList.add("hidden");
@@ -1539,6 +1574,60 @@ async function createServerPurchase(productId) {
         if (confirm) { confirm.disabled = false; confirm.textContent = "Create server order"; }
         renderServerProducts();
     }
+}
+
+async function createFollowUpOrder(serverId, kind, extra, button) {
+    const selection = serverPurchaseSelection();
+    if (!/^[A-Z]{2}$/.test(selection.country)) { notify("Enter a valid two-letter country code.", "error"); return; }
+    const subscription = billingServerSubscriptions.find(item => item.server_id === serverId);
+    const currency = kind === "upgrade-orders" && subscription ? subscription.currency : selection.currency;
+    if (button) button.disabled = true;
+    try {
+        const body = { ...extra, paymentMethod: selection.method, countryCode: selection.country, currency, idempotencyKey: "fu-" + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)) };
+        const result = await api("/billing/servers/" + encodeURIComponent(serverId) + "/" + kind, { method: "POST", body });
+        const order = result.order || {};
+        notify("Order recorded for " + billingMoney(order.amount_minor, order.currency) + ". Reference " + (order.id || "unavailable") + ". No payment was taken; it applies only after a provider verifies payment.");
+    } catch (error) {
+        notify(error.message || "Unable to create the order.", "error");
+    } finally {
+        if (button) button.disabled = false;
+    }
+}
+
+function backupSize(bytes) { return formatUsageBytes(Number(bytes) || 0); }
+
+async function loadBackupsPanel(botId, notice = "") {
+    const panel = $("#server-backups-panel");
+    if (!panel) return;
+    let data;
+    try { data = await api("/servers/" + encodeURIComponent(botId) + "/backups"); }
+    catch (error) { if (activeBotId === botId) panel.innerHTML = '<div class="server-overview-section-heading"><h3>Backups</h3></div><p class="muted">Backups are unavailable right now.</p>'; return; }
+    if (activeBotId !== botId || !$("#server-backups-panel")) return;
+    const heading = '<div class="server-overview-section-heading"><h3>Backups</h3><span class="muted">Last ' + data.keep + ' are kept</span></div>';
+    const rows = (data.backups || []).map(item => '<li class="backup-row"><div><strong>' + escapeHTML(new Date(item.created_at).toLocaleString()) + '</strong><span class="muted"> · ' + (item.kind === "automatic" ? "Automatic" : "Manual") + ' · ' + escapeHTML(backupSize(item.size_bytes)) + '</span></div><div class="backup-actions"><button class="small-btn" type="button" data-backup-download="' + escapeHTML(item.id) + '">Download</button>' + (data.paid ? '<button class="small-btn" type="button" data-backup-restore="' + escapeHTML(item.id) + '">Restore</button>' : '') + '<button class="small-btn danger" type="button" data-backup-delete="' + escapeHTML(item.id) + '">Delete</button></div></li>').join("");
+    if (!data.paid && !rows) {
+        panel.innerHTML = heading + '<p class="muted">Backups come with paid servers: a daily automatic backup plus a Back up now button. Upgrade this server to use them.</p>';
+        return;
+    }
+    panel.innerHTML = heading + (data.paid ? '<div class="server-overview-actions"><button class="secondary-btn" type="button" data-backup-create="' + escapeHTML(botId) + '">Back up now</button></div>' : '<p class="muted">This server is not currently paid, so new backups are paused. You can still download the ones below.</p>') + (rows ? '<ul class="backup-list">' + rows + '</ul>' : '<p class="muted">No backups yet. A daily one is made automatically.</p>') + '<p class="backup-message muted" role="status">' + escapeHTML(notice) + '</p>';
+}
+
+async function backupAction(button, work, doneMessage) {
+    const botId = activeBotId;
+    button.disabled = true;
+    try { await work(botId); await loadBackupsPanel(botId, doneMessage); }
+    catch (error) { await loadBackupsPanel(botId, error.message || "That did not work."); }
+}
+
+async function downloadBackup(botId, backupId) {
+    const response = await fetch(API + "/servers/" + encodeURIComponent(botId) + "/backups/" + encodeURIComponent(backupId) + "/download", { headers: { Authorization: "Bearer " + token } });
+    if (!response.ok) throw new Error("The backup could not be downloaded.");
+    const blob = await response.blob();
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "backup-" + backupId.slice(0, 8) + ".tar.gz";
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 }
 
 async function updateServerAutoRenew(serverId, enabled, checkbox) {
@@ -1619,42 +1708,6 @@ function renderBilling() {
         subscriptionStatus.className = "billing-status-pill " + (billingSubscription?.status || "inactive");
     }
 
-    const plansTarget = $("#billing-plan-list");
-    if (plansTarget) {
-        if (!billingPlans.length) {
-            plansTarget.innerHTML = '<div class="panel billing-empty"><strong>No plans are published yet.</strong><p class="muted">NEXHOST administrators can publish plans when pricing and limits are finalized.</p></div>';
-        } else {
-            plansTarget.innerHTML = billingPlans.map(plan => {
-                const isFree = plan.billing_interval === "free" || Number(plan.amount_minor) === 0;
-                const cpuLimit = Number(plan.features?.cpu_limit);
-                const memoryLimit = Number(plan.features?.memory_limit_mb);
-                const features = [
-                    Number(plan.server_limit) + " total server(s)",
-                    Number(plan.running_server_limit) + " running server(s)"
-                ];
-                if (Number.isFinite(cpuLimit) && cpuLimit > 0) features.push(cpuLimit + " vCPU per server");
-                if (Number.isFinite(memoryLimit) && memoryLimit > 0) features.push(formatUsageBytes(memoryLimit * 1024 * 1024) + " RAM per server");
-                if (Number(plan.storage_limit_bytes) > 0) features.push(formatUsageBytes(Number(plan.storage_limit_bytes)) + " account storage");
-                const paymentComingSoon = !isFree && plan.features?.payment_coming_soon === true;
-                return `
-                    <article class="panel billing-plan-card">
-                        <span class="eyebrow">${isFree ? "TESTING TIER" : "PREMIUM HOSTING"}</span>
-                        <h3>${escapeHTML(plan.name)}</h3>
-                        <p class="muted">${escapeHTML(plan.description || "")}</p>
-                        <strong class="billing-plan-price">${isFree ? "Free" : escapeHTML(billingMoney(plan.amount_minor, plan.currency))}</strong>
-                        <span class="billing-plan-interval">${escapeHTML(plan.billing_interval === "one_time" ? "one-time" : plan.billing_interval)}</span>
-                        <ul>${features.map(feature => "<li>" + escapeHTML(feature) + "</li>").join("")}</ul>
-                        ${isFree
-                            ? '<button class="secondary-btn" type="button" disabled>Free testing tier</button>'
-                            : paymentComingSoon
-                                ? '<button class="secondary-btn" type="button" disabled>Payments and provisioning coming soon</button>'
-                                : '<button class="primary-btn" type="button" data-billing-order="' + escapeHTML(plan.id) + '">Create payment order</button>'}
-                    </article>
-                `;
-            }).join("");
-        }
-    }
-
     const ordersTarget = $("#billing-order-list");
     if (ordersTarget) {
         if (!billingOrders.length) {
@@ -1674,14 +1727,11 @@ function renderBilling() {
 }
 
 async function loadBilling() {
-    const plansTarget = $("#billing-plan-list");
-    if (plansTarget) plansTarget.innerHTML = '<p class="muted">Loading billing information…</p>';
     try {
-        const [plans, orders, subscription] = await Promise.all([
-            api("/billing/plans"), api("/billing/orders"), api("/billing/subscription")
+        const [orders, subscription] = await Promise.all([
+            api("/billing/orders"), api("/billing/subscription")
         ]);
         await loadServerBilling();
-        billingPlans = Array.isArray(plans.plans) ? plans.plans : [];
         billingOrders = Array.isArray(orders.orders) ? orders.orders : [];
         billingSubscription = subscription.subscription || null;
         if (selectedBillingOrder) {
@@ -1689,39 +1739,7 @@ async function loadBilling() {
         }
         renderBilling();
     } catch (error) {
-        if (plansTarget) plansTarget.innerHTML = '<p class="muted">Unable to load billing information: ' + escapeHTML(error.message) + '</p>';
         notify(error.message || "Unable to load billing.", "error");
-    }
-}
-
-async function createBillingOrder(planId) {
-    const plan = billingPlans.find(item => item.id === planId);
-    if (!plan || Number(plan.amount_minor) <= 0) return;
-    const methods = Array.isArray(plan.allowed_payment_methods)
-        ? plan.allowed_payment_methods.filter(method => ["mtn_momo", "orange_money", "bank", "crypto"].includes(method))
-        : [];
-    if (!methods.length) {
-        notify("No payment methods are enabled for this plan yet.", "error");
-        return;
-    }
-    const choice = prompt("Choose a payment method:\n" + methods.map((method, index) => (index + 1) + ". " + billingMethodLabel(method)).join("\n") + "\n\nEnter the number:");
-    if (choice === null) return;
-    const method = methods[Number(choice) - 1];
-    if (!method) {
-        notify("Choose a valid payment method number.", "error");
-        return;
-    }
-    try {
-        const result = await api("/billing/orders", {
-            method: "POST",
-            body: { planId, paymentMethod: method, idempotencyKey: crypto.randomUUID() }
-        });
-        selectedBillingOrder = result.order || null;
-        notify(result.checkout?.message || "Payment order created.");
-        await loadBilling();
-        renderBillingInstructions(selectedBillingOrder);
-    } catch (error) {
-        notify(error.message || "Unable to create payment order.", "error");
     }
 }
 
@@ -1749,8 +1767,6 @@ document.addEventListener("click", async event => {
         }
         return;
     }
-    const billingOrder = event.target.closest("[data-billing-order]");
-    if (billingOrder) { await createBillingOrder(billingOrder.dataset.billingOrder); return; }
     const serverProduct = event.target.closest("[data-select-server-product]");
     if (serverProduct) { selectServerProduct(serverProduct.dataset.selectServerProduct); return; }
     if (event.target.closest("#server-purchase-confirm")) {
@@ -1766,6 +1782,30 @@ document.addEventListener("click", async event => {
         selectedServerProductId = null;
         renderServerProducts();
         $("#server-catalogue-heading")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+        return;
+    }
+    const renewButton = event.target.closest("[data-server-renew]");
+    if (renewButton) { await createFollowUpOrder(renewButton.dataset.serverRenew, "renewal-orders", { interval: renewButton.dataset.interval }, renewButton); return; }
+    const upgradeButton = event.target.closest("[data-server-upgrade]");
+    if (upgradeButton) {
+        const select = document.querySelector('[data-upgrade-product="' + CSS.escape(upgradeButton.dataset.serverUpgrade) + '"]');
+        if (select?.value) await createFollowUpOrder(upgradeButton.dataset.serverUpgrade, "upgrade-orders", { productId: select.value }, upgradeButton);
+        return;
+    }
+    const backupCreate = event.target.closest("[data-backup-create]");
+    if (backupCreate) { await backupAction(backupCreate, id => api("/servers/" + encodeURIComponent(id) + "/backups", { method: "POST" }), "Backup created."); return; }
+    const backupDownload = event.target.closest("[data-backup-download]");
+    if (backupDownload) { backupDownload.disabled = true; try { await downloadBackup(activeBotId, backupDownload.dataset.backupDownload); } catch (error) { notify(error.message, "error"); } backupDownload.disabled = false; return; }
+    const backupRestore = event.target.closest("[data-backup-restore]");
+    if (backupRestore) {
+        if (!window.confirm("Restore this backup? Files changed since then will be replaced. The server must be stopped.")) return;
+        await backupAction(backupRestore, id => api("/servers/" + encodeURIComponent(id) + "/backups/" + encodeURIComponent(backupRestore.dataset.backupRestore) + "/restore", { method: "POST" }), "Backup restored.");
+        return;
+    }
+    const backupDelete = event.target.closest("[data-backup-delete]");
+    if (backupDelete) {
+        if (!window.confirm("Delete this backup?")) return;
+        await backupAction(backupDelete, id => api("/servers/" + encodeURIComponent(id) + "/backups/" + encodeURIComponent(backupDelete.dataset.backupDelete), { method: "DELETE" }), "Backup deleted.");
         return;
     }
     const renewToggle = event.target.closest("[data-server-auto-renew]");
@@ -2245,7 +2285,14 @@ function renderServers() {
                 </div>
                 ${busy ? '<p class="server-card-progress-note">Server setup is in progress…</p>' : ''}
                 ${status === "failed" && server.failure_message ? '<p class="server-card-progress-note error-text">' + escapeHTML(server.failure_message) + '</p>' : ''}
-                <span class="server-card-open-hint">Open server <span aria-hidden="true">→</span></span>
+                <div class="server-card-footer">
+                    <span class="server-card-open-hint">Open server <span aria-hidden="true">→</span></span>
+                    ${server.public_url && status === "running" ? '<a class="small-btn server-site-link" href="' + escapeHTML(server.public_url) + '" target="_blank" rel="noopener noreferrer" data-stop-card aria-label="Open ' + escapeHTML(server.name) + ' website">Open site ↗</a>' : ""}
+                    <div class="server-card-actions">
+                        <button class="small-btn" type="button" data-server-rename="${escapeHTML(server.id)}" aria-label="Rename ${escapeHTML(server.name)}">✎ Rename</button>
+                        <button class="small-btn server-delete-btn" type="button" data-server-delete="${escapeHTML(server.id)}" aria-label="Delete ${escapeHTML(server.name)}">🗑 Delete</button>
+                    </div>
+                </div>
             </article>
         `;
     }).join("");
@@ -2486,52 +2533,28 @@ async function loadServers() {
 
 
 async function deleteServer(serverId) {
-    if (!confirm("Delete this server and its stored files? This cannot be undone.")) return;
+    const server = servers.find(item => item.id === serverId) || bots.find(item => item.id === serverId);
+    const name = server?.name || "this server";
+    const typed = prompt(
+        `Delete "${name}" and all of its files, configuration and deployment history?\n` +
+        `This cannot be undone. A running server will be stopped.\n\nType the server name to confirm:`
+    );
+    if (typed === null) return;
+    if (server && typed.trim() !== server.name) {
+        notify("The name you typed does not match. The server was not deleted.", "error");
+        return;
+    }
     try {
         const result = await api("/servers/" + encodeURIComponent(serverId), { method: "DELETE" });
         notify(result.message || "Server deleted.");
-        await loadServers();
-    } catch (error) {
-        notify(error.message);
-    }
-}
-
-async function redeployLatest(serverId, button) {
-    if (!serverId) return;
-    const bot = bots.find(item => item.id === serverId);
-    if (!bot || bot.source_type !== "github") {
-        notify("No GitHub source is connected to this server.");
-        return;
-    }
-    const branch = bot.source_branch || bot.last_git_branch || "main";
-    if (button) {
-        button.disabled = true;
-        button.textContent = "Checking GitHub…";
-    }
-    try {
-        const preview = await api("/servers/" + encodeURIComponent(serverId) + "/redeploy-preview");
-        const commit = preview.commit || {};
-        const shortSha = String(commit.commitSha || "").slice(0, 7);
-        const details = [
-            `Branch: ${commit.branch || branch}`,
-            `Commit: ${shortSha || "Unavailable"}`,
-            commit.commitMessage ? `Message: ${commit.commitMessage}` : "",
-            commit.author ? `Author: ${commit.author}` : ""
-        ].filter(Boolean).join("\n");
-        if (!confirm(`Redeploy this GitHub commit?\n\n${details}\n\nThe server must be stopped. Its current application files will be replaced.`)) return;
-        if (button) button.textContent = "Queueing redeploy…";
-        const result = await api("/servers/" + encodeURIComponent(serverId) + "/redeploy", {
-            method: "POST"
-        });
-        notify(result.message || `Redeployment queued for commit ${shortSha}.`, "success", "deployment");
-        await Promise.all([loadBots(), loadServers()]);
-    } catch (error) {
-        notify(error.message || "Unable to redeploy the latest GitHub commit.");
-    } finally {
-        if (button) {
-            button.disabled = false;
-            button.textContent = "↻ Redeploy latest";
+        if (activeBotId === serverId) {
+            $("#details-modal")?.classList.add("hidden");
+            activeBotId = null;
+            detailModeHistory = [];
         }
+        await Promise.all([loadServers(), loadBots()]);
+    } catch (error) {
+        notify(error.message, "error");
     }
 }
 
@@ -2752,14 +2775,92 @@ async function createServer(event) {
     }
 }
 
+let cloneWatchToken = 0;
+
+function setCloneProgress({ percent = 0, title, message, state = "running" } = {}) {
+    const box = $("#connect-github-progress");
+    if (!box) return;
+    const value = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+    box.classList.remove("hidden");
+    box.dataset.state = state;
+    if (title) $("#clone-progress-title").textContent = title;
+    $("#clone-progress-percent").textContent = value + "%";
+    $("#clone-progress-fill").style.width = value + "%";
+    $("#clone-progress-track").setAttribute("aria-valuenow", String(value));
+    if (message !== undefined) $("#clone-progress-message").textContent = message;
+}
+
+function resetConnectGitHubForm() {
+    cloneWatchToken++;
+    $("#connect-github-progress")?.classList.add("hidden");
+    $("#connect-github-form")?.classList.remove("hidden");
+}
+
+// Follows a clone job until the server is ready, then opens the Git Deployments tab.
+async function watchGitHubClone(serverId) {
+    const watch = ++cloneWatchToken;
+    const modal = $("#server-source-modal");
+    const failed = message => {
+        $("#connect-github-progress").classList.add("hidden");
+        $("#connect-github-form").classList.remove("hidden");
+        const errorBox = $("#connect-github-error");
+        errorBox.textContent = message || "The repository could not be cloned.";
+        errorBox.classList.remove("hidden");
+    };
+    const deadline = Date.now() + 15 * 60 * 1000;
+    let misses = 0;
+    while (watch === cloneWatchToken && Date.now() < deadline) {
+        let server;
+        try {
+            server = (await api("/servers/" + encodeURIComponent(serverId))).server;
+            misses = 0;
+        } catch (error) {
+            if (++misses >= 5) { failed("Lost connection while cloning. Check the server list for its status."); return; }
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            continue;
+        }
+        if (watch !== cloneWatchToken) return;
+        const windowOpen = !modal.classList.contains("hidden");
+        if (server.status === "failed") {
+            await Promise.all([loadServers(), loadBots()]);
+            if (windowOpen) failed(server.failure_message || server.status_message);
+            else notify(server.failure_message || "Repository clone failed.", "error");
+            return;
+        }
+        if (["ready", "stopped", "running"].includes(server.status)) {
+            setCloneProgress({ percent: 100, title: "Repository cloned", message: "Opening Git Deployments…", state: "done" });
+            await Promise.all([loadServers(), loadBots()]);
+            await new Promise(resolve => setTimeout(resolve, 600));
+            if (watch !== cloneWatchToken) return;
+            const stillOpen = !modal.classList.contains("hidden");
+            modal.classList.add("hidden");
+            resetConnectGitHubForm();
+            notify("Repository cloned. The server stays stopped until you press Start.");
+            // Only take the user to the deployment info if they were still waiting here.
+            if (stillOpen) await openDetails(serverId, "deployments");
+            return;
+        }
+        setCloneProgress({
+            percent: Math.max(2, server.progress),
+            title: "Cloning repository…",
+            message: server.status_message || (server.status === "queued" ? "Waiting for a free worker…" : "Working…")
+        });
+        await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    if (watch === cloneWatchToken) failed("Cloning is taking longer than expected. Check the server list for its status.");
+}
+
 async function connectGitHubSource(event) {
     event.preventDefault();
     const button = $("#connect-github-form button[type='submit']");
     const serverId = $("#connect-github-server-id").value;
+    const errorBox = $("#connect-github-error");
+    const showError = message => { if (errorBox) { errorBox.textContent = message || ""; errorBox.classList.toggle("hidden", !message); } };
+    showError("");
     button.disabled = true;
-    button.textContent = "Connecting…";
+    button.textContent = "Checking repository…";
     try {
-        const result = await api("/servers/" + encodeURIComponent(serverId) + "/source/github", {
+        await api("/servers/" + encodeURIComponent(serverId) + "/source/github", {
             method: "POST",
             body: JSON.stringify({
                 sourceUrl: $("#connect-github-url").value.trim(),
@@ -2767,13 +2868,17 @@ async function connectGitHubSource(event) {
                 sourceToken: $("#connect-github-token").value
             })
         });
-        $("#connect-github-form").reset();
+        // Repository accepted: clear the secret from the form and follow the clone.
         $("#connect-github-token").value = "";
-        $("#server-source-modal").classList.add("hidden");
-        notify(result.message || "Repository clone queued. The server will stay stopped until you press Start.");
-        await loadServers();
+        $("#connect-github-form").classList.add("hidden");
+        setCloneProgress({ percent: 2, title: "Cloning repository…", message: "Queued…" });
+        loadServers();
+        watchGitHubClone(serverId);
     } catch (error) {
-        notify(error.message);
+        // Keep the form open and explain the problem next to the field that needs fixing.
+        showError(error.message);
+        const field = { token: "#connect-github-token", url: "#connect-github-url", branch: "#connect-github-branch" }[error.data?.field];
+        if (field) $(field)?.focus();
     } finally {
         button.disabled = false;
         button.textContent = "Clone Repository";
@@ -2905,21 +3010,6 @@ async function processAction(id, action) {
     }
 }
 
-async function deleteBot(id) {
-    if (!confirm("Delete this bot and its deployment history?")) return;
-
-    try {
-        await api(`/bots/${encodeURIComponent(id)}`, {
-            method: "DELETE"
-        });
-
-        notify("Bot deleted.");
-        await loadBots();
-    } catch (error) {
-        notify(error.message);
-    }
-}
-
 let uploadInProgress = false;
 
 function showUploadProgress(file, percent, status, phase = "uploading", loaded = 0) {
@@ -2970,160 +3060,6 @@ function showUploadProgress(file, percent, status, phase = "uploading", loaded =
             if (!uploadInProgress) panel.remove();
             else notify("Please wait until the upload finishes.");
         });
-}
-
-async function uploadBot(id, selectedFiles) {
-    if (!selectedFiles || !selectedFiles.length || uploadInProgress) return;
-    let file;
-    try {
-        file = await createUploadArchive(selectedFiles, "bot-source.zip");
-        if (file.size > 20 * 1024 * 1024) {
-            throw new Error("The generated upload archive exceeds the 20 MB bot upload limit.");
-        }
-    } catch (error) {
-        notify(error.message);
-        return;
-    }
-
-    const form = new FormData();
-    form.append("file", file);
-
-    uploadInProgress = true;
-
-    const xhr = new XMLHttpRequest();
-    let uploadedBytes = 0;
-
-    showUploadProgress(file, 0, "Preparing upload...", "uploading", 0);
-
-    xhr.open("POST", `${API}/bots/${encodeURIComponent(id)}/upload`);
-
-    if (token) {
-        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-    }
-
-    xhr.upload.addEventListener("progress", event => {
-        if (!event.lengthComputable) return;
-
-        uploadedBytes = event.loaded;
-
-        if (event.loaded >= event.total) {
-            showUploadProgress(
-                file, 99,
-                "Upload received. Server is processing the archive...",
-                "processing", uploadedBytes
-            );
-            return;
-        }
-
-        const percent = event.total
-            ? event.loaded / event.total * 100
-            : 0;
-
-        showUploadProgress(
-            file, percent,
-            "Transferring ZIP archive...",
-            "uploading", uploadedBytes
-        );
-    });
-
-    xhr.addEventListener("load", async () => {
-        let result;
-
-        try {
-            result = JSON.parse(xhr.responseText || "{}");
-        } catch {
-            result = {};
-        }
-
-        if (xhr.status < 200 || xhr.status >= 300 || result.success === false) {
-            uploadInProgress = false;
-
-            const message = result.message || `Upload failed (${xhr.status}).`;
-
-            showUploadProgress(file, 0, message, "failed", uploadedBytes);
-            notify(message);
-            return;
-        }
-
-        if (!result.deployment) {
-            uploadInProgress = false;
-
-            showUploadProgress(
-                file, 0,
-                "Server response did not include deployment confirmation.",
-                "failed", uploadedBytes
-            );
-
-            notify("Deployment confirmation missing from server response.");
-            return;
-        }
-
-        showUploadProgress(
-            file, 100,
-            "Server confirmed deployment successfully!",
-            "success", file.size
-        );
-
-        notify(`Deployment version ${result.deployment.version} uploaded successfully.`, "success", "deployment");
-
-        try {
-            await loadBots();
-        } catch (error) {
-            console.error("[UPLOAD REFRESH]", error);
-        }
-
-        uploadInProgress = false;
-
-        setTimeout(() => {
-            document.getElementById("upload-progress-panel")?.remove();
-        }, 5000);
-    });
-
-    xhr.addEventListener("error", () => {
-        uploadInProgress = false;
-
-        showUploadProgress(
-            file, 0,
-            "Network error. Upload could not be completed.",
-            "failed", uploadedBytes
-        );
-
-        notify("Network error during upload. Check your connection.");
-    });
-
-    xhr.addEventListener("abort", () => {
-        uploadInProgress = false;
-
-        showUploadProgress(
-            file, 0, "Upload cancelled.", "failed", uploadedBytes
-        );
-
-        notify("Upload cancelled.");
-    });
-
-    xhr.addEventListener("timeout", () => {
-        uploadInProgress = false;
-
-        showUploadProgress(
-            file, 0, "Upload timed out.", "failed", uploadedBytes
-        );
-
-        notify("Upload timed out. Please try again.");
-    });
-
-    xhr.timeout = 180000;
-
-    try {
-        xhr.send(form);
-    } catch (error) {
-        uploadInProgress = false;
-
-        showUploadProgress(
-            file, 0, error.message, "failed", uploadedBytes
-        );
-
-        notify(error.message);
-    }
 }
 
 async function rollbackBot(botId, deploymentId) {
@@ -3523,184 +3459,6 @@ async function deleteBotEnvironmentVariable(name) {
     }
 }
 
-async function loadBotConfig() {
-    const target = $("#details-content");
-    const botId = activeBotId;
-    const result = await api(`/bots/${encodeURIComponent(botId)}/config`);
-    if (activeBotId !== botId || detailMode !== "config") return;
-
-    const config = result.config || result;
-    const runtime = config.runtime === "python" ? "python" : "node";
-    const entryFile = config.entryFile || (runtime === "python" ? "main.py" : "index.js");
-    const args = Array.isArray(config.startupArgs) ? config.startupArgs.filter(argument =>
-        !(typeof argument === "string" &&
-          argument.trim() === (runtime === "python" ? "python " : "node ") + entryFile)
-    ) : [];
-    const names = config.environmentVariableNames || [];
-    const history = config.history || [];
-    const restartRequired = Boolean(config.restartRequired);
-
-    const historyLabel = item => ({
-        runtime: "Runtime settings saved",
-        startup_arguments: "Startup arguments saved",
-        environment_variables: "Environment variables saved",
-        environment_variable_deleted: "Environment variable deleted"
-    })[item.changeType] || "Configuration updated";
-
-    target.innerHTML = `
-        <div class="config-workspace">
-            <header class="config-intro">
-                <div>
-                    <span class="eyebrow">APPLICATION SETTINGS</span>
-                    <h3>Configuration</h3>
-                    <p class="muted">Changes are saved as a staged configuration. A running process keeps its current settings until you restart it.</p>
-                </div>
-                <span class="config-state ${restartRequired ? "pending" : "saved"}">${restartRequired ? "Restart required" : "Settings applied"}</span>
-            </header>
-
-            ${restartRequired ? `
-                <div class="config-notice warning">
-                    <strong>Pending restart</strong>
-                    <p>Saved settings will be used the next time this application starts. Open Console and restart it when you're ready.</p>
-                </div>
-            ` : `
-                <div class="config-notice">
-                    <strong>Configuration is up to date</strong>
-                    <p>There are no saved changes waiting for a restart.</p>
-                </div>
-            `}
-
-            <section class="settings-section config-card">
-                <div class="config-section-title">
-                    <span class="config-icon">⌘</span>
-                    <div><h3>Runtime & startup</h3><p class="muted">Choose how your application is launched.</p></div>
-                </div>
-                <form id="runtime-config-form">
-                    <div class="config-form-grid">
-                        <div>
-                            <label for="config-runtime">Runtime</label>
-                            <select id="config-runtime" required>
-                                <option value="node" ${runtime === "node" ? "selected" : ""}>Node.js</option>
-                                <option value="python" ${runtime === "python" ? "selected" : ""}>Python</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label for="config-entry-file">Entry file</label>
-                            <input id="config-entry-file" required maxlength="255"
-                                value="${escapeHTML(config.entryFile || (runtime === "python" ? "main.py" : "index.js"))}"
-                                placeholder="${runtime === "python" ? "main.py" : "index.js"}">
-                        </div>
-                        <div id="node-version-field" class="${runtime === "node" ? "" : "hidden"}">
-                            <label for="config-node-version">Node.js version</label>
-                            <select id="config-node-version">
-                                ${["18", "20", "22", "24"].map(v => `<option value="${v}" ${String(config.nodeVersion || "22") === v ? "selected" : ""}>Node.js ${v}</option>`).join("")}
-                            </select>
-                        </div>
-                        <div id="python-version-field" class="${runtime === "python" ? "" : "hidden"}">
-                            <label for="config-python-version">Python version</label>
-                            <select id="config-python-version">
-                                ${["3.10", "3.11", "3.12", "3.13"].map(v => `<option value="${v}" ${String(config.pythonVersion || "3.12") === v ? "selected" : ""}>Python ${v}</option>`).join("")}
-                            </select>
-                        </div>
-                    </div>
-                    <p class="muted config-help">Docker hosts use the selected runtime version. Local development uses the runtime installed on the host.</p>
-                    <label for="startup-args">Startup arguments <span class="muted">(one argument per line)</span></label>
-                    <textarea id="startup-args" rows="5" maxlength="9000" placeholder="--mode&#10;production">${escapeHTML(args.join("\n"))}</textarea>
-                    <p class="muted config-help">Each line is passed as one separate argument to your application. Arguments are not run through a shell.</p>
-                    <div class="config-command-preview">
-                        <span class="muted">COMMAND PREVIEW</span>
-                        <code id="config-command-preview">${escapeHTML(runtime === "python" ? "python main.py" : "node index.js")}</code>
-                    </div>
-                    <button class="primary-btn" type="submit">Save runtime & startup settings</button>
-                </form>
-            </section>
-
-            <section class="settings-section config-card">
-                <div class="config-section-title">
-                    <span class="config-icon">⌁</span>
-                    <div><h3>Environment variables</h3><p class="muted">Private application settings and secrets.</p></div>
-                </div>
-                <div class="config-notice">
-                    Values are encrypted before storage. NEXHOST only shows variable names after saving; it never returns saved secret values. To replace a value, enter the same variable name with its new value.
-                </div>
-                <form id="environment-config-form">
-                    <div class="config-form-grid">
-                        <div>
-                            <label for="environment-name">Variable name</label>
-                            <input id="environment-name" required maxlength="128"
-                                pattern="[A-Za-z_][A-Za-z0-9_]*" placeholder="API_KEY" autocomplete="off">
-                        </div>
-                        <div>
-                            <label for="environment-value">Variable value</label>
-                            <input id="environment-value" type="password" required maxlength="8192"
-                                autocomplete="new-password" placeholder="Enter a value">
-                        </div>
-                    </div>
-                    <button class="primary-btn" type="submit">Save variable</button>
-                </form>
-                <div class="env-import-row">
-                    <div><strong>Import a .env file</strong><p class="muted">Import up to 64 KEY=value entries. Existing names are replaced.</p></div>
-                    <label class="small-btn env-import-label" for="env-file-import">Choose .env file</label>
-                    <input id="env-file-import" class="hidden" type="file" accept=".env,text/plain">
-                </div>
-                <h4>Saved variables <span class="muted">(${names.length})</span></h4>
-                <div class="environment-list">
-                    ${names.length ? names.map(name => `
-                        <div class="deployment-row">
-                            <div><strong>${escapeHTML(name)}</strong><small class="muted">Encrypted · value hidden</small></div>
-                            <button class="small-btn danger" data-action="env-delete" data-name="${escapeHTML(name)}">Delete</button>
-                        </div>
-                    `).join("") : `<p class="muted">No variables configured yet.</p>`}
-                </div>
-            </section>
-
-            <section class="settings-section config-card">
-                <div class="config-section-title">
-                    <span class="config-icon">↻</span>
-                    <div><h3>Configuration history</h3><p class="muted">Recent changes. Secret values are never recorded.</p></div>
-                </div>
-                <div class="config-history">
-                    ${history.length ? history.map(item => `
-                        <article class="config-history-item">
-                            <span class="config-history-dot"></span>
-                            <div><strong>${escapeHTML(historyLabel(item))}</strong>
-                                <small class="muted">${escapeHTML(new Date(item.createdAt).toLocaleString())}</small>
-                                <p class="muted">${escapeHTML((item.summary?.changedNames || []).join(", ") || (item.summary?.argumentCount != null ? item.summary.argumentCount + " arguments" : item.summary?.entryFile || item.summary?.runtime || "Settings updated"))}</p>
-                            </div>
-                        </article>
-                    `).join("") : `<p class="muted">Configuration changes will appear here.</p>`}
-                </div>
-            </section>
-        </div>
-    `;
-
-    const runtimeSelect = $("#config-runtime");
-    const entryInput = $("#config-entry-file");
-    const updateRuntimeFields = () => {
-        const isPython = runtimeSelect.value === "python";
-        $("#node-version-field").classList.toggle("hidden", isPython);
-        $("#python-version-field").classList.toggle("hidden", !isPython);
-        entryInput.placeholder = isPython ? "main.py" : "index.js";
-        const command = isPython ? "python " : "node ";
-        const entry = entryInput.value || (isPython ? "main.py" : "index.js");
-        const argsText = $("#startup-args").value.split(/\r?\n/)
-            .map(value => value.trim()).filter(Boolean)
-            .filter(value => value !== command.trim() + " " + entry);
-        $("#config-command-preview").textContent =
-            command + entry +
-            (argsText.length ? " " + argsText.map(value => JSON.stringify(value)).join(" ") : "");
-    };
-    runtimeSelect.addEventListener("change", () => {
-        const isPython = runtimeSelect.value === "python";
-        if (isPython && !/\.py$/i.test(entryInput.value)) entryInput.value = "main.py";
-        if (!isPython && !/\.(?:js|cjs|mjs)$/i.test(entryInput.value)) entryInput.value = "index.js";
-        updateRuntimeFields();
-    });
-    entryInput.addEventListener("input", updateRuntimeFields);
-    $("#startup-args").addEventListener("input", updateRuntimeFields);
-    updateRuntimeFields();
-}
-
 async function importEnvironmentFile(file) {
     if (!file) return;
     if (file.size > 256 * 1024) {
@@ -4030,9 +3788,25 @@ async function loadBotOverview() {
                     <button class="secondary-btn" type="button" data-detail="deployments">Deployments</button>
                 </div>
             </section>
+            <section class="server-overview-section hidden" id="web-address-section" aria-live="polite"></section>
+            <section class="server-overview-section" id="server-backups-panel">
+                <div class="server-overview-section-heading"><h3>Backups</h3></div>
+                <p class="muted">Loading backups…</p>
+            </section>
+            <section class="server-overview-section">
+                <div class="server-overview-section-heading"><h3>Server settings</h3><span class="muted">Name and removal</span></div>
+                <div class="server-overview-actions">
+                    <button class="secondary-btn" type="button" data-server-rename="${botId}">✎ Rename server</button>
+                    <button class="danger-btn" type="button" data-server-delete="${botId}">🗑 Delete server</button>
+                </div>
+                <p class="muted server-settings-note">Deleting a server permanently removes its files, configuration and deployment history.</p>
+            </section>
+            <section class="server-overview-section" id="server-backups-panel"><div class="server-overview-section-heading"><h3>Backups</h3></div><p class="muted">Loading backups…</p></section>
             ${resourceResult.status === "rejected" ? '<p class="muted">Live resource measurements could not be loaded. Other server information is shown where available.</p>' : ""}
         </div>
     `;
+    loadWebAddressPanel(botId);
+    loadBackupsPanel(botId);
 }
 
 
@@ -4191,23 +3965,10 @@ Each command starts in /app. Use: cd folder && command
                     <h3>Deployments</h3>
                     <p class="muted">Review deployment records and manage the connected GitHub branch.</p>
                 </div>
-                ${githubSource ? `
-                    <section class="server-overview-section deployment-settings-panel">
-                        <div class="server-overview-section-heading"><h3>Git deployment settings</h3><span class="muted">Saved to this server</span></div>
-                        <form id="server-git-branch-form" class="server-git-branch-form">
-                            <label for="server-git-branch">GitHub branch</label>
-                            <div class="server-git-branch-controls">
-                                <input id="server-git-branch" name="branch" maxlength="120" value="${escapeHTML(serverSource.source_branch || "main")}" required>
-                                <button class="primary-btn" type="submit">Save branch</button>
-                            </div>
-                            <p class="muted">NEXHOST verifies that the branch exists before saving it. Redeployment is manual and requires the server to be stopped.</p>
-                        </form>
-                        <button class="secondary-btn" type="button" data-redeploy-latest="${escapeHTML(activeBotId)}">↻ Redeploy latest commit</button>
-                    </section>
-                ` : `
+                ${githubSource ? "" : `
                     <section class="server-overview-section">
                         <h3>Git deployment settings</h3>
-                        <p class="muted">Connect a GitHub repository to enable branch selection and latest-commit redeployment.</p>
+                        <p class="muted">Connect a GitHub repository to enable Git deployments, commit history and rollback.</p>
                         <button class="primary-btn" type="button" data-server-connect-github="${escapeHTML(activeBotId)}">Connect GitHub repository</button>
                     </section>
                 `}
@@ -4398,25 +4159,6 @@ document.addEventListener("submit", async event => {
         } finally { submit.disabled = false; }
         return;
     }
-    const form = event.target.closest("#server-git-branch-form");
-    if (!form) return;
-    event.preventDefault();
-    const branchInput = form.querySelector("[name='branch']");
-    const saveButton = form.querySelector("button[type='submit']");
-    saveButton.disabled = true;
-    try {
-        const result = await api("/servers/" + encodeURIComponent(activeBotId) + "/source/branch", {
-            method: "PATCH",
-            body: JSON.stringify({ branch: branchInput.value.trim() })
-        });
-        notify(result.message || "GitHub branch saved.", "success");
-        await Promise.all([loadServers(), loadBots()]);
-        await loadDetails();
-    } catch (error) {
-        notify(error.message || "Unable to save GitHub branch.", "error");
-    } finally {
-        saveButton.disabled = false;
-    }
 });
 
 document.addEventListener("input", event => {
@@ -4476,7 +4218,8 @@ document.addEventListener("click", async event => {
     }
     const renameButton = event.target.closest("[data-server-rename]");
     if (renameButton) {
-        const server = servers.find(item => item.id === renameButton.dataset.serverRename);
+        const server = servers.find(item => item.id === renameButton.dataset.serverRename) ||
+            bots.find(item => item.id === renameButton.dataset.serverRename);
         if (!server) return;
         const name = prompt("Enter a new server name (3–80 characters):", server.name);
         if (name === null || name.trim() === server.name) return;
@@ -4490,8 +4233,12 @@ document.addEventListener("click", async event => {
                 body: { name: name.trim() }
             });
             notify(result.message || "Server renamed.");
-            await loadServers();
-        } catch (error) { notify(error.message); }
+            await Promise.all([loadServers(), loadBots()]);
+            if (activeBotId === server.id) {
+                const title = $("#details-title");
+                if (title) title.textContent = name.trim();
+            }
+        } catch (error) { notify(error.message, "error"); }
         return;
     }
     if (!event.target.closest(".server-menu-wrap")) {
@@ -4500,6 +4247,7 @@ document.addEventListener("click", async event => {
     }
     const githubButton = event.target.closest("[data-server-connect-github]");
     if (githubButton) {
+        resetConnectGitHubForm();
         $("#connect-github-server-id").value = githubButton.dataset.serverConnectGithub;
         $("#server-source-modal").classList.remove("hidden");
         return;
@@ -4507,11 +4255,6 @@ document.addEventListener("click", async event => {
     const retryButton = event.target.closest("[data-server-retry]");
     if (retryButton) {
         retryServerInstallation(retryButton.dataset.serverRetry);
-        return;
-    }
-    const redeployButton = event.target.closest("[data-redeploy-latest]");
-    if (redeployButton) {
-        redeployLatest(redeployButton.dataset.redeployLatest, redeployButton);
         return;
     }
     const deleteButton = event.target.closest("[data-server-delete]");
@@ -4569,6 +4312,10 @@ document.addEventListener("click", async event => {
     const nav = event.target.closest("[data-view]");
     if (nav) switchView(nav.dataset.view, { pushHistory: true });
     if (nav) closeMobileNav();
+
+    if (event.target.closest("[data-scroll-premium]")) {
+        setTimeout(() => $("#premium-servers")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+    }
 
     const close = event.target.closest("[data-close]");
     if (close) {
@@ -4751,21 +4498,10 @@ document.addEventListener("click", async event => {
             processAction(id, action.dataset.action);
         } else if (action.dataset.action === "rollback") {
             rollbackBot(id, action.dataset.deploymentId);
-        } else if (action.dataset.action === "delete") {
-            deleteBot(id);
         } else if (action.dataset.action === "details") {
             openDetails(id, "logs");
         } else if (action.dataset.action === "deployments") {
             openDetails(id, "deployments");
-        } else if (action.dataset.action === "upload") {
-            const card = action.closest(".bot-card");
-            const input = card?.querySelector("[data-upload-id]");
-
-            if (input) input.click();
-            else notify("Unable to open the ZIP file selector.");
-
-
-
         }
     }
 });
@@ -4883,10 +4619,6 @@ document.addEventListener("change", event => {
         event.target.value = "";
         return;
     }
-    if (event.target.matches("[data-upload-id]")) {
-        uploadBot(event.target.dataset.uploadId, event.target.files);
-        event.target.value = "";
-    }
 });
 
 $("#auth-form").addEventListener("submit", submitAuth);
@@ -4911,6 +4643,10 @@ document.querySelectorAll("[data-auth-back]").forEach(button => {
 
 $("#create-server-form").addEventListener("submit", createServer);
 $("#connect-github-form").addEventListener("submit", connectGitHubSource);
+$("#connect-github-form").addEventListener("input", () => {
+    const box = $("#connect-github-error");
+    if (box) box.classList.add("hidden");
+});
 $("#support-ticket-form").addEventListener("submit", submitSupportTicket);
 $("#refresh-support-tickets").addEventListener("click", loadSupportTickets);
 
@@ -4936,8 +4672,7 @@ $("#mobile-nav-overlay").addEventListener("click", closeMobileNav);
 
 
 $("#theme-select").addEventListener("change", event => {
-    currentSettings.theme =
-        event.target.value === "light" ? "light" : "dark";
+    currentSettings.theme = ["light", "system"].includes(event.target.value) ? event.target.value : "dark";
 
     applySettings();
     showSettingsFeedback("Theme preview changed. Save to keep it.");
@@ -5047,7 +4782,6 @@ setInterval(() => {
     if (token && !$("#dashboard").classList.contains("hidden")) {
         loadBots();
         loadServers();
-        loadServerUptime();
     }
 }, 5000);
 
@@ -5128,6 +4862,10 @@ async function loadOwnerDashboard() {
     customerList.innerHTML = '<tr><td colspan="7">Loading registered users...</td></tr>';
     ticketList.innerHTML = '<tr><td colspan="6">Loading tickets...</td></tr>';
     if (restrictedList) restrictedList.innerHTML = '<tr><td colspan="5">Loading restricted addresses...</td></tr>';
+
+    loadPaymentReconciliation();
+    loadAdminServerOverview();
+    loadAdminRefunds();
 
     try {
         const result = await api("/support/owner/dashboard");
@@ -5303,6 +5041,12 @@ async function updateOwnerTicketStatus(ticketId, status) {
 }
 
 document.addEventListener("click", event => {
+    const approveRefund = event.target.closest("[data-refund-approve]");
+    if (approveRefund) { reviewOwnerRefund(approveRefund.dataset.refundApprove, "approved"); return; }
+    const rejectRefund = event.target.closest("[data-refund-reject]");
+    if (rejectRefund) { reviewOwnerRefund(rejectRefund.dataset.refundReject, "rejected"); return; }
+    if (event.target.closest("#owner-server-refresh")) { loadAdminServerOverview(); return; }
+    if (event.target.closest("#owner-refund-refresh")) { loadAdminRefunds(); return; }
     const ban = event.target.closest("[data-owner-ban]");
     if (ban) { banOwnerCustomer(ban.dataset.ownerBan); return; }
     const unban = event.target.closest("[data-owner-unban]");
@@ -5331,25 +5075,6 @@ document.addEventListener("click", event => {
     }
 });
 
-/* Console and file navigation shortcuts */
-document.addEventListener("click", event => {
-    const button = event.target.closest("[data-open-bot-view]");
-    if (!button) return;
-
-    closeMobileNav();
-    const selectedBot = bots.find(item => item.id === activeBotId) || bots[0];
-    if (!selectedBot) {
-        switchView("bots");
-        notify("Create a server before opening its console or files.");
-        return;
-    }
-
-    document.querySelectorAll(".nav-item").forEach(item => {
-        item.classList.toggle("active", item === button);
-    });
-    openDetails(selectedBot.id, button.dataset.openBotView);
-});
-
 
 document.addEventListener("click", event => {
     const card = event.target.closest("[data-server-card]");
@@ -5359,7 +5084,7 @@ document.addEventListener("click", event => {
 });
 document.addEventListener("keydown", event => {
     const card = event.target.closest("[data-server-card]");
-    if (!card || !["Enter", " "].includes(event.key)) return;
+    if (!card || event.target !== card || !["Enter", " "].includes(event.key)) return;
     event.preventDefault();
     const id = card.dataset.serverCard;
     if (id && bots.some(bot => bot.id === id)) openDetails(id, "overview");

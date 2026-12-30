@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#0b0f14">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,7 +12,7 @@
     <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application Hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261227-sillydev">
+    <link rel="stylesheet" href="/css/style.css?v=20261229-merge27">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -38,9 +38,9 @@
             }, 15000);
         });
     </script>
-    <script src="/js/petals.js?v=20261227-sillydev" defer></script>
-    <script src="/js/app.js?v=20261227-sillydev" defer></script>
-    <script src="/js/git-deployments.js?v=20261227-sillydev" defer></script>
+    <script src="/js/petals.js?v=20261229-merge27" defer></script>
+    <script src="/js/app.js?v=20261229-merge27" defer></script>
+    <script src="/js/git-deployments.js?v=20261229-merge27" defer></script>
     <script>
         // Register the root-scoped PWA worker. The worker only caches public
         // static assets and never intercepts API or authenticated data.
@@ -65,6 +65,7 @@
 <div class="auth-field"><label id="auth-email-label" for="auth-email">Email or username</label><div class="auth-input-wrap"><span class="auth-input-icon">✉</span><input id="auth-email" type="text" placeholder="you@example.com or username" required autocomplete="username" autocapitalize="none" spellcheck="false"></div></div>
 <div class="auth-field"><div class="auth-label-row"><label for="auth-password">Password</label><button type="button" id="forgot-password-link" class="text-link">Forgot password?</button></div><div class="auth-input-wrap"><span class="auth-input-icon">▣</span><input id="auth-password" type="password" placeholder="Enter your password" required minlength="10" maxlength="128" autocomplete="current-password"><button class="password-toggle" type="button" data-toggle-password="auth-password" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
 <div id="auth-password-confirm-field" class="auth-field hidden"><label for="auth-password-confirm">Confirm password</label><div class="auth-input-wrap"><span class="auth-input-icon">▣</span><input id="auth-password-confirm" type="password" placeholder="Enter password again" minlength="10" maxlength="128" autocomplete="new-password"><button class="password-toggle" type="button" data-toggle-password="auth-password-confirm" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
+<div id="auth-terms-field" class="auth-field auth-terms hidden"><label class="auth-terms-label"><input id="auth-terms" type="checkbox"> <span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a>, <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> and <a href="/acceptable-use" target="_blank" rel="noopener">Acceptable Use Policy</a>.</span></label></div>
 <button id="auth-submit" class="primary-btn full-btn auth-submit" type="submit">Sign in <span>→</span></button><p id="auth-error" class="error-text" role="alert" aria-live="polite"></p><button type="button" class="secondary-btn auth-support-button" data-contact-support>Contact Support</button></form>
 <div id="oauth-options" class="oauth-options">
     <div class="oauth-divider"><span id="oauth-divider-label">OR CONTINUE WITH</span></div>
@@ -76,6 +77,7 @@
         <span class="oauth-provider-icon github-icon">⌘</span>
         <span data-oauth-label="GitHub">Continue with GitHub</span>
     </a>
+    <p class="oauth-terms-note">By continuing with Google or GitHub you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a>, <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> and <a href="/acceptable-use" target="_blank" rel="noopener">Acceptable Use Policy</a>.</p>
 </div>
 <form id="verify-email-form" class="hidden"><h3>Verify your email</h3><p id="verify-email-description" class="muted">Enter the 8-digit confirmation code sent to your email address.</p><label for="verification-code">Confirmation code</label><input id="verification-code" type="text" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" minlength="8" placeholder="12345678" autocomplete="one-time-code" required><button id="verify-email-submit" class="primary-btn full-btn" type="submit">Verify email</button><p id="verify-email-error" class="error-text" role="alert"></p><button type="button" id="resend-verification-code" class="text-link">Resend confirmation code</button><p id="resend-verification-feedback" class="muted"></p><button type="button" class="text-link" data-auth-back>Back to sign in</button></form>
 <form id="forgot-password-form" class="hidden"><h3>Reset your password</h3><p class="muted">Enter your account email. If an account exists, we'll send a reset link.</p><label for="forgot-email">Email address</label><input id="forgot-email" type="email" required autocomplete="email"><button id="forgot-submit" class="primary-btn full-btn" type="submit">Send reset link</button><p id="forgot-error" class="error-text" role="alert"></p><button type="button" class="text-link" data-auth-back>Back to sign in</button></form>
@@ -110,17 +112,8 @@
                 <button class="nav-item active" data-view="overview" type="button">
                     <span class="nav-icon" aria-hidden="true">▦</span> Dashboard
                 </button>
-                <button class="nav-item" data-view="bots" type="button">
-                    <span class="nav-icon" aria-hidden="true">▤</span> My Servers
-                </button>
-                <button class="nav-item nav-item-create" data-view="server-hosting" data-open-server-catalogue type="button">
-                    <span class="nav-icon" aria-hidden="true">＋</span> Create a Server
-                </button>
 
                 <div class="side-label">HOSTING PRODUCTS</div>
-                <button class="nav-item" data-view="server-hosting" type="button">
-                    <span class="nav-icon" aria-hidden="true">▣</span> Server Hosting
-                </button>
                 <button class="nav-item" data-view="vps" type="button">
                     <span class="nav-icon" aria-hidden="true">▥</span> VPS Hosting <span class="nav-status">Upcoming</span>
                 </button>
@@ -132,17 +125,6 @@
                 </button>
                 <button class="nav-item" data-view="domains" type="button">
                     <span class="nav-icon" aria-hidden="true">◎</span> Domains <span class="nav-status">Upcoming</span>
-                </button>
-
-                <div class="side-label">SERVER TOOLS</div>
-                <button class="nav-item" type="button" data-open-bot-view="files">
-                    <span class="nav-icon" aria-hidden="true">▤</span> Files
-                </button>
-                <button class="nav-item" type="button" data-open-bot-view="terminal">
-                    <span class="nav-icon" aria-hidden="true">⌘</span> Terminal
-                </button>
-                <button class="nav-item" data-view="deployments" type="button">
-                    <span class="nav-icon" aria-hidden="true">↥</span> Deployments
                 </button>
 
                 <div class="side-label">ACCOUNT</div>
@@ -223,7 +205,7 @@
                     <button type="button" class="ov-btn primary" data-view="server-hosting"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg> Create server</button>
                     <button type="button" class="ov-btn" data-view="deployments"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9c0 6-12 3-12 6"></path></svg> Deployments</button>
                     <button type="button" class="ov-btn" data-view="bots"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01"></path></svg> My servers</button>
-                    <button type="button" class="ov-link" data-view="billing">Upgrade plan</button>
+                    <button type="button" class="ov-link" data-view="server-hosting" data-scroll-premium>Get a Premium server</button>
                 </nav>
 
                 <section class="ov-kpis" aria-label="Key numbers">
@@ -417,11 +399,11 @@
             <section id="view-billing" class="view hidden">
                 <div class="section-heading billing-heading">
                     <div>
-                        <span class="eyebrow">PLANS &amp; PAYMENTS</span>
+                        <span class="eyebrow">SUBSCRIPTIONS &amp; PAYMENTS</span>
                         <h2>Billing</h2>
-                        <p class="muted">Review available plans, your current subscription and payment history.</p>
+                        <p class="muted">Your server subscriptions, renewals, orders and payment history. To add a server, use Create a Server.</p>
                     </div>
-                    <button type="button" class="text-btn" id="refresh-billing-btn">Refresh</button>
+                    <div class="billing-heading-actions"><button type="button" class="secondary-btn" data-view="server-hosting" data-scroll-premium>Get a Premium server</button><button type="button" class="text-btn" id="refresh-billing-btn">Refresh</button></div>
                 </div>
 
                 <div class="panel billing-status-panel">
@@ -436,13 +418,6 @@
                 <div class="panel billing-server-subscriptions">
                     <div class="billing-section-heading"><div><h3>Your server subscriptions</h3><p class="muted">Manage automatic renewal separately for each server.</p></div></div>
                     <div id="billing-server-subscription-list" aria-live="polite"><p class="muted">Loading server subscriptions…</p></div>
-                </div>
-
-                <div class="billing-section-heading">
-                    <div><h3>Account plans</h3><p class="muted">Legacy account-level plans and Free Testing information.</p></div>
-                </div>
-                <div id="billing-plan-list" class="billing-plan-grid" aria-live="polite">
-                    <p class="muted">Loading plans…</p>
                 </div>
 
                 <div class="panel billing-payment-note">
@@ -475,7 +450,7 @@
 
             <section id="view-server-hosting" class="view hidden">
                 <div class="section-heading">
-                    <div><span class="eyebrow">HOSTING PRODUCTS</span><h2>Server Hosting</h2><p class="muted">Choose the right hosting level for your application.</p></div>
+                    <div><span class="eyebrow">NEW SERVER</span><h2>Create a Server</h2><p class="muted">Start with a free testing server, or order a Premium server for more power.</p></div>
                 </div>
                 <div class="server-level-grid">
                     <article class="server-level-card server-level-free">
@@ -484,7 +459,7 @@
                         <ul><li>Up to 2 servers per account</li><li>1 server running at a time, always on</li><li>0.25 vCPU and 256 MB RAM per server</li><li>1 GB account storage</li></ul>
                         <button class="secondary-btn full-btn" id="server-hosting-create-free" type="button">Create your free server for testing</button>
                     </article>
-                <section class="panel billing-server-purchase server-hosting-purchase" aria-labelledby="server-catalogue-heading">
+                <section id="premium-servers" class="panel billing-server-purchase server-hosting-purchase" aria-labelledby="server-catalogue-heading">
                     <div class="billing-section-heading billing-server-purchase-heading">
                         <div><h3 id="server-catalogue-heading">Premium servers</h3><p class="muted">Choose your country and payment method to see the applicable server prices. Each Premium server has its own monthly subscription.</p></div>
                     </div>
@@ -503,6 +478,7 @@
                             <label>Server name<input id="server-purchase-name" type="text" minlength="3" maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9 _-]{2,47}" placeholder="My application server" required></label>
                             <label>Application type<select id="server-purchase-app"><option value="bot">Bot</option><option value="web">Website</option><option value="api">API</option><option value="other">Other</option></select></label>
                             <label>Runtime<select id="server-purchase-runtime"><option value="node">Node.js</option><option value="python">Python</option></select></label>
+                            <label>Billing period<select id="server-purchase-interval"><option value="monthly">Monthly</option><option value="yearly">Yearly (10% off)</option></select></label>
                             <label class="billing-auto-renew-choice"><input id="server-purchase-auto-renew" type="checkbox"> Enable automatic renewal (optional)</label>
                         </div>
                         <button id="server-purchase-confirm" class="primary-btn" type="button">Create server order</button>
@@ -667,6 +643,7 @@
                         <select id="theme-select" class="settings-select">
                             <option value="dark">Dark</option>
                             <option value="light">Light</option>
+                            <option value="system">Match my device</option>
                         </select>
                     </div>
                 </div>
@@ -1044,59 +1021,20 @@
 
                 <div class="panel help-content" id="help-terms">
                     <span class="eyebrow">PLATFORM RULES</span>
-                    <h2>Terms & Conditions</h2>
-                    <p class="muted">Last updated: November 13, 2026</p>
-
-                    <h3>1. Acceptance of Terms</h3>
-                    <p>By creating an account or using NEXHOST, you agree to follow these terms. If you do not agree, you should stop using the platform.</p>
-
-                    <h3>2. Account Responsibility</h3>
-                    <p>You are responsible for keeping your login credentials secure and for activities performed through your account. Provide accurate account information and do not share access without authorization.</p>
-
-                    <h3>3. Acceptable Use</h3>
-                    <p>You must not use NEXHOST to host malware, conduct unauthorized access, distribute illegal content, send abusive traffic, attack other systems or violate applicable laws.</p>
-
-                    <h3>4. Application Responsibility</h3>
-                    <p>You are responsible for the source code, dependencies, data and behavior of applications you upload or run. You must have the necessary rights to use the files and services included in your applications.</p>
-
-                    <h3>5. Platform Availability</h3>
-                    <p>NEXHOST may experience maintenance, interruptions, failures or changes. Continuous availability is not guaranteed. Keep independent backups of important application files and data.</p>
-
-                    <h3>6. Suspension and Termination</h3>
-                    <p>Accounts or applications may be restricted or suspended when necessary to address abuse, security threats, unlawful activity or violations of these terms, subject to applicable law.</p>
-
-                    <h3>7. Changes to These Terms</h3>
-                    <p>These terms may be updated as NEXHOST develops. Continued use after an update constitutes acceptance where permitted by applicable law.</p>
-
-                    <h3>8. Contact</h3>
-                    <p>Questions about these terms should be directed through the NEXHOST support channel once its contact details are published.</p>
+                    <h2>Terms, Privacy and Acceptable Use</h2>
+                    <p class="muted">Last updated: December 29, 2026</p>
+                    <p>The full documents open as their own pages so you can read, print or share them.</p>
+                    <ul class="help-legal-links">
+                        <li><a href="/terms" target="_blank" rel="noopener">Terms of Service</a>: accounts, free and paid servers, renewal, deletion after 7 days, refunds.</li>
+                        <li><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>: what we keep, who handles it, how long, your choices.</li>
+                        <li><a href="/acceptable-use" target="_blank" rel="noopener">Acceptable Use Policy</a>: what is not allowed and what happens when rules are broken.</li>
+                    </ul>
                 </div>
 
                 <div class="panel help-content" id="help-privacy">
                     <span class="eyebrow">YOUR INFORMATION</span>
                     <h2>Privacy Policy</h2>
-                    <p class="muted">Last updated: November 13, 2026</p>
-
-                    <h3>1. Information We Handle</h3>
-                    <p>NEXHOST handles account information such as email addresses, password hashes, session records, bot information and deployment records to operate the hosting platform.</p>
-
-                    <h3>2. Password Security</h3>
-                    <p>Passwords are stored as cryptographic password hashes rather than plain-text passwords. Authentication sessions use generated tokens.</p>
-
-                    <h3>3. How Information Is Used</h3>
-                    <p>Information is used to authenticate users, manage applications, maintain deployments, provide platform functionality and protect the service.</p>
-
-                    <h3>4. Storage and Protection</h3>
-                    <p>NEXHOST uses database storage and security controls to protect platform information. No method of electronic storage or transmission can be guaranteed completely secure.</p>
-
-                    <h3>5. Data Retention</h3>
-                    <p>Information may be retained for as long as needed to provide the service, maintain security, meet legal obligations or resolve disputes.</p>
-
-                    <h3>6. Your Choices</h3>
-                    <p>Keep your account credentials secure. For questions about access, correction or deletion of account information, contact the platform operator through the support channel once published.</p>
-
-                    <h3>7. Policy Updates</h3>
-                    <p>This policy may change as platform features and legal requirements evolve. Updated versions will be published here.</p>
+                    <p>Read the <a href="/privacy" target="_blank" rel="noopener">full Privacy Policy</a>. In short: we keep what is needed to run your account, servers and payments, we do not sell your data, and you can delete your account.</p>
                 </div>
 
                 <div class="panel help-content" id="help-contact">
@@ -1207,9 +1145,16 @@
                 <input id="connect-github-branch" value="main" required maxlength="120">
                 <label for="connect-github-token">GitHub personal access token (private repositories only)</label>
                 <input id="connect-github-token" type="password" autocomplete="off" maxlength="500" placeholder="Optional for public repositories">
-                <p class="muted">For a private repository, use a fine-grained token with read-only Contents access to that repository. The token is encrypted before it is stored.</p>
+                <p class="muted">A private repository needs a token: a classic token with the "repo" scope, or a fine-grained token with read-only Contents access to that repository. The token is encrypted before it is stored.</p>
+                <p id="connect-github-error" class="form-error hidden" role="alert" aria-live="assertive"></p>
                 <button class="primary-btn full-btn" type="submit">Clone Repository</button>
             </form>
+            <div id="connect-github-progress" class="clone-progress hidden" role="status" aria-live="polite">
+                <div class="clone-progress-head"><strong id="clone-progress-title">Cloning repository…</strong><span id="clone-progress-percent">0%</span></div>
+                <div class="clone-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="clone-progress-track"><span id="clone-progress-fill"></span></div>
+                <p id="clone-progress-message" class="muted">Starting…</p>
+                <p class="muted clone-progress-note">You can close this window — the clone keeps running and the server shows its progress.</p>
+            </div>
         </div>
     </div>
 

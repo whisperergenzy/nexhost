@@ -272,13 +272,6 @@ function requireBoolean(value, label) {
     return value;
 }
 
-function validateToken(token) {
-    if (typeof token !== "string" || token.length > 500 || /[\x00-\x20\x7f]/.test(token)) {
-        throw typedError("GIT_VALIDATION", "Invalid GitHub access token.", 400);
-    }
-    return token;
-}
-
 function generateWebhookSecret() {
     return crypto.randomBytes(32).toString("hex");
 }
@@ -308,23 +301,18 @@ async function updateSettings(botId, ownerId, input = {}) {
     if (input.restartAfterDeploy !== undefined) next.restartAfterDeploy = requireBoolean(input.restartAfterDeploy, "Restart after deploying");
     if (input.startIfOffline !== undefined) next.startIfOffline = requireBoolean(input.startIfOffline, "Start if offline");
 
-    let token = decryptToken(ctx);
-    let replacementToken = null;
-    if (input.githubToken !== undefined && input.githubToken !== "") {
-        replacementToken = validateToken(input.githubToken);
-        token = replacementToken;
-    }
+    const token = decryptToken(ctx);
 
     const branchChanged = next.branch !== (ctx.source_branch || "main");
     const folderChanged = next.folder !== (existing.folder || "/");
 
     // Repository access, branch and folder are verified against GitHub using
-    // the saved (or replacement) token before anything is persisted.
+    // the token saved when the repository was connected before anything is persisted.
     try {
-        if (branchChanged || folderChanged || replacementToken) {
+        if (branchChanged || folderChanged) {
             await dependencies.github.getRepositoryAccess(ctx.source_url, token);
         }
-        if (branchChanged || replacementToken) {
+        if (branchChanged) {
             await dependencies.github.assertBranchExists(ctx.source_url, next.branch, token);
         }
         if (branchChanged || folderChanged) {
@@ -388,16 +376,6 @@ async function updateSettings(botId, ownerId, input = {}) {
                 "UPDATE servers SET source_branch = $1, updated_at = CURRENT_TIMESTAMP WHERE bot_id = $2 AND owner_id = $3",
                 [next.branch, ctx.bot_id, ctx.owner_id]
             );
-        }
-
-        if (replacementToken) {
-            const encrypted = botConfigService.encryptSecret(replacementToken);
-            await client.query(`
-                UPDATE servers
-                SET source_token_iv = $1, source_token_auth_tag = $2, source_token_ciphertext = $3,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE bot_id = $4 AND owner_id = $5
-            `, [encrypted.iv, encrypted.auth_tag, encrypted.ciphertext, ctx.bot_id, ctx.owner_id]);
         }
     });
 
