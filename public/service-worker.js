@@ -1,15 +1,15 @@
 "use strict";
 
 const CACHE_PREFIX = "nexhost-static-";
-const CACHE_NAME = `${CACHE_PREFIX}20261230-copy`;
+const CACHE_NAME = `${CACHE_PREFIX}20261230-badge`;
 const OFFLINE_URL = "/offline.html";
 const STATIC_ASSETS = [
   OFFLINE_URL,
   "/manifest.webmanifest",
-  "/css/style.css?v=20261230-copy",
-  "/js/petals.js?v=20261230-copy",
-  "/js/app.js?v=20261230-copy",
-  "/js/git-deployments.js?v=20261230-copy",
+  "/css/style.css?v=20261230-badge",
+  "/js/petals.js?v=20261230-badge",
+  "/js/app.js?v=20261230-badge",
+  "/js/git-deployments.js?v=20261230-badge",
   "/icons/icon-192.svg",
   "/icons/icon-512.svg",
   "/icons/icon-maskable-512.svg"

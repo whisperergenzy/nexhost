@@ -5698,3 +5698,29 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .web-address-switch { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .web-address-switch input { width: 20px; height: 20px; }
 .server-site-link { text-decoration: none; }
+
+/* Success badge: a solid green circle with a white tick, shown for every success message. */
+.toast-success .toast-icon {
+    background: #16a34a;
+    color: #ffffff;
+    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18);
+}
+
+.settings-feedback.success {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.settings-feedback.success::before {
+    content: "";
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background-color: #16a34a;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 12.5 4 4L18.5 8' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 12px 12px;
+}

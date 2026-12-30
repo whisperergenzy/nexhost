@@ -1090,6 +1090,7 @@ async function submitSupportTicket(event) {
     const button = form.querySelector("button[type='submit']");
 
     button.disabled = true;
+    feedback.className = "settings-feedback";
     feedback.textContent = "Submitting ticket…";
 
     try {
@@ -1104,11 +1105,13 @@ async function submitSupportTicket(event) {
         });
 
         form.reset();
+        feedback.className = "settings-feedback success";
         feedback.textContent = result.message || "Support ticket submitted successfully.";
 
         await loadSupportTickets();
         notify("Support ticket submitted.");
     } catch (error) {
+        feedback.className = "settings-feedback error";
         feedback.textContent = error.message;
     } finally {
         button.disabled = false;
