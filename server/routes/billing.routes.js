@@ -9,6 +9,8 @@ router.patch("/admin/server-products/:productId/active", controller.setServerPro
 router.put("/admin/server-products/:productId/regional-price", controller.setRegionalServerPrice);
 router.get("/server-products", controller.listServerProducts);
 router.post("/server-orders", controller.createServerOrder);
+router.post("/servers/:serverId/renewal-orders", controller.createServerRenewalOrder);
+router.post("/servers/:serverId/upgrade-orders", controller.createServerUpgradeOrder);
 router.get("/server-subscriptions", controller.listServerSubscriptions);
 router.patch("/servers/:serverId/auto-renew", controller.setServerAutoRenew);
 router.post("/servers/:serverId/cancel", controller.cancelServerSubscription);

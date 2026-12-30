@@ -177,6 +177,12 @@ async function deleteBot(botId, ownerId) {
     }
 
     try {
+        await require("./server-backup.service").purgeBackups(botId);
+    } catch (error) {
+        console.error("[DELETE BACKUP CLEANUP]", error.message);
+    }
+
+    try {
         fs.rmSync(quarantine, { recursive: true, force: false });
         return { cleanupPending: false };
     } catch (error) {

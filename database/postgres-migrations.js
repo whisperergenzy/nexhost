@@ -1302,6 +1302,42 @@ const MIGRATIONS = [
             `);
         }
     },
+
+    {
+        version: 43,
+        name: "server backups, lapse retention and renewal reminders",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE server_subscriptions
+                    ADD COLUMN IF NOT EXISTS billing_interval TEXT NOT NULL DEFAULT 'monthly'
+                        CHECK (billing_interval IN ('monthly', 'yearly')),
+                    ADD COLUMN IF NOT EXISTS purge_after TIMESTAMPTZ;
+
+                CREATE INDEX IF NOT EXISTS idx_server_subscriptions_lifecycle
+                    ON server_subscriptions(status, current_period_end, grace_period_end, purge_after);
+
+                CREATE TABLE IF NOT EXISTS server_backups (
+                    id TEXT PRIMARY KEY,
+                    server_id TEXT NOT NULL,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    kind TEXT NOT NULL CHECK (kind IN ('manual', 'automatic')),
+                    file_name TEXT NOT NULL,
+                    size_bytes BIGINT NOT NULL CHECK (size_bytes >= 0),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_server_backups_server
+                    ON server_backups(server_id, created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS server_billing_notices (
+                    subscription_id TEXT NOT NULL,
+                    period_end TIMESTAMPTZ NOT NULL,
+                    kind TEXT NOT NULL,
+                    sent_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (subscription_id, period_end, kind)
+                );
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {

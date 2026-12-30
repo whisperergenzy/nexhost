@@ -565,4 +565,56 @@ async function deleteServer(req, res) {
     }
 }
 
-module.exports = { getIngress, updateIngress, createServer, listServers, listActivity, listUptime, getServer, getInstallation, connectGitHubSource, uploadSource, startServer, stopServer, restartServer, deleteServer, retryServer, renameServer };
+function backupFailure(res, error, label) {
+    const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+    if (status >= 500) console.error(label, error.message);
+    return res.status(status).json({ success: false, code: error.code, message: status >= 500 ? "The backup request failed." : error.message });
+}
+
+async function listBackups(req, res) {
+    try { return res.json({ success: true, ...(await require("../services/server-backup.service").listBackups(req.params.id, req.user.id)) }); }
+    catch (error) { return backupFailure(res, error, "[BACKUPS LIST]"); }
+}
+async function createBackup(req, res) {
+    try { return res.status(201).json({ success: true, backup: await require("../services/server-backup.service").createBackup(req.params.id, req.user.id, "manual") }); }
+    catch (error) { return backupFailure(res, error, "[BACKUP CREATE]"); }
+}
+async function downloadBackup(req, res) {
+    try {
+        const file = await require("../services/server-backup.service").getBackupFile(req.params.id, req.user.id, req.params.backupId);
+        return res.download(file.filePath, file.downloadName);
+    } catch (error) { return backupFailure(res, error, "[BACKUP DOWNLOAD]"); }
+}
+async function restoreBackup(req, res) {
+    try { await require("../services/server-backup.service").restoreBackup(req.params.id, req.user.id, req.params.backupId); return res.json({ success: true, message: "Backup restored." }); }
+    catch (error) { return backupFailure(res, error, "[BACKUP RESTORE]"); }
+}
+async function deleteBackup(req, res) {
+    try { await require("../services/server-backup.service").deleteBackup(req.params.id, req.user.id, req.params.backupId); return res.json({ success: true }); }
+    catch (error) { return backupFailure(res, error, "[BACKUP DELETE]"); }
+}
+
+
+module.exports = {
+    getIngress,
+    updateIngress,
+    listBackups,
+    createBackup,
+    downloadBackup,
+    restoreBackup,
+    deleteBackup,
+    createServer,
+    listServers,
+    listActivity,
+    listUptime,
+    getServer,
+    getInstallation,
+    connectGitHubSource,
+    uploadSource,
+    startServer,
+    stopServer,
+    restartServer,
+    deleteServer,
+    retryServer,
+    renameServer
+};
