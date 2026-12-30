@@ -334,6 +334,32 @@ async function listReceipts(req, res) {
 }
 
 
+async function listAdminServerOverview(req, res) {
+    if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
+    try {
+        const result = await billing.listAdminServerOverview({ limit: 300 });
+        return res.json({ success: true, ...result });
+    } catch (error) {
+        console.error("[ADMIN SERVER OVERVIEW]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to retrieve platform servers." });
+    }
+}
+
+async function listAdminRefunds(req, res) {
+    if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
+    try {
+        const refunds = await billing.listAdminPaymentRefunds({
+            status: req.query.status || "all",
+            limit: 100
+        });
+        return res.json({ success: true, refunds });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[ADMIN REFUNDS]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to retrieve refund requests." : error.message });
+    }
+}
+
 async function reviewRefund(req, res) {
     if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
     try {
@@ -421,4 +447,4 @@ async function startMobileMoneyCheckout(req, res) {
     } catch (error) { return sendBillingError(res, error, "[MOBILE MONEY CHECKOUT]"); }
 }
 
-module.exports = { startMobileMoneyCheckout, createServerRenewalOrder, createServerUpgradeOrder, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };
+module.exports = { listAdminServerOverview, listAdminRefunds, startMobileMoneyCheckout, createServerRenewalOrder, createServerUpgradeOrder, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };

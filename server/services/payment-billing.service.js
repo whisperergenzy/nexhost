@@ -967,6 +967,67 @@ async function reviewPaymentRefund({ refundId, actorId, status, note }) {
     });
 }
 
+async function listAdminServerOverview({ limit = 200 } = {}) {
+    const safeLimit = Number.isInteger(limit) ? Math.min(Math.max(limit, 1), 500) : 200;
+    const [serversResult, statisticsResult] = await Promise.all([
+        query(
+            `SELECT s.id, s.name, s.application_type, s.runtime, s.status,
+                    s.progress, s.status_message, s.created_at, s.updated_at,
+                    u.id AS owner_id, u.email AS owner_email,
+                    COALESCE(ss.status, 'free') AS subscription_status,
+                    p.name AS product_name, p.cpu_cores, p.memory_mb,
+                    p.included_storage_bytes, ss.amount_minor, ss.currency,
+                    ss.current_period_end
+             FROM servers s
+             JOIN users u ON u.id = s.owner_id
+             LEFT JOIN LATERAL (
+                 SELECT status, product_id, amount_minor, currency, current_period_end
+                 FROM server_subscriptions
+                 WHERE server_id = s.id AND user_id = s.owner_id
+                 ORDER BY created_at DESC
+                 LIMIT 1
+             ) ss ON TRUE
+             LEFT JOIN server_products p ON p.id = ss.product_id
+             ORDER BY s.created_at DESC
+             LIMIT $1`,
+            [safeLimit]
+        ),
+        query(
+            `SELECT COUNT(*)::int AS total_servers,
+                    COUNT(*) FILTER (WHERE status = 'running')::int AS running_servers,
+                    COUNT(*) FILTER (WHERE status = 'stopped')::int AS stopped_servers,
+                    COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_servers,
+                    COUNT(*) FILTER (WHERE status = 'awaiting_source')::int AS awaiting_source_servers,
+                    COUNT(*) FILTER (WHERE status IN ('queued','provisioning','installing','starting'))::int AS provisioning_servers
+             FROM servers`
+        )
+    ]);
+    return { statistics: statisticsResult.rows[0], servers: serversResult.rows };
+}
+
+async function listAdminPaymentRefunds({ status = "all", limit = 100 } = {}) {
+    const allowedStatuses = new Set(["all", "requested", "under_review", "approved", "rejected", "processed"]);
+    if (!allowedStatuses.has(status)) throw billingError(400, "Invalid refund status filter.");
+    const safeLimit = Number.isInteger(limit) ? Math.min(Math.max(limit, 1), 200) : 100;
+    const result = await query(
+        `SELECT r.id, r.user_id, u.email AS user_email, r.order_id,
+                o.plan_name, r.amount_minor, o.currency, r.reason, r.status,
+                r.reviewed_by, reviewer.email AS reviewer_email,
+                r.review_note, r.provider_refund_reference,
+                r.created_at, r.updated_at
+         FROM payment_refund_requests r
+         JOIN users u ON u.id = r.user_id
+         JOIN payment_orders o ON o.id = r.order_id
+         LEFT JOIN users reviewer ON reviewer.id = r.reviewed_by
+         WHERE ($1 = 'all' OR r.status = $1)
+         ORDER BY CASE WHEN r.status IN ('requested','under_review') THEN 0 ELSE 1 END,
+                  r.created_at DESC
+         LIMIT $2`,
+        [status, safeLimit]
+    );
+    return result.rows;
+}
+
 async function listPaymentReceipts(ownerId) {
     const result=await query(
         `SELECT id,receipt_number,order_id,amount_minor,currency,receipt_data,created_at
@@ -1012,6 +1073,8 @@ async function requestPaymentRefund({ ownerId, orderId, reason }) {
 }
 
 module.exports = {
+    listAdminServerOverview,
+    listAdminPaymentRefunds,
     PAYMENT_METHODS,
     listPlans,
     createPlan,
