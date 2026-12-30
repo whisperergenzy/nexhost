@@ -374,7 +374,7 @@ async function submitAuth(event) {
 
         $("#auth-form").reset();
         showDashboard();
-        notify("Welcome back!");
+        notify("Welcome back.");
     } catch (error) {
         $("#auth-error").textContent = error.message;
         updateAuthSupportButton(error);
@@ -607,7 +607,7 @@ async function submitDeleteAccount(event) {
     }
 
     button.disabled = true;
-    message.textContent = "Stopping hosted bots and deleting account data...";
+    message.textContent = "Stopping hosted bots and deleting account data…";
 
     try {
         const result = await api("/auth/delete-account", {
@@ -1056,7 +1056,7 @@ async function loadSupportTickets() {
     const container = $("#support-ticket-list");
     if (!container) return;
 
-    container.innerHTML = '<p class="muted">Loading tickets...</p>';
+    container.innerHTML = '<p class="muted">Loading tickets…</p>';
 
     try {
         const result = await api("/support");
@@ -1090,7 +1090,7 @@ async function submitSupportTicket(event) {
     const button = form.querySelector("button[type='submit']");
 
     button.disabled = true;
-    feedback.textContent = "Submitting ticket...";
+    feedback.textContent = "Submitting ticket…";
 
     try {
         const result = await api("/support", {
@@ -1460,7 +1460,7 @@ function renderServerSubscriptions() {
     const target = $("#billing-server-subscription-list");
     if (!target) return;
     if (!billingServerSubscriptions.length) {
-        target.innerHTML = '<p class="muted">No paid server subscriptions yet. Your Free Testing servers remain separate from premium server billing.</p>';
+        target.innerHTML = '<p class="muted">No paid server subscriptions yet. Your Free Trial servers remain separate from premium server billing.</p>';
         return;
     }
     target.innerHTML = billingServerSubscriptions.map(subscription => {
@@ -1536,7 +1536,7 @@ async function createServerPurchase(productId) {
     const interval = $("#server-purchase-interval")?.value === "yearly" ? "yearly" : "monthly";
     if (!product) return;
     if (!/^[A-Za-z0-9][A-Za-z0-9 _-]{2,47}$/.test(name)) {
-        notify("Enter a server name between 3 and 48 characters. Use letters, numbers, spaces, underscores or hyphens.", "error");
+        notify("Enter a server name of 3–80 characters. Use letters, numbers, spaces, underscores or hyphens.", "error");
         $("#server-purchase-name")?.focus();
         return;
     }
@@ -1700,7 +1700,7 @@ function renderBilling() {
             const end = billingSubscription.ends_at ? new Date(billingSubscription.ends_at).toLocaleDateString() : "No expiry date";
             subscriptionDetail.textContent = "Plan period: " + end;
         } else {
-            subscriptionDetail.textContent = "You are on the Free Testing tier: up to 2 servers, 1 running server at a time, a quarter of a vCPU and 256 MB RAM per server, and 1 GB storage.";
+            subscriptionDetail.textContent = "You are on the Free Trial tier: up to 2 servers, 1 running server at a time, a quarter of a vCPU and 256 MB RAM per server, and 1 GB storage.";
         }
     }
     if (subscriptionStatus) {
@@ -2764,7 +2764,7 @@ async function createServer(event) {
         if (freePlanLimitReached) {
             $("#server-modal").classList.add("hidden");
             switchView("server-hosting");
-            notifyPersistent("Your Free Testing server allowance is used. Choose Premium Starter below to create another server. " + error.message);
+            notifyPersistent("Your Free Trial server allowance is used. Choose Premium Starter below to create another server. " + error.message);
         } else {
             notify(error.message, "error");
         }
@@ -4812,7 +4812,7 @@ async function loadOwnerDashboard() {
     const restrictedList = $("#owner-restricted-emails-list");
 
     customerList.innerHTML = '<tr><td colspan="7">Loading registered users...</td></tr>';
-    ticketList.innerHTML = '<tr><td colspan="6">Loading tickets...</td></tr>';
+    ticketList.innerHTML = '<tr><td colspan="6">Loading tickets…</td></tr>';
     if (restrictedList) restrictedList.innerHTML = '<tr><td colspan="5">Loading restricted addresses...</td></tr>';
 
     loadPaymentReconciliation();
