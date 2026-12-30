@@ -30,4 +30,26 @@ router.post(
     }
 );
 
+// Notch Pay webhook: the signature is checked on the raw body before anything
+// is trusted. Returns 503 while the provider is disabled so Notch Pay retries.
+router.post(
+    "/notch-pay",
+    webhookLimiter,
+    express.raw({ type: "*/*", limit: "1mb" }),
+    async (req, res) => {
+        if (!Buffer.isBuffer(req.body)) return res.status(415).json({ success: false, message: "Webhook body is missing." });
+        try {
+            const result = await require("../services/mobile-money-checkout.service").handleNotchPayWebhook({
+                rawBody: req.body,
+                headers: req.headers
+            });
+            return res.status(200).json(result);
+        } catch (error) {
+            const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+            if (status >= 500) console.error("[NOTCH PAY WEBHOOK]", error.message);
+            return res.status(status).json({ success: false, message: status >= 500 ? "Webhook processing failed." : error.message });
+        }
+    }
+);
+
 module.exports = router;
