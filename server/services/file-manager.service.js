@@ -126,7 +126,7 @@ async function existingTarget(botId, relative) {
 }
 
 async function listFiles(botId, relative = "") {
-    const { root, target } = await existingTarget(botId, relative);
+    const { target } = await existingTarget(botId, relative);
     const stat = await fs.promises.stat(target);
 
     if (!stat.isDirectory()) {

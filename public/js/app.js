@@ -2885,28 +2885,6 @@ async function connectGitHubSource(event) {
     }
 }
 
-async function createBot(event) {
-    event.preventDefault();
-
-    const name = $("#bot-name").value.trim();
-    const entryFile = $("#bot-entry").value.trim();
-
-    try {
-        await api("/bots", {
-            method: "POST",
-            body: JSON.stringify({ name, entryFile, runtime: "node" })
-        });
-
-        $("#create-bot-form").reset();
-        $("#bot-modal").classList.add("hidden");
-        notify("Bot created successfully.");
-        await loadBots();
-        switchView("bots");
-    } catch (error) {
-        notify(error.message);
-    }
-}
-
 const CONSOLE_STATE_LABELS = {
     running: "Running", online: "Running", stopped: "Stopped", offline: "Stopped",
     crashed: "Crashed", failed: "Failed", unavailable: "Unavailable",
@@ -3010,57 +2988,7 @@ async function processAction(id, action) {
     }
 }
 
-let uploadInProgress = false;
 
-function showUploadProgress(file, percent, status, phase = "uploading", loaded = 0) {
-    let panel = document.getElementById("upload-progress-panel");
-
-    if (!panel) {
-        panel = document.createElement("div");
-        panel.id = "upload-progress-panel";
-        panel.className = "upload-progress-panel";
-        document.body.appendChild(panel);
-    }
-
-    const formatSize = bytes => `${(bytes / 1048576).toFixed(2)} MB`;
-    const processing = phase === "processing";
-    const successful = phase === "success";
-    const failed = phase === "failed";
-
-    const displayPercent = successful ? 100 : Math.min(99, Math.max(0, percent || 0));
-
-    panel.innerHTML = `
-        <div class="upload-progress-header">
-            <strong>${successful ? "Deployment complete" : failed ? "Upload failed" : "Uploading deployment"}</strong>
-            <button type="button" id="close-upload-progress"
-                aria-label="Close upload status">×</button>
-        </div>
-
-        <div class="upload-progress-filename">${escapeHTML(file.name)}</div>
-
-        <div class="upload-progress-track ${processing ? "processing" : ""} ${failed ? "failed" : ""}">
-            <div class="upload-progress-fill"
-                style="width:${processing ? 35 : displayPercent}%"></div>
-        </div>
-
-        <div class="upload-progress-info">
-            <span>${escapeHTML(status)}</span>
-            <strong>${processing ? "..." : successful ? "100%" : failed ? "Failed" : `${displayPercent}%`}</strong>
-        </div>
-
-        <div class="upload-progress-size">
-            ${formatSize(loaded)} / ${formatSize(file.size)}
-        </div>
-    `;
-
-    panel.classList.add("visible");
-
-    document.getElementById("close-upload-progress")
-        .addEventListener("click", () => {
-            if (!uploadInProgress) panel.remove();
-            else notify("Please wait until the upload finishes.");
-        });
-}
 
 async function rollbackBot(botId, deploymentId) {
     if (!confirm("Restore this deployment? The current bot files will be replaced.")) return;
@@ -3232,7 +3160,6 @@ async function loadBotLogs() {
 }
 
 
-let terminalCommandRunning = false;
 let terminalCommandHistory = [];
 let terminalHistoryIndex = 0;
 let terminalAbortController = null;
@@ -3257,7 +3184,6 @@ function closeBotTerminal() {
     }
     terminalSocket = null;
     terminalSocketBotId = null;
-    terminalCommandRunning = false;
 }
 
 function connectBotTerminal(botId) {
@@ -4589,48 +4515,6 @@ document.addEventListener("submit", async event => {
         return;
     }
 
-    if (event.target.id === "runtime-config-form") {
-        event.preventDefault();
-        const runtime = $("#config-runtime").value;
-        const entryFile = $("#config-entry-file").value.trim();
-        const startupArgs = $("#startup-args").value.split(/\r?\n/).filter(arg => arg.length > 0);
-        const payload = {
-            runtime,
-            entryFile,
-            nodeVersion: $("#config-node-version").value,
-            pythonVersion: $("#config-python-version").value
-        };
-        try {
-            await api(`/bots/${encodeURIComponent(activeBotId)}/config`, {
-                method: "PUT",
-                body: { ...payload, startupArgs }
-            });
-            notify("Runtime and startup settings saved. Restart when ready to apply them.");
-            await loadDetails();
-        } catch (error) {
-            notify(error.message || "Unable to save runtime settings.");
-        }
-    }
-
-    if (event.target.id === "environment-config-form") {
-        event.preventDefault();
-        const name = $("#environment-name").value.trim();
-        const value = $("#environment-value").value;
-        if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)) {
-            notify("Enter a valid environment variable name.");
-            return;
-        }
-        try {
-            const result = await api(`/bots/${encodeURIComponent(activeBotId)}/config/environment`, {
-                method: "PUT",
-                body: { variables: { [name]: value } }
-            });
-            notify(result.message || "Variable encrypted and saved. Restart when ready.");
-            await loadDetails();
-        } catch (error) {
-            notify(error.message);
-        }
-    }
 
 });
 
