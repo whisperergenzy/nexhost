@@ -129,7 +129,7 @@ Payment receipts, refund requests, server subscriptions and reconciliation obser
 **Backups (paid servers only).** A daily automatic backup plus a Back up now button; the newest 3 are kept. Each backup is a `.tar.gz` of the server folder (without `node_modules`, `__pycache__`, `.venv`), stored under `<storage>/backups/<serverId>/`. All file access goes through `store` in `server-backup.service.js`, so an off-server store (S3 bucket) can replace local disk later. Restore needs a stopped server, checks the archive for unsafe paths first, and keeps installed dependencies. Download stays available while a server is stopped for non-payment.
 
 **When payment lapses** (`server-lifecycle.service.js`, runs every 5 minutes):
-1. Period ends: status `grace_period`, the server keeps running for 3 days (72 hours).
+1. Period ends: status `grace_period`, the server keeps running for 1 day (24 hours).
 2. Grace ends: status `suspended`, server is stopped, files and backups kept 7 days (`purge_after`).
 3. After 7 days: the server and its files and backups are deleted; the subscription becomes `expired`.
 A customer who cancels is stopped at period end with no grace, then the same 7 days. Renewing at any point before deletion restores the subscription.

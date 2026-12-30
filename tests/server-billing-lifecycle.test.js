@@ -117,14 +117,14 @@ test("upgrade rejects non-upgrades and servers that are not currently paid", { s
     await assert.rejects(() => billing.createServerUpgradeOrder({ ownerId: lapsed.userId, serverId: lapsed.botId, targetProductId: PLUS, ...base, idempotencyKey: key() }), { statusCode: 409 });
 });
 
-test("an ended period gets 3 days of grace and the server keeps working", { skip }, async () => {
+test("an ended period gets 1 day of grace and the server keeps working", { skip }, async () => {
     const fx = await paidServer({ periodEnd: "CURRENT_TIMESTAMP - INTERVAL '2 hours'" });
     const summary = await lifecycle.runLifecyclePass({ backups: false });
     assert.ok(summary.graced >= 1);
     const s = await sub(fx);
     assert.equal(s.status, "grace_period");
     const hours = (new Date(s.grace_period_end) - new Date(s.current_period_end)) / 36e5;
-    assert.equal(Math.round(hours), 72);
+    assert.equal(Math.round(hours), 24);
     await quota.reserveBotStart(fx.botId, fx.userId);
     await quota.releaseBotReservation(fx.botId);
 });
