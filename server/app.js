@@ -6,6 +6,9 @@ const { apiLimiter } = require("./middleware/rate-limit");
 const { query } = require("../database/postgres");
 
 const app = express();
+// Behind one trusted proxy (for example a Cloudflare tunnel), Express reads the client
+// address from X-Forwarded-For. Only enabled when NEXHOST_TRUST_PROXY is exactly "true".
+app.set("trust proxy", process.env.NEXHOST_TRUST_PROXY === "true" ? 1 : false);
 
 const authRoutes = require("./routes/auth.routes");
 const botRoutes = require("./routes/bot.routes");
