@@ -1658,6 +1658,33 @@ function billingMethodLabel(method) {
     })[method] || method || "—";
 }
 
+// A value shown in full, wrapping onto as many lines as needed, with a Copy button.
+function copyRowHtml(label, value) {
+    const text = String(value || "");
+    return '<div class="copy-row"><span class="copy-label">' + escapeHTML(label) + '</span>' +
+        '<code class="copy-value">' + escapeHTML(text) + '</code>' +
+        '<button type="button" class="secondary-btn copy-btn" data-copy-value="' + escapeHTML(text) + '">Copy</button></div>';
+}
+
+async function copyText(text, button) {
+    try {
+        await navigator.clipboard.writeText(text);
+    } catch {
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand("copy");
+        area.remove();
+    }
+    const original = button.textContent;
+    button.textContent = "Copied";
+    setTimeout(() => { button.textContent = original; }, 1500);
+}
+
 // Bank details come from the server only when bank transfer is configured.
 function bankTransferDetailsHtml(order) {
     const details = order.bankInstructions || {};
@@ -1667,8 +1694,9 @@ function bankTransferDetailsHtml(order) {
         '<ul><li>Bank: ' + escapeHTML(details.bankName || "") + '</li>' +
         '<li>Account name: ' + escapeHTML(details.accountName || "") + '</li>' +
         '<li>Account number: ' + escapeHTML(details.accountNumber || "") + '</li>' +
-        (details.swift ? '<li>SWIFT / BIC: ' + escapeHTML(details.swift) + '</li>' : '') +
-        '<li>Payment reference: <code>' + escapeHTML(order.id || "") + '</code></li></ul>' +
+        (details.swift ? '<li>SWIFT / BIC: ' + escapeHTML(details.swift) + '</li>' : '') + '</ul>' +
+        copyRowHtml("Account number", details.accountNumber) +
+        copyRowHtml("Payment reference", order.id) +
         '<form id="bank-transfer-form" data-order-id="' + escapeHTML(order.id || "") + '">' +
         '<label>Transfer reference from your bank<input name="transferReference" required minlength="4" maxlength="180" autocomplete="off"></label>' +
         '<button class="secondary-btn" type="submit">I have sent the transfer</button></form>' +
@@ -1681,9 +1709,9 @@ function cryptoTransferDetailsHtml(order) {
     const amount = billingMoney(order.amount_minor, "USD");
     return '<div class="billing-instruction-callout"><strong>Pay with cryptocurrency</strong>' +
         '<p>Send exactly ' + escapeHTML(amount) + ' worth of ' + escapeHTML(details.asset || "") + ' (1:1) on the ' + escapeHTML(details.network || "") + ' network only. Sending on another network can lose your funds.</p>' +
-        '<ul><li>Receiving wallet: <code>' + escapeHTML(details.wallet || "") + '</code></li>' +
-        '<li>Network: ' + escapeHTML(details.network || "") + '</li>' +
-        '<li>Order reference: <code>' + escapeHTML(order.id || "") + '</code></li></ul>' +
+        '<p>Network: <strong>' + escapeHTML(details.network || "") + '</strong></p>' +
+        copyRowHtml("Receiving wallet", details.wallet) +
+        copyRowHtml("Order reference", order.id) +
         '<form id="crypto-transaction-form" data-order-id="' + escapeHTML(order.id || "") + '">' +
         '<label>Transaction hash from your wallet<input name="transactionHash" required minlength="20" maxlength="120" autocomplete="off" spellcheck="false"></label>' +
         '<button class="secondary-btn" type="submit">I have sent the payment</button></form>' +
@@ -4341,6 +4369,11 @@ document.addEventListener("click", async event => {
     if (!event.target.closest(".server-menu-wrap")) {
         document.querySelectorAll(".server-menu").forEach(item => item.classList.add("hidden"));
         document.querySelectorAll("[data-server-menu-toggle]").forEach(item => item.setAttribute("aria-expanded", "false"));
+    }
+    const copyButton = event.target.closest("[data-copy-value]");
+    if (copyButton) {
+        copyText(copyButton.dataset.copyValue, copyButton);
+        return;
     }
     const githubButton = event.target.closest("[data-server-connect-github]");
     if (githubButton) {

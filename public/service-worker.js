@@ -1,16 +1,16 @@
 "use strict";
 
 const CACHE_PREFIX = "nexhost-static-";
-const CACHE_NAME = `${CACHE_PREFIX}20261231-crypto-transfer`;
+const CACHE_NAME = `${CACHE_PREFIX}20261231-copy-rows`;
 const OFFLINE_URL = "/offline.html";
 const STATIC_ASSETS = [
   OFFLINE_URL,
   "/manifest.webmanifest",
-  "/css/style.css?v=20261231-crypto-transfer",
-  "/js/petals.js?v=20261231-crypto-transfer",
-  "/js/success-pop.js?v=20261231-crypto-transfer",
-  "/js/app.js?v=20261231-crypto-transfer",
-  "/js/git-deployments.js?v=20261231-crypto-transfer",
+  "/css/style.css?v=20261231-copy-rows",
+  "/js/petals.js?v=20261231-copy-rows",
+  "/js/success-pop.js?v=20261231-copy-rows",
+  "/js/app.js?v=20261231-copy-rows",
+  "/js/git-deployments.js?v=20261231-copy-rows",
   "/icons/icon-192.svg",
   "/icons/icon-512.svg",
   "/icons/icon-maskable-512.svg"

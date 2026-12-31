@@ -5803,3 +5803,36 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     width: 100%;
     box-sizing: border-box;
 }
+
+/* Copyable values: the full text wraps on screen, and the Copy button stays beside it. */
+.copy-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0;
+}
+
+.copy-label {
+    flex: 0 0 100%;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.copy-value {
+    flex: 1 1 200px;
+    min-width: 0;
+    display: block;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(100, 116, 139, 0.12);
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-all;
+}
+
+.copy-btn {
+    flex: 0 0 auto;
+}
