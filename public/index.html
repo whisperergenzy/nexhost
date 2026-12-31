@@ -12,7 +12,7 @@
     <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261231-bank-transfer">
+    <link rel="stylesheet" href="/css/style.css?v=20261231-crypto-transfer">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -38,10 +38,10 @@
             }, 15000);
         });
     </script>
-    <script src="/js/petals.js?v=20261231-bank-transfer" defer></script>
-    <script src="/js/success-pop.js?v=20261231-bank-transfer" defer></script>
-    <script src="/js/app.js?v=20261231-bank-transfer" defer></script>
-    <script src="/js/git-deployments.js?v=20261231-bank-transfer" defer></script>
+    <script src="/js/petals.js?v=20261231-crypto-transfer" defer></script>
+    <script src="/js/success-pop.js?v=20261231-crypto-transfer" defer></script>
+    <script src="/js/app.js?v=20261231-crypto-transfer" defer></script>
+    <script src="/js/git-deployments.js?v=20261231-crypto-transfer" defer></script>
     <script>
         // Register the root-scoped PWA worker. The worker only caches public
         // static assets and never intercepts API or authenticated data.
@@ -917,6 +917,13 @@
                         <label>Currency<input name="observedCurrency" required maxlength="3" pattern="[A-Za-z]{3}"></label>
                         <label>Statement note<input name="note" required minlength="5" maxlength="500"></label>
                         <button class="primary-btn" type="submit">Confirm bank transfer</button>
+                    </form>
+                    <form id="crypto-confirm-form" class="billing-form-grid" autocomplete="off">
+                        <label>Order ID<input name="orderId" required maxlength="100"></label>
+                        <label>Transaction hash (from the block explorer)<input name="transactionHash" required minlength="20" maxlength="120" spellcheck="false"></label>
+                        <label>Amount received in cents (USD order)<input name="observedAmountMinor" type="number" min="0" step="1" required></label>
+                        <label>Statement note<input name="note" required minlength="5" maxlength="500"></label>
+                        <button class="primary-btn" type="submit">Confirm crypto payment</button>
                     </form>
                     <div class="owner-table-wrap">
                         <table class="owner-table">

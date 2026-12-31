@@ -27,6 +27,8 @@ router.post("/orders", controller.createOrder);
 router.post("/orders/:orderId/mobile-money", controller.startMobileMoneyCheckout);
 router.post("/orders/:orderId/bank-transfer-reference", controller.submitBankTransferReference);
 router.post("/admin/orders/:orderId/bank-transfer-confirmation", controller.confirmBankTransfer);
+router.post("/orders/:orderId/crypto-transaction-hash", controller.submitCryptoTransactionHash);
+router.post("/admin/orders/:orderId/crypto-transaction-confirmation", controller.confirmCryptoTransaction);
 router.get("/orders", controller.listOrders);
 router.get("/subscription", controller.getSubscription);
 router.get("/admin/reconciliation", controller.listPaymentReconciliation);

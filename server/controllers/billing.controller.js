@@ -55,6 +55,52 @@ async function setPlanActive(req, res) {
 }
 
 const bankTransfer = require("../services/bank-transfer.service");
+const cryptoTransfer = require("../services/crypto-transfer.service");
+
+async function submitCryptoTransactionHash(req, res) {
+    try {
+        const body = req.body || {};
+        const event = await cryptoTransfer.submitTransactionHash({
+            orderId: req.params.orderId,
+            ownerId: req.user.id,
+            transactionHash: body.transactionHash
+        });
+        return res.status(201).json({
+            success: true,
+            message: "Thanks. NEXHOST will confirm your payment after checking the transaction on the blockchain.",
+            event: { id: event.id, result: event.result }
+        });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status === 500) console.error("[CRYPTO HASH SUBMIT]", error.message);
+        return res.status(status).json({ success: false, message: status === 500 ? "Unable to record the transaction hash." : error.message });
+    }
+}
+
+async function confirmCryptoTransaction(req, res) {
+    if (req.user?.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Administrator access required." });
+    }
+    try {
+        const body = req.body || {};
+        const result = await cryptoTransfer.confirmTransaction({
+            orderId: req.params.orderId,
+            adminId: req.user.id,
+            transactionHash: body.transactionHash,
+            observedAmountMinor: body.observedAmountMinor,
+            note: body.note
+        });
+        return res.status(200).json({
+            success: true,
+            message: result.duplicate ? "This payment was already confirmed." : "Crypto payment confirmed and the order was activated.",
+            duplicate: result.duplicate
+        });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status === 500) console.error("[CRYPTO CONFIRM]", error.message);
+        return res.status(status).json({ success: false, message: status === 500 ? "Unable to confirm the crypto payment." : error.message });
+    }
+}
 
 async function submitBankTransferReference(req, res) {
     try {
@@ -117,9 +163,10 @@ async function createOrder(req, res) {
         });
 
         const bankDetails = result.order.payment_method === "bank" ? bankTransfer.instructions() : null;
+        const cryptoDetails = result.order.payment_method === "crypto" ? cryptoTransfer.instructions() : null;
         return res.status(202).json({
             success: true,
-            order: { ...result.order, bankInstructions: bankDetails },
+            order: { ...result.order, bankInstructions: bankDetails, cryptoInstructions: cryptoDetails },
             reused: result.reused,
             checkout: {
                 available: false,
@@ -155,9 +202,10 @@ async function createServerOrder(req, res) {
             billingInterval: body.interval || "monthly"
         });
         const bankDetails = result.order.payment_method === "bank" ? bankTransfer.instructions() : null;
+        const cryptoDetails = result.order.payment_method === "crypto" ? cryptoTransfer.instructions() : null;
         return res.status(202).json({
             success: true,
-            order: { ...result.order, bankInstructions: bankDetails },
+            order: { ...result.order, bankInstructions: bankDetails, cryptoInstructions: cryptoDetails },
             reused: result.reused,
             checkout: {
                 available: false,
@@ -497,4 +545,4 @@ async function startMobileMoneyCheckout(req, res) {
     } catch (error) { return sendBillingError(res, error, "[MOBILE MONEY CHECKOUT]"); }
 }
 
-module.exports = { submitBankTransferReference, confirmBankTransfer, listAdminServerOverview, listAdminRefunds, startMobileMoneyCheckout, createServerRenewalOrder, createServerUpgradeOrder, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };
+module.exports = { submitBankTransferReference, confirmBankTransfer, submitCryptoTransactionHash, confirmCryptoTransaction, listAdminServerOverview, listAdminRefunds, startMobileMoneyCheckout, createServerRenewalOrder, createServerUpgradeOrder, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };

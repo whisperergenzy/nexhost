@@ -1545,7 +1545,9 @@ async function createServerPurchase(productId) {
         const order = result.order || {};
         const panel = $("#billing-server-order-result");
         if (panel) {
-            panel.innerHTML = order.bankInstructions ? bankTransferDetailsHtml(order) : '<strong>Server order recorded — payment is not available yet.</strong><p>Order reference: <code>' + escapeHTML(order.id || "unavailable") + '</code></p><p>Server: ' + escapeHTML(order.plan_name || product.name) + ' · ' + escapeHTML(billingMoney(order.amount_minor, order.currency)) + '</p><p>Payment status: Pending — no payment was taken.</p><p>' + escapeHTML(result.checkout?.message || "The server will be provisioned only after verified payment settlement.") + '</p><div class="billing-heading-actions"><button class="secondary-btn" type="button" data-view="billing">View in Billing</button><button id="server-purchase-another" class="primary-btn" type="button">Choose another server</button></div>';
+            panel.innerHTML = order.bankInstructions ? bankTransferDetailsHtml(order)
+            : order.cryptoInstructions ? cryptoTransferDetailsHtml(order)
+            : '<strong>Server order recorded — payment is not available yet.</strong><p>Order reference: <code>' + escapeHTML(order.id || "unavailable") + '</code></p><p>Server: ' + escapeHTML(order.plan_name || product.name) + ' · ' + escapeHTML(billingMoney(order.amount_minor, order.currency)) + '</p><p>Payment status: Pending — no payment was taken.</p><p>' + escapeHTML(result.checkout?.message || "The server will be provisioned only after verified payment settlement.") + '</p><div class="billing-heading-actions"><button class="secondary-btn" type="button" data-view="billing">View in Billing</button><button id="server-purchase-another" class="primary-btn" type="button">Choose another server</button></div>';
             panel.classList.remove("hidden");
         }
         $("#server-purchase-config")?.classList.add("hidden");
@@ -1673,6 +1675,59 @@ function bankTransferDetailsHtml(order) {
         '<p class="muted">Your server is provisioned only after NEXHOST confirms the transfer.</p></div>';
 }
 
+// Crypto orders are priced in USD and paid in a USD-pegged stablecoin, 1:1.
+function cryptoTransferDetailsHtml(order) {
+    const details = order.cryptoInstructions || {};
+    const amount = billingMoney(order.amount_minor, "USD");
+    return '<div class="billing-instruction-callout"><strong>Pay with cryptocurrency</strong>' +
+        '<p>Send exactly ' + escapeHTML(amount) + ' worth of ' + escapeHTML(details.asset || "") + ' (1:1) on the ' + escapeHTML(details.network || "") + ' network only. Sending on another network can lose your funds.</p>' +
+        '<ul><li>Receiving wallet: <code>' + escapeHTML(details.wallet || "") + '</code></li>' +
+        '<li>Network: ' + escapeHTML(details.network || "") + '</li>' +
+        '<li>Order reference: <code>' + escapeHTML(order.id || "") + '</code></li></ul>' +
+        '<form id="crypto-transaction-form" data-order-id="' + escapeHTML(order.id || "") + '">' +
+        '<label>Transaction hash from your wallet<input name="transactionHash" required minlength="20" maxlength="120" autocomplete="off" spellcheck="false"></label>' +
+        '<button class="secondary-btn" type="submit">I have sent the payment</button></form>' +
+        '<p class="muted">Your server is provisioned only after NEXHOST confirms the transaction on the blockchain.</p></div>';
+}
+
+async function submitCryptoTransaction(event) {
+    event.preventDefault();
+    const form = event.target;
+    const button = form.querySelector("button[type='submit']");
+    button.disabled = true;
+    try {
+        const result = await api("/billing/orders/" + encodeURIComponent(form.dataset.orderId) + "/crypto-transaction-hash", {
+            method: "POST",
+            body: { transactionHash: form.elements.transactionHash.value.trim() }
+        });
+        form.innerHTML = '<p><strong>Transaction hash received.</strong> ' + escapeHTML(result.message || "") + '</p>';
+    } catch (error) {
+        button.disabled = false;
+        notify(error.message || "Unable to record the transaction hash.", "error");
+    }
+}
+
+async function submitCryptoConfirmation(event) {
+    event.preventDefault();
+    const form = event.target;
+    const orderId = form.elements.orderId.value.trim();
+    try {
+        const result = await api("/billing/admin/orders/" + encodeURIComponent(orderId) + "/crypto-transaction-confirmation", {
+            method: "POST",
+            body: {
+                transactionHash: form.elements.transactionHash.value.trim(),
+                observedAmountMinor: Number(form.elements.observedAmountMinor.value),
+                note: form.elements.note.value.trim()
+            }
+        });
+        form.reset();
+        notify(result.message || "Crypto payment confirmed.", "success");
+        loadPaymentReconciliation();
+    } catch (error) {
+        notify(error.message || "Unable to confirm the crypto payment.", "error");
+    }
+}
+
 async function submitBankTransfer(event) {
     event.preventDefault();
     const form = event.target;
@@ -1730,6 +1785,8 @@ function renderBillingInstructions(order) {
     subtitle.textContent = "Order " + reference + " · " + amount;
     content.innerHTML = bank && order.bankInstructions
         ? bankTransferDetailsHtml(order)
+        : order.payment_method === "crypto" && order.cryptoInstructions
+        ? cryptoTransferDetailsHtml(order)
         : bank
         ? '<div class="billing-instruction-callout"><strong>Bank transfer is not accepting deposits yet.</strong><p>NEXHOST has recorded your order, but verified business bank details and reconciliation are not configured. Do not transfer money to any account claiming to belong to NEXHOST.</p></div><ol><li>Keep this order reference: <strong>' + escapeHTML(reference) + '</strong>.</li><li>Wait until NEXHOST publishes verified bank details and confirms this order is payable.</li><li>After a future transfer, NEXHOST will reconcile the incoming deposit against the exact amount and reference. A receipt alone will not activate your plan.</li></ol>'
         : '<div class="billing-instruction-callout"><strong>Crypto payments are not accepting transfers yet.</strong><p>No official NEXHOST wallet address, supported asset, or blockchain network has been configured. Do not send cryptocurrency to any address provided outside the verified NEXHOST dashboard.</p></div><ol><li>Keep this order reference: <strong>' + escapeHTML(reference) + '</strong>.</li><li>Wait for NEXHOST to publish the supported asset, exact network, and verified payment destination.</li><li>Future payments will require independent on-chain or processor verification and the required confirmations. A submitted transaction hash alone will not activate your plan.</li></ol>';
@@ -4591,6 +4648,14 @@ document.addEventListener("submit", async event => {
     }
     if (event.target.id === "bank-confirm-form") {
         await submitBankConfirmation(event);
+        return;
+    }
+    if (event.target.id === "crypto-transaction-form") {
+        await submitCryptoTransaction(event);
+        return;
+    }
+    if (event.target.id === "crypto-confirm-form") {
+        await submitCryptoConfirmation(event);
         return;
     }
     if (event.target.id === "bot-terminal-form") {
