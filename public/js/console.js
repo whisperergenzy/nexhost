@@ -14,6 +14,10 @@
     let toastTimer;
 
     function notify(text, type = "success") {
+        if (type === "success" && window.showSuccessPop) {
+            window.showSuccessPop(text);
+            return;
+        }
         const toast = $("#toast");
         const success = type === "success";
         toast.className = `toast ${success ? "toast-success" : "toast-error"}`;

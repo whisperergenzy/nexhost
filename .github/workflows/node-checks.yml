@@ -43,7 +43,7 @@ jobs:
         run: |
           npx --yes eslint@8.57.0 --no-eslintrc --env node,es2022,browser \
             --parser-options=ecmaVersion:2022,sourceType:script \
-            --global "api,notify,notifyPersistent,escapeHTML,activeBotId,detailMode,detailModeHistory,$" \
+            --global "api,notify,notifyPersistent,showSuccessPop,escapeHTML,activeBotId,detailMode,detailModeHistory,$" \
             --rule '{"no-undef":"error","no-dupe-keys":"error","no-dupe-args":"error","no-redeclare":"error","no-const-assign":"error","no-unreachable":"error"}' \
             server database public/js
 

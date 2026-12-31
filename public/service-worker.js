@@ -1,15 +1,16 @@
 "use strict";
 
 const CACHE_PREFIX = "nexhost-static-";
-const CACHE_NAME = `${CACHE_PREFIX}20261231-big-badge`;
+const CACHE_NAME = `${CACHE_PREFIX}20261231-center-badge`;
 const OFFLINE_URL = "/offline.html";
 const STATIC_ASSETS = [
   OFFLINE_URL,
   "/manifest.webmanifest",
-  "/css/style.css?v=20261231-big-badge",
-  "/js/petals.js?v=20261231-big-badge",
-  "/js/app.js?v=20261231-big-badge",
-  "/js/git-deployments.js?v=20261231-big-badge",
+  "/css/style.css?v=20261231-center-badge",
+  "/js/petals.js?v=20261231-center-badge",
+  "/js/success-pop.js?v=20261231-center-badge",
+  "/js/app.js?v=20261231-center-badge",
+  "/js/git-deployments.js?v=20261231-center-badge",
   "/icons/icon-192.svg",
   "/icons/icon-512.svg",
   "/icons/icon-maskable-512.svg"
