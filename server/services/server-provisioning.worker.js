@@ -304,6 +304,11 @@ async function processSourceImport(job) {
     }
     await completeJob(job, server.id, "stopped",
         "Source imported successfully. Your application is stopped. Press Start when you are ready to run it.");
+    await query(`
+        INSERT INTO server_notification_attempts (server_id, notification_type, recipient, status)
+        VALUES ($1, 'ready', $2, 'queued')
+        ON CONFLICT (server_id, notification_type) DO NOTHING
+    `, [server.id, server.owner_email]);
     if (server.source_archive_path) {
         await fs.rm(server.source_archive_path, { force: true }).catch(() => {});
     }
