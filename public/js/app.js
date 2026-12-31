@@ -2799,6 +2799,21 @@ function resetConnectGitHubForm() {
     $("#connect-github-form")?.classList.remove("hidden");
 }
 
+// Opens the repository form either to connect a first repository (clone) or to
+// change the repository of a server that already has one (change and deploy).
+function openGitHubSourceModal(serverId, changing) {
+    resetConnectGitHubForm();
+    $("#connect-github-server-id").value = serverId;
+    $("#connect-github-form").dataset.mode = changing ? "change" : "connect";
+    $("#connect-github-title").textContent = changing ? "Change Repository" : "Connect Application Source";
+    $("#connect-github-intro").textContent = changing
+        ? "The latest commit of the new repository is deployed straight away, and files from the current repository are removed. If you use deploy-on-push, add the webhook to the new repository."
+        : "Connect a GitHub repository or upload one or more application files. Uploaded files are packaged automatically; the server stays stopped until you press Start.";
+    $("#connect-github-submit").textContent = changing ? "Change and Deploy" : "Clone Repository";
+    $("#connect-github-error")?.classList.add("hidden");
+    $("#server-source-modal").classList.remove("hidden");
+}
+
 // Follows a clone job until the server is ready, then opens the Git Deployments tab.
 async function watchGitHubClone(serverId) {
     const watch = ++cloneWatchToken;
@@ -2855,22 +2870,30 @@ async function watchGitHubClone(serverId) {
 
 async function connectGitHubSource(event) {
     event.preventDefault();
-    const button = $("#connect-github-form button[type='submit']");
+    const button = $("#connect-github-submit");
     const serverId = $("#connect-github-server-id").value;
+    const changing = $("#connect-github-form").dataset.mode === "change";
     const errorBox = $("#connect-github-error");
     const showError = message => { if (errorBox) { errorBox.textContent = message || ""; errorBox.classList.toggle("hidden", !message); } };
     showError("");
     button.disabled = true;
-    button.textContent = "Checking repository…";
+    button.textContent = changing ? "Changing repository…" : "Checking repository…";
+    const body = JSON.stringify({
+        sourceUrl: $("#connect-github-url").value.trim(),
+        sourceBranch: $("#connect-github-branch").value.trim() || "main",
+        sourceToken: $("#connect-github-token").value
+    });
     try {
-        await api("/servers/" + encodeURIComponent(serverId) + "/source/github", {
-            method: "POST",
-            body: JSON.stringify({
-                sourceUrl: $("#connect-github-url").value.trim(),
-                sourceBranch: $("#connect-github-branch").value.trim() || "main",
-                sourceToken: $("#connect-github-token").value
-            })
-        });
+        if (changing) {
+            const result = await api("/bots/" + encodeURIComponent(serverId) + "/git/repository", { method: "PUT", body });
+            $("#connect-github-token").value = "";
+            $("#server-source-modal").classList.add("hidden");
+            resetConnectGitHubForm();
+            notify(result.message || "Repository changed.", "success");
+            await openDetails(serverId, "deployments");
+            return;
+        }
+        await api("/servers/" + encodeURIComponent(serverId) + "/source/github", { method: "POST", body });
         // Repository accepted: clear the secret from the form and follow the clone.
         $("#connect-github-token").value = "";
         $("#connect-github-form").classList.add("hidden");
@@ -2884,7 +2907,7 @@ async function connectGitHubSource(event) {
         if (field) $(field)?.focus();
     } finally {
         button.disabled = false;
-        button.textContent = "Clone Repository";
+        button.textContent = changing ? "Change and Deploy" : "Clone Repository";
     }
 }
 
@@ -4218,9 +4241,12 @@ document.addEventListener("click", async event => {
     }
     const githubButton = event.target.closest("[data-server-connect-github]");
     if (githubButton) {
-        resetConnectGitHubForm();
-        $("#connect-github-server-id").value = githubButton.dataset.serverConnectGithub;
-        $("#server-source-modal").classList.remove("hidden");
+        openGitHubSourceModal(githubButton.dataset.serverConnectGithub, false);
+        return;
+    }
+    const changeGithubButton = event.target.closest("[data-server-change-github]");
+    if (changeGithubButton) {
+        openGitHubSourceModal(changeGithubButton.dataset.serverChangeGithub, true);
         return;
     }
     const retryButton = event.target.closest("[data-server-retry]");

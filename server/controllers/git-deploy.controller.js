@@ -13,6 +13,7 @@ function fail(res, error, fallback) {
     return res.status(status).json({
         success: false,
         code: error?.code || undefined,
+        field: error?.field || undefined,
         message: status >= 500 && !known && error?.code !== "GITHUB_API_ERROR"
             ? fallback
             : (error?.message || fallback)
@@ -131,6 +132,28 @@ async function rollback(req, res) {
     }
 }
 
+async function changeRepository(req, res) {
+    try {
+        const body = req.body && typeof req.body === "object" ? req.body : {};
+        const started = await gitDeploy.changeRepository({
+            botId: req.params.id,
+            ownerId: req.user.id,
+            sourceUrl: body.sourceUrl,
+            sourceBranch: body.sourceBranch || "main",
+            sourceToken: body.sourceToken || "",
+            initiatedByUserId: req.user.id,
+            initiatedByLabel: deploymentRequestLabel(req)
+        });
+        return res.status(202).json({
+            success: true,
+            message: `Repository changed. Deploying ${started.deployment.shortSha} from the new repository.`,
+            deployment: started.deployment
+        });
+    } catch (error) {
+        return fail(res, error, "Unable to change the repository.");
+    }
+}
+
 module.exports = {
     overview,
     updateSettings,
@@ -139,5 +162,6 @@ module.exports = {
     history,
     deploymentStatus,
     deploy,
-    rollback
+    rollback,
+    changeRepository
 };

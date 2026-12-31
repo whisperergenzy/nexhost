@@ -17,7 +17,8 @@ const {
     folderToSubpath,
     validateCommitReference,
     parseGitHubRepository,
-    shortSha
+    shortSha,
+    validateGitHubUrl
 } = require("./git-validation");
 
 const ACTIVE_STATUSES = ["queued", "installing", "starting"];
@@ -898,6 +899,100 @@ async function runDeployment(plan, deployment) {
 // Webhook support (pending push coalescing)
 // ---------------------------------------------------------------------------
 
+// Points a connected server at another GitHub repository and deploys the latest
+// commit of that repository. The deployed-deployment pointer is kept on purpose:
+// the deployment reads the manifest of the previous repository from it and removes
+// those files, so nothing from the old repository is left behind.
+async function changeRepository({
+    botId,
+    ownerId = null,
+    sourceUrl,
+    sourceBranch = "main",
+    sourceToken = "",
+    initiatedByUserId = null,
+    initiatedByLabel = "Unknown"
+}) {
+    const ctx = await loadContext(botId, ownerId);
+    assertGitConnected(ctx);
+    await assertServerReady(ctx);
+
+    if (!validateGitHubUrl(sourceUrl)) {
+        throw typedError("GIT_VALIDATION", "Enter a valid GitHub repository URL.", 400);
+    }
+    const url = sourceUrl.trim();
+    let branch;
+    try {
+        branch = validateBranchName(sourceBranch || "main");
+    } catch (error) {
+        throw typedError(error.code || "GIT_VALIDATION", error.message, 400);
+    }
+    const token = typeof sourceToken === "string" ? sourceToken : "";
+    if (token.length > 500 || /[\x00-\x20\x7f]/.test(token)) {
+        throw typedError("GIT_VALIDATION", "Invalid GitHub access token.", 400);
+    }
+
+    // Check the new repository before anything is changed, so a bad URL, branch or
+    // token leaves the current connection untouched.
+    try {
+        await githubClient.getRepositoryAccess(url, token);
+        await githubClient.assertBranchExists(url, branch, token);
+    } catch (error) {
+        if (error.code === "GITHUB_API_ERROR") {
+            const failure = typedError("GITHUB_ACCESS", error.message, 400);
+            failure.field = error.needsToken ? "token" : "url";
+            throw failure;
+        }
+        if (error.code === "GIT_BRANCH_NOT_FOUND") {
+            const failure = typedError("GIT_BRANCH_NOT_FOUND", error.message, 400);
+            failure.field = "branch";
+            throw failure;
+        }
+        if (error.code === "GITHUB_UNREACHABLE") {
+            throw typedError("GITHUB_UNREACHABLE", error.message, 502);
+        }
+        throw error;
+    }
+
+    const release = lifecycleLock.acquire(ctx.bot_id);
+    if (!release) throw typedError("GIT_DEPLOY_BUSY", "Another operation is already running for this server.", 409);
+    try {
+        if (await isBusy(ctx.bot_id)) {
+            throw typedError("GIT_DEPLOY_BUSY", "A deployment is already running for this server.", 409);
+        }
+        const encrypted = token ? botConfigService.encryptSecret(token) : null;
+        await withTransaction(async client => {
+            await client.query(`
+                UPDATE servers
+                SET source_url = $1, source_branch = $2,
+                    source_token_iv = $3, source_token_auth_tag = $4, source_token_ciphertext = $5,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = $6
+            `, [
+                url, branch,
+                encrypted?.iv || null, encrypted?.auth_tag || null, encrypted?.ciphertext || null,
+                ctx.server_id
+            ]);
+            // A commit waiting from the old repository must not be deployed later.
+            await client.query(
+                "UPDATE server_git_settings SET pending_commit_sha = NULL WHERE bot_id = $1",
+                [ctx.bot_id]
+            );
+        });
+    } finally {
+        release();
+    }
+
+    return startDeployment({
+        botId,
+        ownerId,
+        commitSha: null,
+        mode: "deploy",
+        trigger: "manual",
+        initiatedByUserId,
+        initiatedByLabel
+    });
+}
+
 async function setPendingCommit(botId, sha) {
     await query(`
         UPDATE server_git_settings
@@ -1035,6 +1130,7 @@ module.exports = {
     updateSettings,
     regenerateWebhookSecret,
     startDeployment,
+    changeRepository,
     deployCommit: options => startDeployment({ ...options, mode: "deploy" }),
     rollback: options => startDeployment({ ...options, mode: "rollback" }),
     setPendingCommit,

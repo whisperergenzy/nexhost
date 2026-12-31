@@ -129,8 +129,23 @@ function shortSha(sha) {
     return typeof sha === "string" ? sha.slice(0, 7) : "";
 }
 
+function validateGitHubUrl(value) {
+    if (typeof value !== "string" || value.length > 500) return false;
+    try {
+        const url = new URL(value);
+        return url.protocol === "https:" &&
+            url.hostname.toLowerCase() === "github.com" &&
+            !url.port && !url.search && !url.hash &&
+            !url.username && !url.password &&
+            /^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(url.pathname);
+    } catch {
+        return false;
+    }
+}
+
 module.exports = {
     validateBranchName,
+    validateGitHubUrl,
     normalizeFolder,
     folderToSubpath,
     isFullCommitSha,

@@ -99,6 +99,7 @@
               <div class="git-actions">
                 <button class="secondary-btn" type="button" data-git-action="toggle-settings" aria-expanded="${state.settingsOpen}">⚙ Settings</button>
                 <button class="secondary-btn" type="button" data-git-action="rollback" ${busy || state.busyAction ? "disabled" : ""}>↶ Rollback</button>
+                <button class="secondary-btn" type="button" data-server-change-github="${esc(state.botId)}" data-repo-url="${esc(o.repository.url)}" ${busy || state.busyAction ? "disabled" : ""}>Change repository</button>
                 <button class="primary-btn" type="button" data-git-action="deploy-latest" ${busy || state.busyAction ? "disabled" : ""}>${state.busyAction === "deploy" ? "Starting…" : "▶ Deploy latest"}</button>
               </div>
             </section>

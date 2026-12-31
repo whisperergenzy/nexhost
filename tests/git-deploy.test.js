@@ -549,3 +549,85 @@ test("only the owner can read or change a server's Git deployments", { skip }, a
         assert.equal(exists(owner.botId, "index.js"), false);
     } finally { owner.restore(); other.restore(); }
 });
+
+function stubGitHubAccess(overrides = {}) {
+    const githubImport = require("../server/services/github-import.service");
+    const originals = { getRepositoryAccess: githubImport.getRepositoryAccess, assertBranchExists: githubImport.assertBranchExists };
+    githubImport.getRepositoryAccess = overrides.getRepositoryAccess || (async () => ({ fullName: "acme/new-widgets", private: false }));
+    githubImport.assertBranchExists = overrides.assertBranchExists || (async () => {});
+    return () => Object.assign(githubImport, originals);
+}
+
+test("changing the repository deploys the new repository's latest commit and removes the old files", { skip }, async () => {
+    const s = await scenario();
+    const restoreAccess = stubGitHubAccess();
+    let restoreRepo = () => {};
+    try {
+        const oldCommit = s.github.addCommit("main", "old repo", { "index.js": "old", "old.js": "old", "lib/keep.js": "k" });
+        await s.deploy(oldCommit);
+        assert.equal(exists(s.botId, "old.js"), true);
+        // A commit waiting from the old repository must not survive the change.
+        await gitDeploy.setPendingCommit(s.botId, oldCommit);
+
+        const newRepo = h.createFakeGitHub();
+        const newCommit = newRepo.addCommit("main", "new repo", { "index.js": "new", "lib/new.js": "n" });
+        restoreRepo = gitDeploy.setDependencies({ github: newRepo.api });
+
+        const started = await gitDeploy.changeRepository({
+            botId: s.botId, ownerId: s.userId,
+            sourceUrl: "https://github.com/acme/new-widgets", sourceBranch: "main", sourceToken: "",
+            initiatedByUserId: s.userId, initiatedByLabel: s.email
+        });
+        await started.completion;
+        const result = await gitDeploy.getDeployment(s.botId, s.userId, started.deployment.id);
+
+        assert.equal(result.status, "succeeded");
+        assert.equal(result.commitSha, newCommit);
+        assert.equal(read(s.botId, "index.js"), "new");
+        assert.equal(read(s.botId, "lib/new.js"), "n");
+        assert.equal(exists(s.botId, "old.js"), false, "files from the old repository are replaced");
+        assert.equal(exists(s.botId, "lib/keep.js"), false);
+
+        const row = (await env.postgres.query("SELECT source_url FROM servers WHERE bot_id = $1", [s.botId])).rows[0];
+        assert.equal(row.source_url, "https://github.com/acme/new-widgets");
+        const settings = (await env.postgres.query("SELECT pending_commit_sha FROM server_git_settings WHERE bot_id = $1", [s.botId])).rows[0];
+        assert.equal(settings?.pending_commit_sha ?? null, null);
+    } finally { restoreAccess(); restoreRepo(); s.restore(); }
+});
+
+test("a repository that fails the GitHub check leaves the current connection untouched", { skip }, async () => {
+    const s = await scenario();
+    const before = (await env.postgres.query("SELECT source_url, source_branch FROM servers WHERE bot_id = $1", [s.botId])).rows[0];
+    const restoreAccess = stubGitHubAccess({
+        assertBranchExists: async () => {
+            const error = new Error("Branch not found");
+            error.code = "GIT_BRANCH_NOT_FOUND";
+            throw error;
+        }
+    });
+    try {
+        await assert.rejects(
+            gitDeploy.changeRepository({
+                botId: s.botId, ownerId: s.userId,
+                sourceUrl: "https://github.com/acme/new-widgets", sourceBranch: "missing", sourceToken: ""
+            }),
+            error => error.code === "GIT_BRANCH_NOT_FOUND" && error.field === "branch"
+        );
+        const after = (await env.postgres.query("SELECT source_url, source_branch FROM servers WHERE bot_id = $1", [s.botId])).rows[0];
+        assert.deepEqual(after, before);
+    } finally { restoreAccess(); s.restore(); }
+});
+
+test("the new repository URL and branch are validated before anything is checked", { skip }, async () => {
+    const s = await scenario();
+    try {
+        await assert.rejects(
+            gitDeploy.changeRepository({ botId: s.botId, ownerId: s.userId, sourceUrl: "https://example.com/acme/x", sourceBranch: "main" }),
+            error => error.code === "GIT_VALIDATION" && error.status === 400
+        );
+        await assert.rejects(
+            gitDeploy.changeRepository({ botId: s.botId, ownerId: s.userId, sourceUrl: "https://github.com/acme/x", sourceBranch: "../etc" }),
+            error => error.code === "GIT_VALIDATION" && error.status === 400
+        );
+    } finally { s.restore(); }
+});

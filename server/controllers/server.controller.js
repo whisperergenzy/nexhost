@@ -9,6 +9,7 @@ const runtimeManager = require("../runtimes");
 const botDeletionService = require("../services/bot-deletion.service");
 const botConfigService = require("../services/bot-config.service");
 const github = require("../services/github-import.service");
+const { validateGitHubUrl } = require("../services/git-validation");
 const dependencyInstaller = require("../services/dependency-installer.service");
 const ingress = require("../services/ingress.service");
 const { createNotification } = require("../services/notification.service");
@@ -150,19 +151,6 @@ async function listActivity(req, res) {
     }
 }
 
-function validateGitHubUrl(value) {
-    if (typeof value !== "string" || value.length > 500) return false;
-    try {
-        const url = new URL(value);
-        return url.protocol === "https:" &&
-            url.hostname.toLowerCase() === "github.com" &&
-            !url.port && !url.search && !url.hash &&
-            !url.username && !url.password &&
-            /^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(url.pathname);
-    } catch {
-        return false;
-    }
-}
 
 function createServer(req, res) {
     (async () => {

@@ -33,6 +33,7 @@ router.get("/:id/git/deployments", gitDeployController.history);
 router.get("/:id/git/deployments/:deploymentId", gitDeployController.deploymentStatus);
 router.post("/:id/git/deploy", gitDeployLimiter, gitDeployController.deploy);
 router.post("/:id/git/rollback", gitDeployLimiter, gitDeployController.rollback);
+router.put("/:id/git/repository", gitDeployLimiter, gitDeployController.changeRepository);
 
 router.get("/", botController.listBots);
 router.get("/:id", botController.getBot);

@@ -12,7 +12,7 @@
     <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261230-badge">
+    <link rel="stylesheet" href="/css/style.css?v=20261231-repo-change">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -38,9 +38,9 @@
             }, 15000);
         });
     </script>
-    <script src="/js/petals.js?v=20261230-badge" defer></script>
-    <script src="/js/app.js?v=20261230-badge" defer></script>
-    <script src="/js/git-deployments.js?v=20261230-badge" defer></script>
+    <script src="/js/petals.js?v=20261231-repo-change" defer></script>
+    <script src="/js/app.js?v=20261231-repo-change" defer></script>
+    <script src="/js/git-deployments.js?v=20261231-repo-change" defer></script>
     <script>
         // Register the root-scoped PWA worker. The worker only caches public
         // static assets and never intercepts API or authenticated data.
@@ -1196,10 +1196,10 @@
     <div id="server-source-modal" class="modal hidden">
         <div class="modal-card">
             <div class="modal-heading">
-                <h2>Connect Application Source</h2>
+                <h2 id="connect-github-title">Connect Application Source</h2>
                 <button class="close-btn" data-close="server-source-modal" type="button" aria-label="Close">×</button>
             </div>
-            <p class="muted">Connect a GitHub repository or upload one or more application files. Uploaded files are packaged automatically; the server stays stopped until you press Start. The server stays stopped until you press Start.</p>
+            <p id="connect-github-intro" class="muted">Connect a GitHub repository or upload one or more application files. Uploaded files are packaged automatically; the server stays stopped until you press Start. The server stays stopped until you press Start.</p>
             <form id="connect-github-form">
                 <input id="connect-github-server-id" type="hidden">
                 <label for="connect-github-url">GitHub repository URL</label>
@@ -1210,7 +1210,7 @@
                 <input id="connect-github-token" type="password" autocomplete="off" maxlength="500" placeholder="Optional for public repositories">
                 <p class="muted">A private repository needs a token: a classic token with the "repo" scope, or a fine-grained token with read-only Contents access to that repository. The token is encrypted before it is stored.</p>
                 <p id="connect-github-error" class="form-error hidden" role="alert" aria-live="assertive"></p>
-                <button class="primary-btn full-btn" type="submit">Clone Repository</button>
+                <button id="connect-github-submit" class="primary-btn full-btn" type="submit">Clone Repository</button>
             </form>
             <div id="connect-github-progress" class="clone-progress hidden" role="status" aria-live="polite">
                 <div class="clone-progress-head"><strong id="clone-progress-title">Cloning repository…</strong><span id="clone-progress-percent">0%</span></div>
