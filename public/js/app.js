@@ -2919,9 +2919,11 @@ function setConsoleState(status, busyAction = null) {
 
     document.querySelectorAll("#details-modal .cx-controls [data-action]").forEach(button => {
         const action = button.dataset.action;
-        button.disabled = Boolean(busyAction) || transitioning ||
-            (action === "start" && running) ||
-            (["stop", "restart"].includes(action) && !running);
+        // Stop stays available while starting, so a start that is stuck can be cancelled.
+        const stopAllowed = running || normalized === "starting";
+        button.disabled = Boolean(busyAction) || (action === "stop"
+            ? !stopAllowed
+            : transitioning || (action === "start" && running) || (action === "restart" && !running));
         button.setAttribute("aria-busy", String(busyAction === action));
         const label = button.querySelector(".cx-btn-label");
         if (label) {

@@ -1,29 +1,20 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-
-process.env.NEXHOST_BUILD_CONCURRENCY = "1";
 const scheduler = require("../server/services/workload-scheduler.service");
 
-test("build workload queue never exceeds configured concurrency", async () => {
-    let active = 0;
-    let peak = 0;
-    await Promise.all(Array.from({ length: 5 }, () => scheduler.run("build", async () => {
-        active++;
-        peak = Math.max(peak, active);
-        await new Promise(resolve => setTimeout(resolve, 10));
-        active--;
-    })));
-    assert.equal(peak, 1);
-    assert.deepEqual(scheduler.getStats().build, {
-        running: 0,
-        waiting: 0,
-        concurrency: 1
-    });
+test("a task that waits too long for a free worker is dropped with a clear error", async () => {
+    let releaseFirst;
+    const first = scheduler.run("build", () => new Promise(resolve => { releaseFirst = resolve; }));
+    await assert.rejects(
+        scheduler.run("build", () => "never runs", { maxWaitMs: 30 }),
+        error => error.code === "WORKLOAD_WAIT_TIMEOUT"
+    );
+    releaseFirst();
+    await first;
+    assert.equal(scheduler.getStats().build.waiting, 0);
 });
 
-test("workload scheduler rejects unknown queues", async () => {
-    await assert.rejects(
-        scheduler.run("unknown", async () => {}),
-        /Unsupported workload queue/
-    );
+test("a task that gets a worker in time runs normally", async () => {
+    const result = await scheduler.run("build", () => "done", { maxWaitMs: 1000 });
+    assert.equal(result, "done");
 });

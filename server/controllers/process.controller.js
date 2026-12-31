@@ -66,7 +66,21 @@ async function queueLifecycleOperation(req, res, action) {
     const botId = req.params.id;
     const ownerId = req.user.id;
 
-    if (lifecycleOperations.has(botId)) {
+    const existing = lifecycleOperations.get(botId);
+    if (existing) {
+        // A start that is still waiting for a worker or installing dependencies can be
+        // cancelled. The cancel takes effect at the next checkpoint in that start.
+        if (action === "stop" && existing.status === "starting") {
+            existing.cancelRequested = true;
+            existing.status = "stopping";
+            await recordConsoleEvent(botId, "stopping", "Stop requested while the server was starting. Cancelling the start…", "warning");
+            return res.status(202).json({
+                success: true,
+                accepted: true,
+                status: "stopping",
+                message: "Stop accepted. Cancelling the start…"
+            });
+        }
         return res.status(409).json({ success: false, message: "A server operation is already in progress." });
     }
 
@@ -90,6 +104,14 @@ async function queueLifecycleOperation(req, res, action) {
     const transitionalStatus = action === "restart" ? "restarting" : action === "stop" ? "stopping" : "starting";
     await recordConsoleEvent(botId, transitionalStatus, action === "start" ? "Start requested by user." : action === "stop" ? "Stop requested by user." : "Restart requested by user.");
 
+    const record = { status: transitionalStatus, cancelRequested: false, promise: null };
+    lifecycleOperations.set(botId, record);
+    const throwIfCancelled = () => {
+        if (!record.cancelRequested) return;
+        const error = new Error("Start cancelled by user.");
+        error.cancelled = true;
+        throw error;
+    };
     const operation = workloadScheduler.run(action, async () => {
         let dependencyOutput = "";
         let dependencyOutputCount = 0;
@@ -111,6 +133,7 @@ async function queueLifecycleOperation(req, res, action) {
                     await recordConsoleEvent(botId, "restarting", "Stopping the current application process...");
                     await manager.stopBot(botId, ownerId);
                 }
+                throwIfCancelled();
                 await recordConsoleEvent(botId, "starting", "Checking runtime configuration and application files...");
                 await recordConsoleEvent(botId, "dependencies", "Installing dependencies...");
                 const dependencyResult = await dependencyInstaller.installDependencies(path.join(storage.bots, botId), captureDependencyOutput);
@@ -120,6 +143,7 @@ async function queueLifecycleOperation(req, res, action) {
                 }
                 await dependencyOutputQueue;
                 await recordConsoleEvent(botId, "dependencies", dependencyResult.installed ? "Dependencies installed successfully." : "Dependency checks completed; no installation was required.", "success");
+                throwIfCancelled();
                 await recordConsoleEvent(botId, "starting", "Launching application process...");
                 await manager.startBot(botId, ownerId);
                 await recordConsoleEvent(botId, "running", "Server marked as running. Application process started successfully.", "success");
@@ -134,7 +158,9 @@ async function queueLifecycleOperation(req, res, action) {
                 dependencyOutputQueue = dependencyOutputQueue.then(() => recordConsoleEvent(botId, "dependencies", remainingOutput.slice(0, 1000)));
             }
             await dependencyOutputQueue.catch(() => {});
-            if (isRuntimeExecutionUnavailable(error)) {
+            if (error.cancelled) {
+                await recordConsoleEvent(botId, "stopped", "Start cancelled. The server is stopped.", "warning");
+            } else if (isRuntimeExecutionUnavailable(error)) {
                 const message = "Execution unavailable locally. " +
                     "Your files and dashboard remain available; run applications on an isolated Linux host with Docker.";
                 await recordConsoleEvent(botId, "unavailable", message, "warning");
@@ -154,9 +180,9 @@ async function queueLifecycleOperation(req, res, action) {
         } finally {
             lifecycleOperations.delete(botId);
         }
-    });
+    }, { maxWaitMs: 5 * 60 * 1000 });
 
-    lifecycleOperations.set(botId, { status: transitionalStatus, promise: operation });
+    record.promise = operation;
     return res.status(202).json({
         success: true,
         accepted: true,

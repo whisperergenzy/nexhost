@@ -22,6 +22,7 @@ function drain(name) {
     const limit = limitFor(name);
     while (queue.running < limit && queue.pending.length) {
         const item = queue.pending.shift();
+        clearTimeout(item.timer);
         queue.running++;
         active.set(name, queue.running);
         Promise.resolve().then(item.task).then(item.resolve, item.reject).finally(() => {
@@ -32,12 +33,26 @@ function drain(name) {
     }
 }
 
-function run(name, task) {
+// maxWaitMs limits how long a task may wait for a free slot. Without it, a task
+// queued behind a stuck one waits forever and the server looks frozen.
+function run(name, task, { maxWaitMs = 0 } = {}) {
     if (!Object.prototype.hasOwnProperty.call(DEFAULT_LIMITS, name) || typeof task !== "function") {
         return Promise.reject(new Error("Unsupported workload queue."));
     }
     return new Promise((resolve, reject) => {
-        state(name).pending.push({ task, resolve, reject, queuedAt: Date.now() });
+        const queue = state(name);
+        const item = { task, resolve, reject, queuedAt: Date.now(), timer: null };
+        if (maxWaitMs > 0) {
+            item.timer = setTimeout(() => {
+                const index = queue.pending.indexOf(item);
+                if (index === -1) return;
+                queue.pending.splice(index, 1);
+                const error = new Error("Timed out waiting for a free worker. Try again in a few minutes.");
+                error.code = "WORKLOAD_WAIT_TIMEOUT";
+                reject(error);
+            }, maxWaitMs);
+        }
+        queue.pending.push(item);
         drain(name);
     });
 }

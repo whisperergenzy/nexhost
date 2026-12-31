@@ -640,11 +640,13 @@ async function installDependenciesNow(directory, onOutputCallback = null, option
 const workloadScheduler = require("./workload-scheduler.service");
 
 function installDependencies(directory, onOutputCallback = null, options = {}) {
+    // Waiting for a worker is bounded, so a start never waits behind a stuck install forever.
+    const waitOptions = { maxWaitMs: 5 * 60 * 1000 };
     return workloadScheduler.run("install", () =>
         workloadScheduler.run("build", () =>
-            installDependenciesNow(directory, onOutputCallback, options)
-        )
-    );
+            installDependenciesNow(directory, onOutputCallback, options),
+        waitOptions),
+    waitOptions);
 }
 
 module.exports = {
