@@ -1843,15 +1843,19 @@ function renderBilling() {
     const ordersTarget = $("#billing-order-list");
     if (ordersTarget) {
         if (!billingOrders.length) {
-            ordersTarget.innerHTML = '<tr><td colspan="5">No payment orders yet.</td></tr>';
+            ordersTarget.innerHTML = '<tr><td colspan="6">No payment orders yet.</td></tr>';
         } else {
             ordersTarget.innerHTML = billingOrders.map(order => {
                 const date = order.created_at ? new Date(order.created_at).toLocaleString() : "—";
+                const resumable = ["bank", "crypto"].includes(order.payment_method) && order.status === "pending";
+                const action = resumable
+                    ? '<button type="button" class="secondary-btn small" data-resume-billing-order="' + escapeHTML(order.id) + '">Complete payment</button>'
+                    : "";
                 return "<tr><td>" + escapeHTML(order.plan_name) + "</td><td>" +
                     escapeHTML(billingMoney(order.amount_minor, order.currency)) + "</td><td>" +
                     escapeHTML(billingMethodLabel(order.payment_method)) + "</td><td><span class=\"billing-order-status " +
                     escapeHTML(order.status) + "\">" + escapeHTML(order.status) +
-                    "</span></td><td>" + escapeHTML(date) + "</td></tr>";
+                    "</span></td><td>" + escapeHTML(date) + "</td><td>" + action + "</td></tr>";
             }).join("");
         }
     }
@@ -1896,6 +1900,15 @@ document.addEventListener("click", async event => {
             }
         } else {
             notify("Order reference: " + (selectedBillingOrder?.id || "unavailable"));
+        }
+        return;
+    }
+    const resumeOrder = event.target.closest("[data-resume-billing-order]");
+    if (resumeOrder) {
+        const order = billingOrders.find(item => item.id === resumeOrder.dataset.resumeBillingOrder);
+        if (order) {
+            selectedBillingOrder = order;
+            renderBillingInstructions(order);
         }
         return;
     }

@@ -226,7 +226,12 @@ async function createServerOrder(req, res) {
 async function listOrders(req, res) {
     try {
         const orders = await billing.listOrders(req.user.id);
-        return res.json({ success: true, orders });
+        const withInstructions = orders.map(order => ({
+            ...order,
+            bankInstructions: order.payment_method === "bank" ? bankTransfer.instructions() : null,
+            cryptoInstructions: order.payment_method === "crypto" ? cryptoTransfer.instructions() : null
+        }));
+        return res.json({ success: true, orders: withInstructions });
     } catch (error) {
         console.error("[BILLING ORDERS]", error.message);
         return res.status(500).json({ success: false, message: "Unable to retrieve payment history." });
