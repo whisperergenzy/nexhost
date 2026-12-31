@@ -440,7 +440,34 @@ async function sendServerCreatedEmail(userEmail, server) {
     });
 }
 
+async function sendPaymentReviewEmail({ method, orderId, buyerEmail, amountText, reference }) {
+    const config = getEmailConfig();
+    const transporter = createTransporter(config);
+    const supportEmail = process.env.SUPPORT_EMAIL || process.env.IMAP_USER;
+    if (!supportEmail) {
+        throw new Error("Support email address is not configured.");
+    }
+    const label = method === "crypto" ? "Crypto transaction hash" : "Bank transfer reference";
+    await transporter.sendMail({
+        from: config.from,
+        to: supportEmail,
+        subject: `Payment to review: ${amountText} (${method})`,
+        text: [
+            "A buyer has submitted a payment for review.",
+            "",
+            `Order ID: ${orderId}`,
+            `Buyer: ${buyerEmail || "unknown"}`,
+            `Amount: ${amountText}`,
+            `${label}: ${reference}`,
+            "",
+            "Check the transaction on the blockchain or bank account, then confirm it in the admin payment reconciliation panel.",
+            "Do not confirm unless the amount and receiving account match exactly."
+        ].join("\n")
+    });
+}
+
 module.exports = {
+    sendPaymentReviewEmail,
     sendVerificationEmail,
     sendPasswordResetEmail,
     sendSupportTicketEmails,

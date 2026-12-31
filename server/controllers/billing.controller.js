@@ -57,6 +57,25 @@ async function setPlanActive(req, res) {
 const bankTransfer = require("../services/bank-transfer.service");
 const cryptoTransfer = require("../services/crypto-transfer.service");
 
+// Tells the admin inbox that a buyer is waiting for confirmation. Never blocks or fails the buyer's request.
+function notifyAdminOfPaymentReview({ method, orderId, buyerEmail, reference }) {
+    const { sendPaymentReviewEmail } = require("../services/email.service");
+    const { query } = require("../../database/postgres");
+    query("SELECT amount_minor, currency FROM payment_orders WHERE id = $1", [orderId])
+        .then(result => {
+            const row = result.rows[0];
+            const amountText = row ? `${row.amount_minor} minor units ${row.currency}` : "unknown";
+            return sendPaymentReviewEmail({
+                method,
+                orderId,
+                buyerEmail,
+                amountText,
+                reference: String(reference || "").slice(0, 180)
+            });
+        })
+        .catch(error => console.error("[PAYMENT REVIEW EMAIL]", error.message));
+}
+
 async function submitCryptoTransactionHash(req, res) {
     try {
         const body = req.body || {};
@@ -65,6 +84,7 @@ async function submitCryptoTransactionHash(req, res) {
             ownerId: req.user.id,
             transactionHash: body.transactionHash
         });
+        notifyAdminOfPaymentReview({ method: "crypto", orderId: req.params.orderId, buyerEmail: req.user.email, reference: body.transactionHash });
         return res.status(201).json({
             success: true,
             message: "Thanks. NEXHOST will confirm your payment after checking the transaction on the blockchain.",
@@ -110,6 +130,7 @@ async function submitBankTransferReference(req, res) {
             ownerId: req.user.id,
             transferReference: body.transferReference
         });
+        notifyAdminOfPaymentReview({ method: "bank", orderId: req.params.orderId, buyerEmail: req.user.email, reference: body.transferReference });
         return res.status(201).json({
             success: true,
             message: "Thanks. NEXHOST will confirm your transfer after checking the bank account.",
