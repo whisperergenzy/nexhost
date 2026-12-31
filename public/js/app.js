@@ -180,7 +180,6 @@ async function showDashboard() {
         // and cannot reopen a server that has since been deleted.
         const savedWorkspace = pendingRefreshWorkspace;
         pendingRefreshWorkspace = null;
-        const refreshRestoreStartedAt = savedWorkspace ? Date.now() : 0;
 
         switchView(savedWorkspace?.view || initialView);
 
@@ -229,10 +228,6 @@ async function showDashboard() {
 
         // Keep the dark refresh cover visible briefly so mobile browsers do not
         // flash the default screen while the restored workspace settles.
-        if (refreshRestoreStartedAt) {
-            const remaining = 650 - (Date.now() - refreshRestoreStartedAt);
-            if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
-        }
         $("#session-loading")?.classList.add("hidden");
 
         if (Number.isFinite(savedWorkspace?.pageScrollY)) {
@@ -1133,16 +1128,6 @@ function emptyStateMarkup(icon, title, text, ctaLabel, ctaView) {
     return '<div class="ov-empty"><span class="ov-empty-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + (OV_EMPTY_ICONS[icon] || OV_EMPTY_ICONS.server) + '"></path></svg></span>' +
         '<strong>' + escapeHTML(title) + '</strong><p>' + escapeHTML(text) + '</p>' +
         (ctaLabel ? '<button type="button" class="ov-btn primary" data-view="' + escapeHTML(ctaView) + '">' + escapeHTML(ctaLabel) + '</button>' : "") + '</div>';
-}
-
-function skeletonRows(count) {
-    return Array.from({ length: count }, () =>
-        '<div class="ov-skel-row" aria-hidden="true"><span class="ov-skel circle"></span><span class="ov-skel-lines"><span class="ov-skel w55"></span><span class="ov-skel w85"></span></span></div>').join("");
-}
-
-function skeletonCards(count) {
-    return Array.from({ length: count }, () =>
-        '<article class="ov-skel-card" aria-hidden="true"><span class="ov-skel w40"></span><span class="ov-skel w70 tall"></span><span class="ov-skel w100"></span><span class="ov-skel w55"></span></article>').join("");
 }
 
 function botLiveStats(bot) {
@@ -2215,7 +2200,7 @@ async function loadResources() {
         target.innerHTML = emptyStateMarkup("server", "No servers to monitor yet", "Live CPU and memory readings appear here once a server is running.", "Create a server", "server-hosting");
         return;
     }
-    if (!resourceSnapshots.length) target.innerHTML = skeletonCards(Math.min(3, bots.length));
+    if (!resourceSnapshots.length) target.innerHTML = "";
 
     resourceRequestRunning = true;
 
@@ -2365,7 +2350,7 @@ async function loadActivity() {
     const target = $("#server-activity-list");
     if (!target || activityLoading) return;
     activityLoading = true;
-    if (!activityEvents.length) target.innerHTML = skeletonRows(4);
+    if (!activityEvents.length) target.innerHTML = "";
     try {
         const limit = $("#activity-limit")?.value || "50";
         const result = await api("/servers/activity?limit=" + encodeURIComponent(limit));
