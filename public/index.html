@@ -12,7 +12,7 @@
     <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261231-no-skeleton">
+    <link rel="stylesheet" href="/css/style.css?v=20261231-bank-transfer">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -38,10 +38,10 @@
             }, 15000);
         });
     </script>
-    <script src="/js/petals.js?v=20261231-no-skeleton" defer></script>
-    <script src="/js/success-pop.js?v=20261231-no-skeleton" defer></script>
-    <script src="/js/app.js?v=20261231-no-skeleton" defer></script>
-    <script src="/js/git-deployments.js?v=20261231-no-skeleton" defer></script>
+    <script src="/js/petals.js?v=20261231-bank-transfer" defer></script>
+    <script src="/js/success-pop.js?v=20261231-bank-transfer" defer></script>
+    <script src="/js/app.js?v=20261231-bank-transfer" defer></script>
+    <script src="/js/git-deployments.js?v=20261231-bank-transfer" defer></script>
     <script>
         // Register the root-scoped PWA worker. The worker only caches public
         // static assets and never intercepts API or authenticated data.
@@ -894,7 +894,7 @@
                     <div class="owner-heading">
                         <div>
                             <h3>Payment Reconciliation</h3>
-                            <p class="muted">Read-only review of bank, crypto and mobile-money orders. This screen cannot approve payments or activate subscriptions.</p>
+                            <p class="muted">Review bank, crypto and mobile-money orders. A bank transfer can be confirmed below only after matching it to the bank statement.</p>
                         </div>
                         <div class="owner-actions">
                             <select id="payment-reconciliation-method" aria-label="Filter by payment method">
@@ -907,9 +907,17 @@
                         </div>
                     </div>
                     <div id="payment-reconciliation-notice" class="billing-instruction-callout">
-                        <strong>Manual verification is not enabled.</strong>
-                        <p>Never mark an order paid based on a screenshot, receipt or customer-supplied transaction hash. Reconcile against the bank or independently verified blockchain/provider records.</p>
+                        <strong>Confirm only what the bank statement shows.</strong>
+                        <p>Never mark an order paid based on a screenshot, receipt or customer-supplied reference. The amount and currency must match the order exactly, or nothing is activated.</p>
                     </div>
+                    <form id="bank-confirm-form" class="billing-form-grid" autocomplete="off">
+                        <label>Order ID<input name="orderId" required maxlength="100"></label>
+                        <label>Bank transfer reference<input name="transferReference" required minlength="4" maxlength="180"></label>
+                        <label>Amount received (minor units)<input name="observedAmountMinor" type="number" min="0" step="1" required></label>
+                        <label>Currency<input name="observedCurrency" required maxlength="3" pattern="[A-Za-z]{3}"></label>
+                        <label>Statement note<input name="note" required minlength="5" maxlength="500"></label>
+                        <button class="primary-btn" type="submit">Confirm bank transfer</button>
+                    </form>
                     <div class="owner-table-wrap">
                         <table class="owner-table">
                             <thead><tr><th>Order reference</th><th>Account ID</th><th>Plan</th><th>Amount</th><th>Method</th><th>Order status</th><th>Provider reference</th><th>Verified</th></tr></thead>

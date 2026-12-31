@@ -54,6 +54,54 @@ async function setPlanActive(req, res) {
     }
 }
 
+const bankTransfer = require("../services/bank-transfer.service");
+
+async function submitBankTransferReference(req, res) {
+    try {
+        const body = req.body || {};
+        const event = await bankTransfer.submitTransferReference({
+            orderId: req.params.orderId,
+            ownerId: req.user.id,
+            transferReference: body.transferReference
+        });
+        return res.status(201).json({
+            success: true,
+            message: "Thanks. NEXHOST will confirm your transfer after checking the bank account.",
+            event: { id: event.id, result: event.result }
+        });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status === 500) console.error("[BANK TRANSFER REFERENCE]", error.message);
+        return res.status(status).json({ success: false, message: status === 500 ? "Unable to record the transfer reference." : error.message });
+    }
+}
+
+async function confirmBankTransfer(req, res) {
+    if (req.user?.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Administrator access required." });
+    }
+    try {
+        const body = req.body || {};
+        const result = await bankTransfer.confirmTransfer({
+            orderId: req.params.orderId,
+            adminId: req.user.id,
+            transferReference: body.transferReference,
+            observedAmountMinor: body.observedAmountMinor,
+            observedCurrency: body.observedCurrency,
+            note: body.note
+        });
+        return res.status(200).json({
+            success: true,
+            message: result.duplicate ? "This transfer was already confirmed." : "Bank transfer confirmed and the order was activated.",
+            duplicate: result.duplicate
+        });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status === 500) console.error("[BANK TRANSFER CONFIRM]", error.message);
+        return res.status(status).json({ success: false, message: status === 500 ? "Unable to confirm the bank transfer." : error.message });
+    }
+}
+
 async function createOrder(req, res) {
     try {
         const { planId, paymentMethod, idempotencyKey } = req.body || {};
@@ -68,9 +116,10 @@ async function createOrder(req, res) {
             idempotencyKey
         });
 
+        const bankDetails = result.order.payment_method === "bank" ? bankTransfer.instructions() : null;
         return res.status(202).json({
             success: true,
-            order: result.order,
+            order: { ...result.order, bankInstructions: bankDetails },
             reused: result.reused,
             checkout: {
                 available: false,
@@ -105,9 +154,10 @@ async function createServerOrder(req, res) {
             autoRenew: body.autoRenew === true,
             billingInterval: body.interval || "monthly"
         });
+        const bankDetails = result.order.payment_method === "bank" ? bankTransfer.instructions() : null;
         return res.status(202).json({
             success: true,
-            order: result.order,
+            order: { ...result.order, bankInstructions: bankDetails },
             reused: result.reused,
             checkout: {
                 available: false,
@@ -447,4 +497,4 @@ async function startMobileMoneyCheckout(req, res) {
     } catch (error) { return sendBillingError(res, error, "[MOBILE MONEY CHECKOUT]"); }
 }
 
-module.exports = { listAdminServerOverview, listAdminRefunds, startMobileMoneyCheckout, createServerRenewalOrder, createServerUpgradeOrder, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };
+module.exports = { submitBankTransferReference, confirmBankTransfer, listAdminServerOverview, listAdminRefunds, startMobileMoneyCheckout, createServerRenewalOrder, createServerUpgradeOrder, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };

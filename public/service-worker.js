@@ -1,16 +1,16 @@
 "use strict";
 
 const CACHE_PREFIX = "nexhost-static-";
-const CACHE_NAME = `${CACHE_PREFIX}20261231-no-skeleton`;
+const CACHE_NAME = `${CACHE_PREFIX}20261231-bank-transfer`;
 const OFFLINE_URL = "/offline.html";
 const STATIC_ASSETS = [
   OFFLINE_URL,
   "/manifest.webmanifest",
-  "/css/style.css?v=20261231-no-skeleton",
-  "/js/petals.js?v=20261231-no-skeleton",
-  "/js/success-pop.js?v=20261231-no-skeleton",
-  "/js/app.js?v=20261231-no-skeleton",
-  "/js/git-deployments.js?v=20261231-no-skeleton",
+  "/css/style.css?v=20261231-bank-transfer",
+  "/js/petals.js?v=20261231-bank-transfer",
+  "/js/success-pop.js?v=20261231-bank-transfer",
+  "/js/app.js?v=20261231-bank-transfer",
+  "/js/git-deployments.js?v=20261231-bank-transfer",
   "/icons/icon-192.svg",
   "/icons/icon-512.svg",
   "/icons/icon-maskable-512.svg"
