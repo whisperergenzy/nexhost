@@ -956,6 +956,76 @@ async function getWebhookConfig(botId) {
     };
 }
 
+// Automatic deploys without a webhook. GitHub push webhooks need a public
+// address, so each auto-deploy server also checks its branch on a timer and
+// deploys any new commit through the same path a webhook uses.
+const AUTO_DEPLOY_POLL_MS = 3 * 60 * 1000;
+const FULL_SHA = /^[0-9a-f]{40}$/;
+let autoDeployTimer = null;
+let autoDeployBusy = false;
+const attemptedAutoDeploys = new Map(); // botId -> commit sha already started in this process
+
+async function pollAutoDeployments() {
+    const candidates = await query(`
+        SELECT g.bot_id
+        FROM server_git_settings g
+        JOIN servers s ON s.bot_id = g.bot_id
+        WHERE g.auto_deploy = TRUE AND s.source_type = 'github' AND s.source_url IS NOT NULL
+    `);
+    for (const { bot_id: botId } of candidates.rows) {
+        let sha = null;
+        try {
+            const config = await getWebhookConfig(botId);
+            if (!config?.autoDeploy) continue;
+            const ctx = await loadContext(botId);
+            assertGitConnected(ctx);
+            const token = decryptToken(ctx);
+            const head = await dependencies.github.resolveCommit(config.sourceUrl, config.branch, token);
+            sha = String(head?.sha || "").toLowerCase();
+            if (!FULL_SHA.test(sha) || sha === config.deployedCommitSha) continue;
+            if (attemptedAutoDeploys.get(botId) === sha) continue;
+            attemptedAutoDeploys.set(botId, sha);
+            await startDeployment({
+                botId,
+                commitSha: sha,
+                trigger: "webhook",
+                initiatedByLabel: "Automatic check of the branch"
+            });
+        } catch (error) {
+            if (error.code === "GIT_DEPLOY_BUSY" && sha) {
+                await setPendingCommit(botId, sha);
+            } else {
+                // Allow a retry on the next check, e.g. once the server is running again.
+                attemptedAutoDeploys.delete(botId);
+                console.error("[GIT AUTO DEPLOY]", botId, error.code || error.message);
+            }
+        }
+    }
+}
+
+async function runAutoDeployCheck() {
+    if (autoDeployBusy) return;
+    autoDeployBusy = true;
+    try {
+        await pollAutoDeployments();
+    } catch (error) {
+        console.error("[GIT AUTO DEPLOY] Check failed:", error.code || error.message);
+    } finally {
+        autoDeployBusy = false;
+    }
+}
+
+function startAutoDeployPolling() {
+    if (autoDeployTimer) return;
+    autoDeployTimer = setInterval(runAutoDeployCheck, AUTO_DEPLOY_POLL_MS);
+    autoDeployTimer.unref?.();
+}
+
+function stopAutoDeployPolling() {
+    if (autoDeployTimer) clearInterval(autoDeployTimer);
+    autoDeployTimer = null;
+}
+
 module.exports = {
     setDependencies,
     getOverview,
@@ -970,6 +1040,9 @@ module.exports = {
     setPendingCommit,
     getWebhookConfig,
     runPendingWebhookDeployment,
+    pollAutoDeployments,
+    startAutoDeployPolling,
+    stopAutoDeployPolling,
     redact,
     ACTIVE_STATUSES
 };

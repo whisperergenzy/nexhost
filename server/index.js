@@ -14,6 +14,7 @@ const attachInteractiveTerminal = require("./services/interactive-terminal.servi
 const manager = require("./services/process-manager");
 const serverProvisioningWorker = require("./services/server-provisioning.worker");
 const serverUptimeMonitor = require("./services/server-uptime-monitor");
+const gitDeploy = require("./services/git-deploy.service");
 const serverLifecycle = require("./services/server-lifecycle.service");
 
 const {
@@ -48,6 +49,7 @@ async function startServer() {
     await serverProvisioningWorker.start();
     await serverUptimeMonitor.start();
     await serverLifecycle.start();
+    gitDeploy.startAutoDeployPolling();
     console.log("[NEXHOST] Server provisioning and uptime monitors started.");
 
     startSupportEmailListener();
@@ -87,6 +89,7 @@ async function shutdown(signal) {
     serverProvisioningWorker.stop();
     serverUptimeMonitor.stop();
     serverLifecycle.stop();
+    gitDeploy.stopAutoDeployPolling();
 
     try {
         await stopSupportEmailListener();
