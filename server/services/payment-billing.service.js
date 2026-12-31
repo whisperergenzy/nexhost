@@ -367,7 +367,7 @@ async function createServerUpgradeOrder({ ownerId, serverId, targetProductId, pa
 async function listOrders(ownerId) {
     const result = await query(
         `SELECT payment_orders.id, plan_name, amount_minor, currency, payment_method,
-                status, expires_at, paid_at, created_at,
+                status, expires_at, paid_at, payment_orders.created_at,
                 submitted.external_reference AS submitted_reference,
                 submitted.created_at AS submitted_at
          FROM payment_orders
