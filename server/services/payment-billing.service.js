@@ -366,11 +366,20 @@ async function createServerUpgradeOrder({ ownerId, serverId, targetProductId, pa
 
 async function listOrders(ownerId) {
     const result = await query(
-        `SELECT id, plan_name, amount_minor, currency, payment_method,
-                status, expires_at, paid_at, created_at
+        `SELECT payment_orders.id, plan_name, amount_minor, currency, payment_method,
+                status, expires_at, paid_at, created_at,
+                submitted.external_reference AS submitted_reference,
+                submitted.created_at AS submitted_at
          FROM payment_orders
-         WHERE owner_id = $1
-         ORDER BY created_at DESC
+         LEFT JOIN LATERAL (
+            SELECT external_reference, created_at
+            FROM payment_reconciliation_events
+            WHERE order_id = payment_orders.id AND result = 'pending'
+            ORDER BY created_at DESC
+            LIMIT 1
+         ) submitted ON true
+         WHERE payment_orders.owner_id = $1
+         ORDER BY payment_orders.created_at DESC
          LIMIT 50`,
         [ownerId]
     );

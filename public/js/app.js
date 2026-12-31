@@ -1718,6 +1718,14 @@ function cryptoTransferDetailsHtml(order) {
         '<p class="muted">Your server is provisioned only after NEXHOST confirms the transaction on the blockchain.</p></div>';
 }
 
+function submittedPaymentHtml(order, bank) {
+    const when = order.submitted_at ? new Date(order.submitted_at).toLocaleString() : "";
+    return '<div class="billing-instruction-callout"><strong>Payment submitted</strong>' +
+        '<p>' + (bank ? "Your transfer reference" : "Your transaction hash") + ' was received on ' + escapeHTML(when) + '. NEXHOST is checking it now. Your server is provisioned only after confirmation.</p>' +
+        copyRowHtml(bank ? "Transfer reference" : "Transaction hash", order.submitted_reference) +
+        '<p class="muted">You do not need to send anything else. If you sent the wrong reference or hash, contact support.</p></div>';
+}
+
 async function submitCryptoTransaction(event) {
     event.preventDefault();
     const form = event.target;
@@ -1728,7 +1736,8 @@ async function submitCryptoTransaction(event) {
             method: "POST",
             body: { transactionHash: form.elements.transactionHash.value.trim() }
         });
-        form.innerHTML = '<p><strong>Transaction hash received.</strong> ' + escapeHTML(result.message || "") + '</p>';
+notify(result.message || "Transaction hash received.");
+        await loadBilling();
     } catch (error) {
         button.disabled = false;
         notify(error.message || "Unable to record the transaction hash.", "error");
@@ -1766,7 +1775,8 @@ async function submitBankTransfer(event) {
             method: "POST",
             body: { transferReference: form.elements.transferReference.value.trim() }
         });
-        form.innerHTML = '<p><strong>Reference received.</strong> ' + escapeHTML(result.message || "") + '</p>';
+notify(result.message || "Reference received.");
+        await loadBilling();
     } catch (error) {
         button.disabled = false;
         notify(error.message || "Unable to record the transfer reference.", "error");
@@ -1811,7 +1821,9 @@ function renderBillingInstructions(order) {
     const bank = order.payment_method === "bank";
     title.textContent = bank ? "Bank transfer order" : "Cryptocurrency payment order";
     subtitle.textContent = "Order " + reference + " · " + amount;
-    content.innerHTML = bank && order.bankInstructions
+    content.innerHTML = order.submitted_reference && order.status === "pending"
+        ? submittedPaymentHtml(order, bank)
+        : bank && order.bankInstructions
         ? bankTransferDetailsHtml(order)
         : order.payment_method === "crypto" && order.cryptoInstructions
         ? cryptoTransferDetailsHtml(order)
@@ -1848,9 +1860,10 @@ function renderBilling() {
             ordersTarget.innerHTML = billingOrders.map(order => {
                 const date = order.created_at ? new Date(order.created_at).toLocaleString() : "—";
                 const resumable = ["bank", "crypto"].includes(order.payment_method) && order.status === "pending";
-                const action = resumable
-                    ? '<button type="button" class="secondary-btn small" data-resume-billing-order="' + escapeHTML(order.id) + '">Complete payment</button>'
-                    : "";
+                const action = !resumable ? ""
+                    : order.submitted_reference
+                    ? '<span class="muted">Awaiting confirmation</span>'
+                    : '<button type="button" class="secondary-btn small" data-resume-billing-order="' + escapeHTML(order.id) + '">Complete payment</button>';
                 return "<tr><td>" + escapeHTML(order.plan_name) + "</td><td>" +
                     escapeHTML(billingMoney(order.amount_minor, order.currency)) + "</td><td>" +
                     escapeHTML(billingMethodLabel(order.payment_method)) + "</td><td><span class=\"billing-order-status " +
