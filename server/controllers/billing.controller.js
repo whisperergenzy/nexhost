@@ -219,7 +219,8 @@ async function createServerOrder(req, res) {
             countryCode: body.countryCode,
             currency: body.currency,
             idempotencyKey: body.idempotencyKey,
-            autoRenew: body.autoRenew === true,
+            // Recurring billing is not available yet, so no order can request it.
+            autoRenew: false,
             billingInterval: body.interval || "monthly"
         });
         const bankDetails = result.order.payment_method === "bank" ? bankTransfer.instructions() : null;
@@ -405,6 +406,9 @@ async function listServerSubscriptions(req, res) {
 
 async function setServerAutoRenew(req, res) {
     try {
+        if (req.body?.enabled === true) {
+            return res.status(409).json({ success: false, message: "Automatic renewal is not available yet. Renew your server before its period ends." });
+        }
         const subscription = await billing.setServerAutoRenew({
             ownerId: req.user.id,
             serverId: req.params.serverId,

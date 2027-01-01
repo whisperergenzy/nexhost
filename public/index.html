@@ -12,7 +12,7 @@
     <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261231-billing-clarity">
+    <link rel="stylesheet" href="/css/style.css?v=20261231-no-auto-renew">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -38,10 +38,10 @@
             }, 15000);
         });
     </script>
-    <script src="/js/petals.js?v=20261231-billing-clarity" defer></script>
-    <script src="/js/success-pop.js?v=20261231-billing-clarity" defer></script>
-    <script src="/js/app.js?v=20261231-billing-clarity" defer></script>
-    <script src="/js/git-deployments.js?v=20261231-billing-clarity" defer></script>
+    <script src="/js/petals.js?v=20261231-no-auto-renew" defer></script>
+    <script src="/js/success-pop.js?v=20261231-no-auto-renew" defer></script>
+    <script src="/js/app.js?v=20261231-no-auto-renew" defer></script>
+    <script src="/js/git-deployments.js?v=20261231-no-auto-renew" defer></script>
     <script>
         // Register the root-scoped PWA worker. The worker only caches public
         // static assets and never intercepts API or authenticated data.
@@ -416,7 +416,7 @@
                 </div>
 
                 <div class="panel billing-server-subscriptions">
-                    <div class="billing-section-heading"><div><h3>Your server subscriptions</h3><p class="muted">Manage automatic renewal separately for each server.</p></div></div>
+                    <div class="billing-section-heading"><div><h3>Your server subscriptions</h3><p class="muted">Renew each server before its paid period ends. Automatic renewal is not available yet.</p></div></div>
                     <div id="billing-server-subscription-list" aria-live="polite"><p class="muted">Loading server subscriptions…</p></div>
                 </div>
 
@@ -479,7 +479,6 @@
                             <label>Application type<select id="server-purchase-app"><option value="bot">Bot</option><option value="web">Website</option><option value="api">API</option><option value="other">Other</option></select></label>
                             <label>Runtime<select id="server-purchase-runtime"><option value="node">Node.js</option><option value="python">Python</option></select></label>
                             <label>Billing period<select id="server-purchase-interval"><option value="monthly">Monthly</option><option value="yearly">Yearly (10% off)</option></select></label>
-                            <label class="billing-auto-renew-choice"><input id="server-purchase-auto-renew" type="checkbox"> Enable automatic renewal (optional)</label>
                         </div>
                         <button id="server-purchase-confirm" class="primary-btn" type="button">Create server order</button>
                     </div>

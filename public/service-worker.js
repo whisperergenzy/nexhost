@@ -1,16 +1,16 @@
 "use strict";
 
 const CACHE_PREFIX = "nexhost-static-";
-const CACHE_NAME = `${CACHE_PREFIX}20261231-billing-clarity`;
+const CACHE_NAME = `${CACHE_PREFIX}20261231-no-auto-renew`;
 const OFFLINE_URL = "/offline.html";
 const STATIC_ASSETS = [
   OFFLINE_URL,
   "/manifest.webmanifest",
-  "/css/style.css?v=20261231-billing-clarity",
-  "/js/petals.js?v=20261231-billing-clarity",
-  "/js/success-pop.js?v=20261231-billing-clarity",
-  "/js/app.js?v=20261231-billing-clarity",
-  "/js/git-deployments.js?v=20261231-billing-clarity",
+  "/css/style.css?v=20261231-no-auto-renew",
+  "/js/petals.js?v=20261231-no-auto-renew",
+  "/js/success-pop.js?v=20261231-no-auto-renew",
+  "/js/app.js?v=20261231-no-auto-renew",
+  "/js/git-deployments.js?v=20261231-no-auto-renew",
   "/icons/icon-192.svg",
   "/icons/icon-512.svg",
   "/icons/icon-maskable-512.svg"

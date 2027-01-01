@@ -1466,7 +1466,7 @@ function renderServerSubscriptions() {
     }
     target.innerHTML = billingServerSubscriptions.map(subscription => {
         const end = subscription.current_period_end ? new Date(subscription.current_period_end).toLocaleDateString() : "—";
-        const renewal = subscription.auto_renew ? "Automatic renewal on" : "Automatic renewal off";
+        const renewal = "Renew before the paid period ends";
         const sid = escapeHTML(subscription.server_id);
         const lapsed = ["grace_period", "past_due", "suspended", "cancelled"].includes(subscription.status);
         const purge = subscription.purge_after ? new Date(subscription.purge_after).toLocaleDateString() : "";
@@ -1482,7 +1482,7 @@ function renderServerSubscriptions() {
         const upgradeMarkup = upgrades.length
             ? '<div class="billing-server-upgrade"><select data-upgrade-product="' + sid + '" aria-label="Upgrade to">' + upgrades.map(item => '<option value="' + escapeHTML(item.id) + '">' + escapeHTML(item.name) + '</option>').join("") + '</select><button class="secondary-btn" type="button" data-server-upgrade="' + sid + '">Upgrade (pay the difference)</button></div>'
             : "";
-        return '<article class="billing-server-subscription-row"><div><strong>' + escapeHTML(subscription.server_name || "Server") + '</strong><p class="muted">' + escapeHTML((subscription.product_name || subscription.product_id) + ' · ' + serverSpecsText(subscription)) + ' · ' + escapeHTML(billingMoney(subscription.amount_minor, subscription.currency)) + (yearly ? ' / year' : ' / month') + ' · ' + escapeHTML(subscription.status) + '</p><p class="muted">Paid through ' + escapeHTML(end) + ' · ' + renewal + (subscription.cancel_at_period_end ? ' · Cancels at period end' : '') + '</p>' + (notice ? '<p class="billing-server-lapse-note' + (lapsed ? '' : ' hidden') + '">' + escapeHTML(notice) + '</p>' : '') + '<div class="billing-server-renew-actions"><button class="primary-btn" type="button" data-server-renew="' + sid + '" data-interval="monthly">Renew 1 month</button><button class="secondary-btn" type="button" data-server-renew="' + sid + '" data-interval="yearly">Renew 1 year (10% off)</button></div>' + upgradeMarkup + '</div><label class="billing-renew-toggle"><input type="checkbox" data-server-auto-renew="' + sid + '"' + (subscription.auto_renew ? ' checked' : '') + '> Auto-renew</label></article>';
+        return '<article class="billing-server-subscription-row"><div><strong>' + escapeHTML(subscription.server_name || "Server") + '</strong><p class="muted">' + escapeHTML((subscription.product_name || subscription.product_id) + ' · ' + serverSpecsText(subscription)) + ' · ' + escapeHTML(billingMoney(subscription.amount_minor, subscription.currency)) + (yearly ? ' / year' : ' / month') + ' · ' + escapeHTML(subscription.status) + '</p><p class="muted">Paid through ' + escapeHTML(end) + ' · ' + renewal + (subscription.cancel_at_period_end ? ' · Cancels at period end' : '') + '</p>' + (notice ? '<p class="billing-server-lapse-note' + (lapsed ? '' : ' hidden') + '">' + escapeHTML(notice) + '</p>' : '') + '<div class="billing-server-renew-actions"><button class="primary-btn" type="button" data-server-renew="' + sid + '" data-interval="monthly">Renew 1 month</button><button class="secondary-btn" type="button" data-server-renew="' + sid + '" data-interval="yearly">Renew 1 year (10% off)</button></div>' + upgradeMarkup + '</div></article>';
     }).join("");
 }
 
@@ -1533,7 +1533,7 @@ async function createServerPurchase(productId) {
     const applicationType = $("#server-purchase-app")?.value || "bot";
     const runtime = $("#server-purchase-runtime")?.value || "node";
     const selection = serverPurchaseSelection();
-    const autoRenew = $("#server-purchase-auto-renew")?.checked === true;
+    const autoRenew = false;
     const interval = $("#server-purchase-interval")?.value === "yearly" ? "yearly" : "monthly";
     if (!product) return;
     if (!/^[A-Za-z0-9][A-Za-z0-9 _-]{2,47}$/.test(name)) {
@@ -1632,21 +1632,6 @@ async function downloadBackup(botId, backupId) {
     document.body.appendChild(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 }
-
-async function updateServerAutoRenew(serverId, enabled, checkbox) {
-    if (!serverId) return;
-    checkbox.disabled = true;
-    try {
-        await api("/billing/servers/" + encodeURIComponent(serverId) + "/auto-renew", { method: "PATCH", body: { enabled } });
-        notify(enabled ? "Automatic renewal enabled for this server." : "Automatic renewal disabled for this server.");
-        await loadServerBilling();
-    } catch (error) {
-        checkbox.checked = !enabled;
-        notify(error.message || "Unable to update automatic renewal.", "error");
-        checkbox.disabled = false;
-    }
-}
-
 
 function billingMoney(amount, currency) {
     const value = Number(amount);
@@ -1984,8 +1969,6 @@ document.addEventListener("click", async event => {
         await backupAction(backupDelete, id => api("/servers/" + encodeURIComponent(id) + "/backups/" + encodeURIComponent(backupDelete.dataset.backupDelete), { method: "DELETE" }), "Backup deleted.");
         return;
     }
-    const renewToggle = event.target.closest("[data-server-auto-renew]");
-    if (renewToggle) await updateServerAutoRenew(renewToggle.dataset.serverAutoRenew, renewToggle.checked, renewToggle);
 });
 
 document.addEventListener("change", async event => {
