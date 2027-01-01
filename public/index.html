@@ -12,7 +12,7 @@
     <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261231-submitted-state">
+    <link rel="stylesheet" href="/css/style.css?v=20261231-billing-clarity">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -38,10 +38,10 @@
             }, 15000);
         });
     </script>
-    <script src="/js/petals.js?v=20261231-submitted-state" defer></script>
-    <script src="/js/success-pop.js?v=20261231-submitted-state" defer></script>
-    <script src="/js/app.js?v=20261231-submitted-state" defer></script>
-    <script src="/js/git-deployments.js?v=20261231-submitted-state" defer></script>
+    <script src="/js/petals.js?v=20261231-billing-clarity" defer></script>
+    <script src="/js/success-pop.js?v=20261231-billing-clarity" defer></script>
+    <script src="/js/app.js?v=20261231-billing-clarity" defer></script>
+    <script src="/js/git-deployments.js?v=20261231-billing-clarity" defer></script>
     <script>
         // Register the root-scoped PWA worker. The worker only caches public
         // static assets and never intercepts API or authenticated data.
@@ -421,11 +421,11 @@
                 </div>
 
                 <div class="panel billing-payment-note">
-                    <strong>Planned payment methods</strong>
+                    <strong>Payment methods</strong>
                     <div class="billing-method-list">
-                        <span>MTN Mobile Money</span><span>Orange Money</span><span>Bank</span><span>Crypto</span>
+                        <span>Bank transfer</span><span>Crypto (USDT)</span><span>MTN Mobile Money</span><span>Orange Money</span>
                     </div>
-                    <p class="muted">Online payment is not available yet. Creating an order does not charge you or activate a paid plan.</p>
+                    <p class="muted">Bank and crypto orders are activated only after NEXHOST confirms the payment. Mobile money appears when NEXHOST has enabled it. Creating an order does not charge you or activate a server.</p>
                 </div>
 
                 <div id="billing-payment-instructions" class="panel billing-instructions hidden" aria-live="polite">

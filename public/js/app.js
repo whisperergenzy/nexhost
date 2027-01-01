@@ -1425,6 +1425,18 @@ function serverPurchaseKey(signature) {
     return serverPurchaseIdempotency;
 }
 
+// Shared text for what a premium server includes, so buyers see the same capacity everywhere.
+function serverSpecsText(item) {
+    const parts = [];
+    const cpu = Number(item.cpu_cores);
+    const memory = Number(item.memory_mb);
+    const storage = Number(item.included_storage_bytes);
+    if (Number.isFinite(cpu)) parts.push(cpu + " vCPU");
+    if (Number.isFinite(memory)) parts.push(formatUsageBytes(memory * 1024 * 1024) + " RAM");
+    if (Number.isFinite(storage)) parts.push(formatUsageBytes(storage) + " storage");
+    return parts.join(", ");
+}
+
 function renderServerProducts() {
     const target = $("#billing-server-product-list");
     if (!target) return;
@@ -1470,7 +1482,7 @@ function renderServerSubscriptions() {
         const upgradeMarkup = upgrades.length
             ? '<div class="billing-server-upgrade"><select data-upgrade-product="' + sid + '" aria-label="Upgrade to">' + upgrades.map(item => '<option value="' + escapeHTML(item.id) + '">' + escapeHTML(item.name) + '</option>').join("") + '</select><button class="secondary-btn" type="button" data-server-upgrade="' + sid + '">Upgrade (pay the difference)</button></div>'
             : "";
-        return '<article class="billing-server-subscription-row"><div><strong>' + escapeHTML(subscription.server_name || "Server") + '</strong><p class="muted">' + escapeHTML(subscription.product_name || subscription.product_id) + ' · ' + escapeHTML(billingMoney(subscription.amount_minor, subscription.currency)) + (yearly ? ' / year' : ' / month') + ' · ' + escapeHTML(subscription.status) + '</p><p class="muted">Paid through ' + escapeHTML(end) + ' · ' + renewal + (subscription.cancel_at_period_end ? ' · Cancels at period end' : '') + '</p>' + (notice ? '<p class="billing-server-lapse-note' + (lapsed ? '' : ' hidden') + '">' + escapeHTML(notice) + '</p>' : '') + '<div class="billing-server-renew-actions"><button class="primary-btn" type="button" data-server-renew="' + sid + '" data-interval="monthly">Renew 1 month</button><button class="secondary-btn" type="button" data-server-renew="' + sid + '" data-interval="yearly">Renew 1 year (10% off)</button></div>' + upgradeMarkup + '</div><label class="billing-renew-toggle"><input type="checkbox" data-server-auto-renew="' + sid + '"' + (subscription.auto_renew ? ' checked' : '') + '> Auto-renew</label></article>';
+        return '<article class="billing-server-subscription-row"><div><strong>' + escapeHTML(subscription.server_name || "Server") + '</strong><p class="muted">' + escapeHTML((subscription.product_name || subscription.product_id) + ' · ' + serverSpecsText(subscription)) + ' · ' + escapeHTML(billingMoney(subscription.amount_minor, subscription.currency)) + (yearly ? ' / year' : ' / month') + ' · ' + escapeHTML(subscription.status) + '</p><p class="muted">Paid through ' + escapeHTML(end) + ' · ' + renewal + (subscription.cancel_at_period_end ? ' · Cancels at period end' : '') + '</p>' + (notice ? '<p class="billing-server-lapse-note' + (lapsed ? '' : ' hidden') + '">' + escapeHTML(notice) + '</p>' : '') + '<div class="billing-server-renew-actions"><button class="primary-btn" type="button" data-server-renew="' + sid + '" data-interval="monthly">Renew 1 month</button><button class="secondary-btn" type="button" data-server-renew="' + sid + '" data-interval="yearly">Renew 1 year (10% off)</button></div>' + upgradeMarkup + '</div><label class="billing-renew-toggle"><input type="checkbox" data-server-auto-renew="' + sid + '"' + (subscription.auto_renew ? ' checked' : '') + '> Auto-renew</label></article>';
     }).join("");
 }
 
@@ -1838,13 +1850,19 @@ function renderBilling() {
     const subscriptionName = $("#billing-subscription-name");
     const subscriptionDetail = $("#billing-subscription-detail");
     const subscriptionStatus = $("#billing-subscription-status");
-    if (subscriptionName) subscriptionName.textContent = billingSubscription?.plan_name || "No active subscription";
+    const hasPremiumServers = billingServerSubscriptions.some(item => item.status === "active");
+    if (subscriptionName) {
+        subscriptionName.textContent = billingSubscription?.plan_name
+            || (hasPremiumServers ? "No plan subscription" : "No active subscription");
+    }
     if (subscriptionDetail) {
         if (billingSubscription) {
             const end = billingSubscription.ends_at ? new Date(billingSubscription.ends_at).toLocaleDateString() : "No expiry date";
             subscriptionDetail.textContent = "Plan period: " + end;
         } else {
-            subscriptionDetail.textContent = "You are on the Free Trial tier: up to 2 servers, 1 running server at a time, a quarter of a vCPU and 256 MB RAM per server, and 1 GB storage.";
+            subscriptionDetail.textContent = hasPremiumServers
+                ? "Your premium servers are billed per server and listed below."
+                : "You are on the Free Trial tier: up to 2 servers, 1 running server at a time, a quarter of a vCPU and 256 MB RAM per server, and 1 GB storage.";
         }
     }
     if (subscriptionStatus) {
