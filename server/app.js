@@ -2,7 +2,7 @@ const express = require("express");
 const helmet = require("helmet");
 const path = require("node:path");
 
-const { apiLimiter } = require("./middleware/rate-limit");
+const { apiLimiter, resolveLimitUser } = require("./middleware/rate-limit");
 const { query } = require("../database/postgres");
 
 const app = express();
@@ -27,7 +27,7 @@ app.use(helmet());
 // mounted before the global JSON parser.
 app.use("/api/webhooks", webhookRoutes);
 app.use(express.json({ limit: "1mb" }));
-app.use("/api", apiLimiter);
+app.use("/api", resolveLimitUser, apiLimiter);
 app.use(express.static(path.resolve(__dirname, "../public")));
 
 for (const page of ["terms", "privacy", "acceptable-use"]) {

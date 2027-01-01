@@ -1,10 +1,38 @@
-const { rateLimit } = require("express-rate-limit");
+const { rateLimit, ipKeyGenerator } = require("express-rate-limit");
+const { findSession } = require("../services/auth.service");
+
+// Resolves the signed-in user for the general API limiter only. It runs before
+// route authentication, so it never rejects a request; it just records who is
+// calling so the limiter can count per account and skip administrators.
+async function resolveLimitUser(req, res, next) {
+    try {
+        const authorization = req.headers.authorization;
+        const token = typeof authorization === "string"
+            ? authorization.replace(/^Bearer\s+/i, "").trim()
+            : "";
+        if (/^[a-f0-9]{64}$/i.test(token)) {
+            const session = await findSession(token);
+            if (session && !session.banned_at && !session.deletion_pending) {
+                req.limitUser = { id: session.user_id, role: session.role };
+            }
+        }
+    } catch {
+        // Fall back to the IP-based bucket; authentication reports errors later.
+    }
+    return next();
+}
 
 const apiLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: 1500,
+    limit: 3000,
     standardHeaders: "draft-8",
     legacyHeaders: false,
+    // Count per signed-in account, so users behind one shared address
+    // (for example a tunnel) do not block each other. Anonymous requests fall back to IP.
+    keyGenerator: req => req.limitUser
+        ? "user:" + req.limitUser.id
+        : ipKeyGenerator(req.ip),
+    skip: req => req.limitUser?.role === "admin",
     message: {
         success: false,
         message: "Too many requests. Please try again later."
@@ -100,6 +128,7 @@ const gitDeployLimiter = rateLimit({
 });
 
 module.exports = {
+    resolveLimitUser,
     webhookLimiter,
     gitDeployLimiter,
     apiLimiter,
