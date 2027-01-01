@@ -194,8 +194,21 @@ async function startBotInternal(botId, ownerId) {
         resourceKillTimeout: null,
         resourceLimitExceeded: false,
         consecutiveMemoryLimitChecks: 0,
+        memoryLimitMb: BOT_MAX_RSS_MB,
         startedAt: new Date().toISOString()
     };
+
+    // Use the memory of the server's plan when it has one; otherwise the global default applies.
+    // CPU cores cannot be capped by this runtime, so only memory is enforced here.
+    try {
+        const planResources = await resourceQuotaService.getRuntimeResourceLimits(bot.owner_id, bot.id);
+        const planMb = Number(String(planResources.memoryLimit || "").match(/^(\d+)m$/)?.[1]);
+        if (Number.isSafeInteger(planMb) && planMb >= 64 && planMb <= 65536) {
+            record.memoryLimitMb = planMb;
+        }
+    } catch (error) {
+        console.error("[LOCAL RUNTIME LIMITS]", error.message);
+    }
 
     await updateLatestDeployment(botId, "starting", { started: true });
 
@@ -298,7 +311,7 @@ async function startBotInternal(botId, ownerId) {
         const deploymentStatus = stopped ? "stopped" : "failed";
 
         const error = record.resourceLimitExceeded
-            ? `Bot exceeded its ${BOT_MAX_RSS_MB} MB RSS memory limit.`
+            ? `Bot exceeded its ${record.memoryLimitMb} MB RSS memory limit.`
             : stopped
                 ? null
                 : `Process exited unexpectedly. code=${code}, signal=${signal}`;
@@ -347,7 +360,7 @@ async function startBotInternal(botId, ownerId) {
 
                     const memoryMB = Number(match[1]) / 1024;
 
-                    if (memoryMB > BOT_MAX_RSS_MB) {
+                    if (memoryMB > record.memoryLimitMb) {
                         record.consecutiveMemoryLimitChecks++;
                     } else {
                         record.consecutiveMemoryLimitChecks = 0;
@@ -364,7 +377,7 @@ async function startBotInternal(botId, ownerId) {
 
                     writeBoundedLog(
                         record,
-                        `\n[RESOURCE GUARD] RSS memory ${memoryMB.toFixed(2)} MB exceeded the ${BOT_MAX_RSS_MB} MB limit. Sending SIGTERM.\n`
+                        `\n[RESOURCE GUARD] RSS memory ${memoryMB.toFixed(2)} MB exceeded the ${record.memoryLimitMb} MB limit. Sending SIGTERM.\n`
                     );
 
                     child.kill("SIGTERM");
