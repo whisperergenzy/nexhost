@@ -3075,7 +3075,7 @@ html {
     }
 
     #main-sidebar {
-        background: var(--panel) !important;
+        background: var(--sidebar-bg) !important;
         color: var(--text) !important;
     }
 }
@@ -5897,4 +5897,16 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     background: transparent;
     background-image: none;
     box-shadow: none;
+}
+
+/* Menus, popups and dialogs stay solid so page content never shows through them. */
+:root[data-theme="light"] .sidebar,
+:root[data-theme="light"] .modal-card,
+:root[data-theme="light"] .details-card {
+    background: #ffffff;
+}
+
+:root:not([data-theme="light"]) .modal-card,
+:root:not([data-theme="light"]) .details-card {
+    background: #111827;
 }

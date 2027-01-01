@@ -6,7 +6,7 @@ const OFFLINE_URL = "/offline.html";
 const STATIC_ASSETS = [
   OFFLINE_URL,
   "/manifest.webmanifest",
-  "/css/style.css?v=20261231-glow-cards-2",
+  "/css/style.css?v=20261231-solid-menus-2",
   "/js/petals.js?v=20261231-billing-clarity",
   "/js/success-pop.js?v=20261231-billing-clarity",
   "/js/app.js?v=20261231-billing-clarity",
