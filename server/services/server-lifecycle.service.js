@@ -1,4 +1,5 @@
-const { query } = require("../../database/postgres");
+const crypto = require("node:crypto");
+const { query, withTransaction } = require("../../database/postgres");
 const notifications = require("./notification.service");
 const manager = require("./process-manager");
 
@@ -39,9 +40,53 @@ async function stopServer(row) {
 
 const BASE = `
     SELECT ss.id, ss.user_id, ss.server_id, ss.status, ss.current_period_end, ss.grace_period_end,
-           ss.purge_after, ss.cancel_at_period_end, s.name AS server_name
+           ss.purge_after, ss.cancel_at_period_end, ss.auto_renew, ss.amount_minor, ss.currency,
+           ss.billing_interval, s.name AS server_name
     FROM server_subscriptions ss
     JOIN servers s ON s.id = ss.server_id AND s.owner_id = ss.user_id`;
+
+// Renews a server from the account balance. Returns false when the balance cannot cover it,
+// so the caller falls back to the grace period. Each period is debited at most once.
+async function tryBalanceRenewal(row) {
+    const periodEnd = new Date(row.current_period_end).toISOString();
+    const referenceId = "renewal:" + row.id + ":" + periodEnd;
+    try {
+        await withTransaction(async client => {
+            const debit = await client.query(
+                `UPDATE account_balances SET balance_minor = balance_minor - $3, updated_at = CURRENT_TIMESTAMP
+                 WHERE owner_id = $1 AND currency = $2 AND balance_minor >= $3
+                 RETURNING balance_minor`,
+                [row.user_id, row.currency, row.amount_minor]
+            );
+            if (!debit.rowCount) throw new Error("INSUFFICIENT_BALANCE");
+            const ledger = await client.query(
+                `INSERT INTO account_balance_ledger (id, owner_id, currency, amount_minor, kind, reference_id)
+                 VALUES ($1,$2,$3,$4,'debit',$5)
+                 ON CONFLICT (reference_id, kind) WHERE reference_id IS NOT NULL DO NOTHING
+                 RETURNING id`,
+                [crypto.randomUUID(), row.user_id, row.currency, -Number(row.amount_minor), referenceId]
+            );
+            if (!ledger.rowCount) throw new Error("PERIOD_ALREADY_DEBITED");
+            const extended = await client.query(
+                `UPDATE server_subscriptions SET
+                    current_period_start = current_period_end,
+                    current_period_end = current_period_end + (CASE WHEN billing_interval = 'yearly'
+                        THEN INTERVAL '1 year' ELSE INTERVAL '1 month' END),
+                    updated_at = CURRENT_TIMESTAMP
+                 WHERE id = $1 AND status = 'active' AND current_period_end = $2
+                 RETURNING id`,
+                [row.id, row.current_period_end]
+            );
+            if (!extended.rowCount) throw new Error("PERIOD_CHANGED");
+        });
+        return true;
+    } catch (error) {
+        if (!["INSUFFICIENT_BALANCE", "PERIOD_ALREADY_DEBITED", "PERIOD_CHANGED"].includes(error.message)) {
+            console.error("[LIFECYCLE] Balance renewal failed:", error.code || error.message);
+        }
+        return false;
+    }
+}
 
 async function expireEndedPeriods(summary) {
     const ended = await query(
@@ -49,6 +94,11 @@ async function expireEndedPeriods(summary) {
     );
     for (const row of ended.rows) {
         const cancelled = row.cancel_at_period_end === true;
+        if (!cancelled && row.auto_renew === true && await tryBalanceRenewal(row)) {
+            summary.renewed += 1;
+            await notify(row, "Server renewed", `${row.server_name} was renewed from your account balance.`, "info");
+            continue;
+        }
         const moved = await query(
             cancelled
                 ? `UPDATE server_subscriptions SET status='cancelled', purge_after = current_period_end + make_interval(days => $2),
@@ -68,7 +118,10 @@ async function expireEndedPeriods(summary) {
             await notify(row, "Server stopped", `${row.server_name} was cancelled and has stopped. Its files are kept for ${RETENTION_DAYS} days; renew to keep it.`);
         } else {
             summary.graced += 1;
-            await notify(row, "Renew your server today", `${row.server_name} has expired. It keeps running for ${GRACE_HOURS} hours, then stops. Renew now to avoid downtime.`);
+            const lowBalance = row.auto_renew === true;
+            await notify(row, "Renew your server today", lowBalance
+                ? `${row.server_name} has expired and your balance did not cover the renewal. Top up and renew within ${GRACE_HOURS} hours to avoid it stopping.`
+                : `${row.server_name} has expired. It keeps running for ${GRACE_HOURS} hours, then stops. Renew now to avoid downtime.`);
         }
     }
 }
@@ -134,7 +187,7 @@ async function sendReminders(summary) {
 }
 
 async function runLifecyclePass({ backups = true } = {}) {
-    const summary = { graced: 0, cancelled: 0, suspended: 0, purged: 0, reminders: 0, backups: 0 };
+    const summary = { renewed: 0, graced: 0, cancelled: 0, suspended: 0, purged: 0, reminders: 0, backups: 0 };
     await expireEndedPeriods(summary);
     await suspendEndedGrace(summary);
     await purgeExpired(summary);
@@ -169,4 +222,4 @@ function stop() {
     timer = null;
 }
 
-module.exports = { start, stop, runOnce, runLifecyclePass, GRACE_HOURS, RETENTION_DAYS };
+module.exports = { start, stop, runOnce, runLifecyclePass, tryBalanceRenewal, GRACE_HOURS, RETENTION_DAYS };
