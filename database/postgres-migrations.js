@@ -1374,6 +1374,18 @@ const MIGRATIONS = [
             `);
         }
     },
+
+    {
+        version: 45,
+        name: "balance ledger accountability",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE account_balance_ledger
+                    ADD COLUMN IF NOT EXISTS actor_id TEXT,
+                    ADD COLUMN IF NOT EXISTS note TEXT;
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {

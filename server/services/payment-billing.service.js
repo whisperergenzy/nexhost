@@ -879,6 +879,51 @@ async function createBalanceTopupOrder({ ownerId, amountMinor, currency, payment
     });
 }
 
+async function listAdminBalances({ limit = 100 } = {}) {
+    const cap = Math.min(Math.max(Number(limit) || 100, 1), 500);
+    const [balances, ledger] = await Promise.all([
+        query(
+            `SELECT b.owner_id, u.email, b.currency, b.balance_minor, b.updated_at
+             FROM account_balances b JOIN users u ON u.id = b.owner_id
+             ORDER BY b.updated_at DESC LIMIT $1`,
+            [cap]
+        ),
+        query(
+            `SELECT l.id, l.owner_id, u.email, l.currency, l.amount_minor, l.kind, l.reference_id,
+                    l.note, l.actor_id, l.created_at
+             FROM account_balance_ledger l JOIN users u ON u.id = l.owner_id
+             ORDER BY l.created_at DESC LIMIT $1`,
+            [cap]
+        )
+    ]);
+    return { balances: balances.rows, ledger: ledger.rows };
+}
+
+// Credits a refund into the customer's balance. The reference makes it safe to retry.
+async function creditRefund({ adminId, ownerId, currency, amountMinor, reference, note }) {
+    const code = String(currency || "").trim().toUpperCase();
+    const limits = TOPUP_LIMITS[code];
+    const cleanReference = typeof reference === "string" ? reference.trim() : "";
+    const cleanNote = typeof note === "string" ? note.trim() : "";
+    if (!limits || !Number.isSafeInteger(amountMinor) || amountMinor < 1 || amountMinor > limits.max ||
+        typeof ownerId !== "string" || !ownerId || !/^[A-Za-z0-9._:-]{4,120}$/.test(cleanReference) ||
+        cleanNote.length < 5 || cleanNote.length > 500) {
+        throw billingError(400, "Refund amount, currency, reference or note is invalid.");
+    }
+    return withTransaction(async client => {
+        const user = await client.query("SELECT id FROM users WHERE id = $1", [ownerId]);
+        if (!user.rowCount) throw billingError(404, "Account not found.");
+        const referenceId = "refund:" + cleanReference;
+        const result = await creditBalance(client, { ownerId, currency: code, amountMinor, referenceId, kind: "refund" });
+        if (!result.credited) throw billingError(409, "This refund reference was already credited.");
+        await client.query(
+            "UPDATE account_balance_ledger SET actor_id = $2, note = $3 WHERE reference_id = $1 AND kind = 'refund'",
+            [referenceId, adminId, cleanNote.slice(0, 500)]
+        );
+        return { credited: true };
+    });
+}
+
 async function getAccountBalances(ownerId) {
     const [balances, ledger] = await Promise.all([
         query("SELECT currency, balance_minor FROM account_balances WHERE owner_id=$1 ORDER BY currency", [ownerId]),
@@ -1193,6 +1238,8 @@ module.exports = {
     createServerProduct,
     createBalanceTopupOrder,
     getAccountBalances,
+    listAdminBalances,
+    creditRefund,
     setRegionalServerPrice,
     setServerProductActive
 };

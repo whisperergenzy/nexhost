@@ -269,6 +269,37 @@ async function createBalanceTopup(req, res) {
     }
 }
 
+async function listAdminBalances(req, res) {
+    if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
+    try {
+        const result = await billing.listAdminBalances({ limit: 100 });
+        return res.json({ success: true, ...result });
+    } catch (error) {
+        console.error("[ADMIN BALANCES]", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load account balances." });
+    }
+}
+
+async function creditAdminRefund(req, res) {
+    if (req.user?.role !== "admin") return res.status(403).json({ success: false, message: "Administrator access required." });
+    try {
+        const body = req.body || {};
+        const result = await billing.creditRefund({
+            adminId: req.user.id,
+            ownerId: body.ownerId,
+            currency: body.currency,
+            amountMinor: body.amountMinor,
+            reference: body.reference,
+            note: body.note
+        });
+        return res.status(201).json({ success: true, ...result });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status >= 500) console.error("[ADMIN REFUND CREDIT]", error.message);
+        return res.status(status).json({ success: false, message: status >= 500 ? "Unable to credit the refund." : error.message });
+    }
+}
+
 async function getBalance(req, res) {
     try {
         const result = await billing.getAccountBalances(req.user.id);
@@ -606,4 +637,4 @@ async function startMobileMoneyCheckout(req, res) {
     } catch (error) { return sendBillingError(res, error, "[MOBILE MONEY CHECKOUT]"); }
 }
 
-module.exports = { createBalanceTopup, getBalance, submitBankTransferReference, confirmBankTransfer, submitCryptoTransactionHash, confirmCryptoTransaction, listAdminServerOverview, listAdminRefunds, startMobileMoneyCheckout, createServerRenewalOrder, createServerUpgradeOrder, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };
+module.exports = { createBalanceTopup, getBalance, listAdminBalances, creditAdminRefund, submitBankTransferReference, confirmBankTransfer, submitCryptoTransactionHash, confirmCryptoTransaction, listAdminServerOverview, listAdminRefunds, startMobileMoneyCheckout, createServerRenewalOrder, createServerUpgradeOrder, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };

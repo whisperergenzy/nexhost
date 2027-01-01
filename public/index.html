@@ -921,6 +921,27 @@
                         <strong>Confirm only what the bank statement shows.</strong>
                         <p>Never mark an order paid based on a screenshot, receipt or customer-supplied reference. The amount and currency must match the order exactly, or nothing is activated.</p>
                     </div>
+                    <h4>Account balances</h4>
+                    <div class="owner-table-wrap">
+                        <table class="owner-table">
+                            <thead><tr><th>Account</th><th>Currency</th><th>Balance</th><th>Updated</th></tr></thead>
+                            <tbody id="admin-balance-list"><tr><td colspan="4">Open this dashboard to load balances.</td></tr></tbody>
+                        </table>
+                    </div>
+                    <div class="owner-table-wrap">
+                        <table class="owner-table">
+                            <thead><tr><th>When</th><th>Account</th><th>Kind</th><th>Amount</th><th>Reference</th><th>Actor</th><th>Note</th></tr></thead>
+                            <tbody id="admin-ledger-list"><tr><td colspan="7">Open this dashboard to load the ledger.</td></tr></tbody>
+                        </table>
+                    </div>
+                    <form id="admin-refund-form" class="billing-form-grid" autocomplete="off">
+                        <label>Account ID<input name="ownerId" required minlength="4" maxlength="120"></label>
+                        <label>Amount<input name="amount" type="number" min="0.01" step="any" required></label>
+                        <label>Currency<select name="currency"><option value="USD">USD</option><option value="XAF">XAF</option></select></label>
+                        <label>Refund reference<input name="reference" required minlength="4" maxlength="120" placeholder="e.g. REFUND-2027-001"></label>
+                        <label>Note<input name="note" required minlength="5" maxlength="500"></label>
+                        <button class="secondary-btn" type="submit">Credit refund to balance</button>
+                    </form>
                     <form id="bank-confirm-form" class="billing-form-grid" autocomplete="off">
                         <label>Order ID<input name="orderId" required maxlength="100"></label>
                         <label>Bank transfer reference<input name="transferReference" required minlength="4" maxlength="180"></label>

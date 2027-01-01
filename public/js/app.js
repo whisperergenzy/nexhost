@@ -4771,6 +4771,10 @@ document.addEventListener("submit", async event => {
         await submitBankTransfer(event);
         return;
     }
+    if (event.target.id === "admin-refund-form") {
+        await submitAdminRefund(event);
+        return;
+    }
     if (event.target.id === "bank-confirm-form") {
         await submitBankConfirmation(event);
         return;
@@ -5023,6 +5027,62 @@ function paymentReconciliationMethodLabel(method) {
     return ({ bank: "Bank", crypto: "Crypto", mtn_momo: "MTN MoMo", orange_money: "Orange Money" })[method] || method || "—";
 }
 
+function adminLedgerKind(kind) {
+    return { topup: "Top-up", debit: "Renewal", refund: "Refund" }[kind] || kind;
+}
+
+async function loadAdminBalances() {
+    const balanceTarget = $("#admin-balance-list");
+    const ledgerTarget = $("#admin-ledger-list");
+    if (!balanceTarget || !ledgerTarget) return;
+    try {
+        const result = await api("/billing/admin/balances");
+        const balances = Array.isArray(result.balances) ? result.balances : [];
+        const ledger = Array.isArray(result.ledger) ? result.ledger : [];
+        balanceTarget.innerHTML = balances.length
+            ? balances.map(item => "<tr><td>" + escapeHTML(item.email) + "<br><code>" + escapeHTML(item.owner_id) + "</code></td><td>" + escapeHTML(item.currency) + "</td><td>" + escapeHTML(billingMoney(item.balance_minor, item.currency)) + "</td><td>" + escapeHTML(new Date(item.updated_at).toLocaleString()) + "</td></tr>").join("")
+            : '<tr><td colspan="4">No account balances yet.</td></tr>';
+        ledgerTarget.innerHTML = ledger.length
+            ? ledger.map(item => {
+                const amount = Number(item.amount_minor);
+                const shown = (amount < 0 ? "-" : "+") + billingMoney(Math.abs(amount), item.currency);
+                return "<tr><td>" + escapeHTML(new Date(item.created_at).toLocaleString()) + "</td><td>" + escapeHTML(item.email) + "</td><td>" + escapeHTML(adminLedgerKind(item.kind)) + "</td><td>" + escapeHTML(shown) + "</td><td><code>" + escapeHTML(item.reference_id || "") + "</code></td><td>" + escapeHTML(item.actor_id || "—") + "</td><td>" + escapeHTML(item.note || "") + "</td></tr>";
+            }).join("")
+            : '<tr><td colspan="7">No balance activity yet.</td></tr>';
+    } catch (error) {
+        balanceTarget.innerHTML = '<tr><td colspan="4">Unable to load balances: ' + escapeHTML(error.message) + '</td></tr>';
+    }
+}
+
+async function submitAdminRefund(event) {
+    event.preventDefault();
+    const form = event.target;
+    const button = form.querySelector("button[type='submit']");
+    const currency = form.elements.currency.value;
+    const amount = Number(form.elements.amount.value);
+    const amountMinor = currency === "USD" ? Math.round(amount * 100) : Math.round(amount);
+    button.disabled = true;
+    try {
+        await api("/billing/admin/balances/refunds", {
+            method: "POST",
+            body: {
+                ownerId: form.elements.ownerId.value.trim(),
+                currency,
+                amountMinor,
+                reference: form.elements.reference.value.trim(),
+                note: form.elements.note.value.trim()
+            }
+        });
+        notify("Refund credited to the balance.");
+        form.reset();
+        await loadAdminBalances();
+    } catch (error) {
+        notify(error.message || "Unable to credit the refund.", "error");
+    } finally {
+        button.disabled = false;
+    }
+}
+
 async function loadPaymentReconciliation() {
     const target = $("#payment-reconciliation-list");
     if (!target) return;
@@ -5093,6 +5153,7 @@ async function loadOwnerDashboard() {
     if (restrictedList) restrictedList.innerHTML = '<tr><td colspan="5">Loading restricted addresses...</td></tr>';
 
     loadPaymentReconciliation();
+    loadAdminBalances();
     loadAdminServerOverview();
     loadAdminRefunds();
     loadAdminHostCapacity();
