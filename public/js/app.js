@@ -1893,6 +1893,53 @@ function renderBilling() {
     renderBillingInstructions(selectedBillingOrder);
 }
 
+function renderAccountBalance(data) {
+    const target = $("#account-balance-summary");
+    if (!target) return;
+    const balances = Array.isArray(data?.balances) ? data.balances : [];
+    if (!balances.length) {
+        target.textContent = "No balance yet. Top up below, then NEXHOST confirms it.";
+        return;
+    }
+    target.textContent = balances.map(item => billingMoney(item.balance_minor, item.currency)).join(" · ");
+}
+
+async function loadAccountBalance() {
+    try {
+        renderAccountBalance(await api("/billing/balance"));
+    } catch {
+        const target = $("#account-balance-summary");
+        if (target) target.textContent = "Balance is unavailable right now.";
+    }
+}
+
+async function submitBalanceTopup(event) {
+    event.preventDefault();
+    const form = event.target;
+    const button = form.querySelector("button[type='submit']");
+    const currency = form.elements.currency.value;
+    const amount = Number(form.elements.amount.value);
+    // USD uses cents. XAF has no minor unit, so the amount is whole francs.
+    const amountMinor = currency === "USD" ? Math.round(amount * 100) : Math.round(amount);
+    const idempotencyKey = (globalThis.crypto?.randomUUID?.() || ("topup-" + Date.now() + "-" + Math.random().toString(36).slice(2))).replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 128);
+    button.disabled = true;
+    try {
+        const result = await api("/billing/balance/topups", {
+            method: "POST",
+            body: { amountMinor, currency, paymentMethod: form.elements.paymentMethod.value, idempotencyKey }
+        });
+        selectedBillingOrder = result.order;
+        notify("Top-up order created. Complete the payment below.");
+        form.reset();
+        await loadBilling();
+        renderBillingInstructions(selectedBillingOrder);
+    } catch (error) {
+        notify(error.message || "Unable to create the top-up order.", "error");
+    } finally {
+        button.disabled = false;
+    }
+}
+
 async function loadBilling() {
     try {
         const [orders, subscription] = await Promise.all([
@@ -1900,6 +1947,7 @@ async function loadBilling() {
         ]);
         await loadServerBilling();
         billingOrders = Array.isArray(orders.orders) ? orders.orders : [];
+        await loadAccountBalance();
         billingSubscription = subscription.subscription || null;
         if (selectedBillingOrder) {
             selectedBillingOrder = billingOrders.find(order => order.id === selectedBillingOrder.id) || selectedBillingOrder;
@@ -4725,6 +4773,10 @@ document.addEventListener("submit", async event => {
     }
     if (event.target.id === "bank-confirm-form") {
         await submitBankConfirmation(event);
+        return;
+    }
+    if (event.target.id === "balance-topup-form") {
+        await submitBalanceTopup(event);
         return;
     }
     if (event.target.id === "crypto-transaction-form") {

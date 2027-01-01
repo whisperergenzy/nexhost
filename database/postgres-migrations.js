@@ -1340,6 +1340,40 @@ const MIGRATIONS = [
             `);
         }
     },
+
+    {
+        version: 44,
+        name: "prepaid account balances",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE payment_orders DROP CONSTRAINT IF EXISTS payment_orders_order_type_check;
+                ALTER TABLE payment_orders ADD CONSTRAINT payment_orders_order_type_check
+                    CHECK (order_type IN ('legacy_plan', 'server_purchase', 'server_upgrade', 'storage_addon', 'renewal', 'balance_topup'));
+
+                CREATE TABLE IF NOT EXISTS account_balances (
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    currency TEXT NOT NULL CHECK (currency IN ('USD', 'XAF')),
+                    balance_minor BIGINT NOT NULL DEFAULT 0 CHECK (balance_minor >= 0),
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (owner_id, currency)
+                );
+
+                CREATE TABLE IF NOT EXISTS account_balance_ledger (
+                    id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    currency TEXT NOT NULL CHECK (currency IN ('USD', 'XAF')),
+                    amount_minor BIGINT NOT NULL CHECK (amount_minor <> 0),
+                    kind TEXT NOT NULL CHECK (kind IN ('topup', 'debit', 'refund')),
+                    reference_id TEXT,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_balance_ledger_reference
+                    ON account_balance_ledger(reference_id, kind) WHERE reference_id IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS idx_balance_ledger_owner
+                    ON account_balance_ledger(owner_id, created_at DESC);
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {

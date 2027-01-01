@@ -30,6 +30,8 @@ router.post("/admin/orders/:orderId/bank-transfer-confirmation", controller.conf
 router.post("/orders/:orderId/crypto-transaction-hash", controller.submitCryptoTransactionHash);
 router.post("/admin/orders/:orderId/crypto-transaction-confirmation", controller.confirmCryptoTransaction);
 router.get("/orders", controller.listOrders);
+router.get("/balance", controller.getBalance);
+router.post("/balance/topups", controller.createBalanceTopup);
 router.get("/subscription", controller.getSubscription);
 router.get("/admin/reconciliation", controller.listPaymentReconciliation);
 router.get("/admin/reconciliation/:orderId/observations", controller.listReconciliationObservations);

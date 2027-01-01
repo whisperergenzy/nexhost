@@ -437,6 +437,17 @@
                     <button type="button" class="text-btn" id="copy-billing-order-reference">Copy order reference</button>
                 </div>
 
+                <div class="panel billing-balance-panel">
+                    <div class="billing-section-heading"><div><h3>Account balance</h3><p class="muted">Top up to pay for renewals. Your balance changes only after NEXHOST confirms a top-up.</p></div></div>
+                    <p id="account-balance-summary" class="muted">Loading balance…</p>
+                    <form id="balance-topup-form" class="billing-form-grid">
+                        <label>Amount<input name="amount" type="number" min="1" step="any" required></label>
+                        <label>Currency<select name="currency"><option value="USD">USD</option><option value="XAF">XAF</option></select></label>
+                        <label>Payment method<select name="paymentMethod"><option value="bank">Bank transfer</option><option value="crypto">Crypto (USDT, USD only)</option></select></label>
+                        <button class="primary-btn" type="submit">Create top-up order</button>
+                    </form>
+                </div>
+
                 <div class="panel billing-history-panel">
                     <div class="billing-section-heading"><div><h3>Payment history</h3><p class="muted">Your latest billing orders and their status.</p></div></div>
                     <div class="owner-table-wrap">

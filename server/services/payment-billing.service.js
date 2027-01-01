@@ -577,11 +577,13 @@ async function applyVerifiedProviderPayment(verification) {
         if (order.status !== "pending" || (order.expires_at && new Date(order.expires_at) <= new Date())) {
             throw billingError(409, "This order is no longer payable.");
         }
-        if (!["legacy_plan", "server_purchase", "renewal", "server_upgrade"].includes(order.order_type)) {
+        if (!["legacy_plan", "server_purchase", "renewal", "server_upgrade", "balance_topup"].includes(order.order_type)) {
             throw billingError(409, "This order type is not yet supported for payment settlement.");
         }
         const billingInterval = order.order_type === "legacy_plan" ? order.legacy_billing_interval : order.product_billing_interval;
-        if (!billingInterval || billingInterval === "free") throw billingError(409, "This order cannot be activated through payment settlement.");
+        if (order.order_type !== "balance_topup" && (!billingInterval || billingInterval === "free")) {
+            throw billingError(409, "This order cannot be activated through payment settlement.");
+        }
         const transactionId = crypto.randomUUID();
         const transactionInsert = await client.query(
             `INSERT INTO payment_transactions
@@ -711,7 +713,7 @@ async function applyVerifiedProviderPayment(verification) {
                     sub.id, JSON.stringify({ orderId, serverId: order.server_id, productId: order.product_id })]
             );
             activated = { serverId: order.server_id, serverSubscription: updated.rows[0] };
-        } else {
+        } else if (order.order_type !== "balance_topup") {
             await client.query(
                 `UPDATE subscriptions SET status='expired', ends_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
                  WHERE owner_id=$1 AND status IN ('trialing','active','past_due')
@@ -729,6 +731,9 @@ async function applyVerifiedProviderPayment(verification) {
             );
             await client.query("UPDATE payment_orders SET subscription_id=$2 WHERE id=$1", [orderId, subscriptionId]);
             activated = { subscription: subscription.rows[0] };
+        }
+        if (order.order_type === "balance_topup") {
+            await creditBalance(client, { ownerId: order.owner_id, currency, amountMinor, referenceId: orderId, kind: "topup" });
         }
         await client.query("UPDATE payment_orders SET status='paid', paid_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=$1", [orderId]);
         const receiptNumber = `NEX-${new Date().toISOString().slice(0,10).replace(/-/g,"")}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
@@ -806,6 +811,84 @@ async function setServerProductActive(productId, isActive) {
     );
     if (!result.rowCount) throw billingError(404, "Server product not found.");
     return result.rows[0];
+}
+
+// Adds money to an account balance once per reference. The ledger is the record; the balance is its total.
+async function creditBalance(client, { ownerId, currency, amountMinor, referenceId, kind }) {
+    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) throw billingError(400, "Balance amount is invalid.");
+    const entry = await client.query(
+        `INSERT INTO account_balance_ledger (id, owner_id, currency, amount_minor, kind, reference_id)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (reference_id, kind) WHERE reference_id IS NOT NULL DO NOTHING
+         RETURNING id`,
+        [crypto.randomUUID(), ownerId, currency, amountMinor, kind, referenceId]
+    );
+    if (!entry.rowCount) return { credited: false };
+    await client.query(
+        `INSERT INTO account_balances (owner_id, currency, balance_minor)
+         VALUES ($1,$2,$3)
+         ON CONFLICT (owner_id, currency)
+         DO UPDATE SET balance_minor = account_balances.balance_minor + EXCLUDED.balance_minor,
+                       updated_at = CURRENT_TIMESTAMP`,
+        [ownerId, currency, amountMinor]
+    );
+    return { credited: true };
+}
+
+const TOPUP_LIMITS = Object.freeze({
+    USD: { min: 100, max: 1000000 },
+    XAF: { min: 500, max: 10000000 }
+});
+
+async function createBalanceTopupOrder({ ownerId, amountMinor, currency, paymentMethod, idempotencyKey }) {
+    const code = String(currency || "").trim().toUpperCase();
+    const limits = TOPUP_LIMITS[code];
+    if (!limits || !Number.isSafeInteger(amountMinor) || amountMinor < limits.min || amountMinor > limits.max) {
+        throw billingError(400, "Top-up amount or currency is invalid.");
+    }
+    // Step 1 supports bank transfer and crypto. Crypto is USD only, at 1:1 USDT.
+    if (!["bank", "crypto"].includes(paymentMethod) || (paymentMethod === "crypto" && code !== "USD")) {
+        throw billingError(400, "Choose bank transfer, or crypto for a USD top-up.");
+    }
+    if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+        throw billingError(400, "Idempotency key is invalid.");
+    }
+    return withTransaction(async client => {
+        const inserted = await client.query(
+            `INSERT INTO payment_orders
+                (id, owner_id, plan_id, plan_name, amount_minor, currency, payment_method,
+                 idempotency_key, expires_at, order_type, product_id, server_id, country_code, auto_renew)
+             VALUES ($1,$2,NULL,'Account balance top-up',$3,$4,$5,$6,CURRENT_TIMESTAMP + INTERVAL '30 minutes',
+                     'balance_topup',NULL,NULL,NULL,FALSE)
+             ON CONFLICT (owner_id, idempotency_key) DO NOTHING
+             RETURNING id, order_type, plan_name, amount_minor, currency, payment_method, status, expires_at, created_at`,
+            [crypto.randomUUID(), ownerId, amountMinor, code, paymentMethod, idempotencyKey]
+        );
+        if (inserted.rowCount) return { order: inserted.rows[0], reused: false };
+        const existing = await client.query(
+            `SELECT id, order_type, plan_name, amount_minor, currency, payment_method, status, expires_at, created_at
+             FROM payment_orders WHERE owner_id=$1 AND idempotency_key=$2 AND order_type='balance_topup'`,
+            [ownerId, idempotencyKey]
+        );
+        if (!existing.rowCount) throw billingError(409, "Idempotency key conflicts with another order.");
+        const order = existing.rows[0];
+        if (String(order.amount_minor) !== String(amountMinor) || order.currency !== code || order.payment_method !== paymentMethod) {
+            throw billingError(409, "This idempotency key was already used for a different top-up.");
+        }
+        return { order, reused: true };
+    });
+}
+
+async function getAccountBalances(ownerId) {
+    const [balances, ledger] = await Promise.all([
+        query("SELECT currency, balance_minor FROM account_balances WHERE owner_id=$1 ORDER BY currency", [ownerId]),
+        query(
+            `SELECT currency, amount_minor, kind, created_at FROM account_balance_ledger
+             WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 20`,
+            [ownerId]
+        )
+    ]);
+    return { balances: balances.rows, ledger: ledger.rows };
 }
 
 function billingError(statusCode, message) {
@@ -1108,6 +1191,8 @@ module.exports = {
     requestPaymentRefund,
     reviewPaymentRefund,
     createServerProduct,
+    createBalanceTopupOrder,
+    getAccountBalances,
     setRegionalServerPrice,
     setServerProductActive
 };
