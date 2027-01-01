@@ -812,6 +812,17 @@ input:focus {
     color: var(--text);
 }
 
+/* Dark theme: a warm glow and a faint grid over the base colour, drawn with gradients only. */
+:root:not([data-theme="light"]) body {
+    background:
+        radial-gradient(circle at 88% 6%, rgba(255, 138, 64, 0.14), transparent 38%),
+        radial-gradient(circle at 8% 92%, rgba(255, 92, 48, 0.09), transparent 42%),
+        linear-gradient(rgba(118, 103, 255, 0.05) 1px, transparent 1px) 0 0 / 44px 44px,
+        linear-gradient(90deg, rgba(118, 103, 255, 0.05) 1px, transparent 1px) 0 0 / 44px 44px,
+        var(--bg);
+    min-height: 100vh;
+}
+
 :root[data-theme="light"] input,
 :root[data-theme="light"] select,
 :root[data-theme="light"] textarea {
