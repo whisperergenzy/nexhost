@@ -5866,3 +5866,35 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .copy-btn {
     flex: 0 0 auto;
 }
+
+/* Page glow in both themes. Panels become translucent so the glow shows through the cards. */
+:root:not([data-theme="light"]) {
+    --panel: rgba(17, 24, 39, 0.62);
+    --panel2: rgba(21, 30, 48, 0.62);
+}
+
+:root[data-theme="light"] {
+    --panel: rgba(255, 255, 255, 0.72);
+    --panel2: rgba(233, 237, 245, 0.72);
+    background:
+        radial-gradient(ellipse 70% 45% at 100% 0%, rgba(255, 140, 60, 0.35), transparent 70%),
+        radial-gradient(ellipse 60% 40% at 0% 100%, rgba(255, 110, 50, 0.22), transparent 72%),
+        linear-gradient(rgba(200, 110, 60, 0.10) 1px, transparent 1px) 0 0 / 40px 40px,
+        linear-gradient(90deg, rgba(200, 110, 60, 0.10) 1px, transparent 1px) 0 0 / 40px 40px,
+        #f3f5fa;
+    min-height: 100%;
+}
+
+:root[data-theme="light"] body {
+    background: transparent;
+}
+
+:root[data-theme="light"] .auth-screen,
+:root[data-theme="light"] #auth-screen,
+:root[data-theme="light"] .dashboard,
+:root[data-theme="light"] .auth-layout,
+:root[data-theme="light"] .auth-main {
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+}
