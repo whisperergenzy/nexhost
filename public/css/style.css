@@ -827,6 +827,14 @@ input:focus {
     background: transparent;
 }
 
+/* Full-screen sign-in and dashboard wrappers paint their own solid colour, which hides the page glow. */
+:root:not([data-theme="light"]) .auth-screen,
+:root:not([data-theme="light"]) #auth-screen,
+:root:not([data-theme="light"]) .dashboard {
+    background: transparent;
+    background-image: none;
+}
+
 :root[data-theme="light"] input,
 :root[data-theme="light"] select,
 :root[data-theme="light"] textarea {
