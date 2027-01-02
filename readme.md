@@ -1,65 +1,161 @@
 # NEXHOST
 
-**Application and bot hosting control panel** for creating, configuring, importing, running, and managing Node.js and Python workloads.
+**NEXHOST is an application and bot hosting control panel** for creating, importing, configuring, running, and managing Node.js and Python workloads.
 
-NEXHOST is under active development. The repository contains the application, runtime-management workflows, PostgreSQL persistence, and operational tooling. It is not yet a publicly deployed, production-ready multi-tenant hosting service.
+The repository contains an actively developed Express application, browser dashboard, PostgreSQL persistence, Docker-oriented workload runtime, Git deployment workflows, per-server billing, and operational recovery tooling.
 
-## Current project status
+> **Project status:** active development. Local development and repository-level features are present, but a production hosting deployment has not been verified. A feature being implemented in this repository does not mean that a public production service, payment provider, or hosting environment is live.
 
-- **Stage:** active development; local development and integration work
-- **Default branch:** `main`
-- **Application:** Express 5 / Node.js, with a browser-based dashboard
-- **Operational database:** PostgreSQL
-- **Workload runtimes:** Node.js and Python
-- **Runtime execution:** Docker is the production-oriented runtime; local process execution is for development only
-- **Production deployment:** not completed or verified
-- **Public URL / custom domain:** not configured by this repository
-- **License:** ISC; see [`LICENSE`](LICENSE) (copyright © 2026 whisperergenzy)
+## Current status at a glance
 
-Repository implementation and deployment acceptance are separate. Passing CI or running locally does not prove that production hosting, durable storage, HTTPS, backups, or workload isolation have been verified.
+| Area | Repository status | Important boundary |
+|---|---|---|
+| Application and dashboard | Implemented | Production deployment is separate |
+| Authentication and account management | Implemented | OAuth/email need external credentials and configuration |
+| Server provisioning and source import | Implemented | Requires PostgreSQL and durable storage |
+| Node.js and Python workloads | Docker-oriented runtime implemented | Production execution requires a suitable Linux Docker host |
+| Files, console and terminal | Implemented | Interactive terminal requires Docker |
+| Git deployments | Per-server settings and deployment workflow implemented | GitHub credentials/webhooks must be configured |
+| Billing catalogue and orders | Implemented | Creating an order does not itself collect payment |
+| Bank transfer and crypto review | Customer reference submission and administrator confirmation flows implemented | Confirmation requires independent manual verification |
+| MTN/Orange Mobile Money | Adapter preparation and checkout boundary exist | Provider integration is not live; checkout is disabled |
+| Account balance | Balance, ledger, top-ups, refunds and balance payment flows implemented | External top-ups still depend on verified payment |
+| PWA | Installable web-app manifest and service worker implemented | Offline support is for approved static assets, not authenticated app data |
+| Production infrastructure | Documentation and tooling implemented | Actual host, storage, backup, restore and rollback checks remain environment-specific |
 
-## What is implemented
+## Features
 
-### Accounts and access
-- Registration, login, logout, password recovery, email verification, and session management
-- Google and GitHub OAuth account linking
-- Account administration, restriction/ban handling, account deletion, and access restoration
-- Support tickets and SMTP/IMAP email integration (requires external mail configuration)
+### Accounts, authentication and support
 
-### Server and workload management
-- Create and manage servers for application and bot workloads
+- Registration, login, logout, session management and password recovery
+- Email verification and SMTP/IMAP support integration
+- Google and GitHub OAuth sign-in/linking
+- Account profile and security settings
+- Terms acceptance recorded during registration and applicable OAuth account creation
+- Support tickets, support contact information and administrator support tools
+- Administrator account restrictions, release, and account-management workflows
+- Account deletion with safeguards for retained billing and financial records
+
+Email delivery and OAuth require correctly configured external services and secrets. Their presence in the code does not imply that credentials or provider-side applications are configured in every environment.
+
+### Server provisioning and workload management
+
+- Create and manage application servers for bot, web, API and other workloads
 - Node.js and Python runtime selection
-- Background server installation/provisioning with installation status
-- Rename, retry, start, stop, restart, and delete server operations
-- Connect a GitHub repository or upload an application source file after server creation
-- Source import is separate from starting the workload; users start it explicitly from the Console
-- Installation/source-import progress and failure reporting in the dashboard
-- Docker-based workload execution, lifecycle locking, quota enforcement, status, logs, and resource reporting
+- Durable, queued server workspace provisioning with progress reporting and worker recovery
+- Import source from a public GitHub repository or upload a ZIP archive (25 MB upload limit)
+- Private GitHub source import using a supplied fine-grained, read-only Contents token; the token is encrypted at rest
+- Source import creates a deployment snapshot and does not silently start the workload
+- Explicit start, stop, restart, rename, retry and delete actions
+- Docker-based dependency installation and isolated workload execution
+- Lifecycle locking, resource/quota enforcement, status reporting and runtime logs
 - Development-only local process execution when explicitly configured
+- Workload restart recovery after a NEXHOST panel/host restart for workloads previously marked to remain running
 
-### Dashboard and configuration
-- Server overview, Console, Files, and Terminal workspaces
-- Runtime/startup configuration for Node.js and Python
-- Supported Node.js runtime selections: 18, 20, 22, and 24
-- Supported Python runtime selections: 3.10, 3.11, 3.12, and 3.13
-- Entry-file selection and optional startup arguments
-- Secure environment-variable management: add/update individual values or import a `.env` file
-- Environment-variable values are encrypted at rest and are not returned by configuration reads
-- Validation for configuration and environment-variable entries
-- Staged configuration saves: changes do not silently restart a running workload
-- Configuration revisions, pending/applied state, and configuration history
-- File and folder creation, editing, renaming, upload, download, and deletion, subject to protected-path rules
-- Console log viewing, clearing, and copying
-- Authenticated, rate-limited, cancellable Docker terminal
+The application host and workload host have real infrastructure requirements. Production workload execution requires a Linux host with Docker access and durable storage visible to the Docker daemon. Termux is useful for local development and database work, but is not a production Docker host.
 
-### Data and operations
-- PostgreSQL-only operational application persistence
-- Ordered PostgreSQL migrations and guarded SQLite-to-PostgreSQL import/recovery tooling
-- Persistent-storage transfer tooling for workload files, snapshots, logs, quarantine data, and encryption keys
-- PostgreSQL backup tooling with custom-format dumps and SHA-256 sidecar verification
-- Isolated PostgreSQL restore-rehearsal tooling
-- Database and production-readiness diagnostics
-- Deployment health/smoke-check script and GitHub Actions CI
+### Server workspace and configuration
+
+Each server has its own workspace, including:
+
+- Overview and resource information
+- Console and runtime logs
+- Files and folders
+- Terminal (Docker-backed)
+- Deployment history and Git deployment settings
+- Runtime/startup configuration
+- Environment-variable management
+
+Configuration supports Node.js and Python runtime settings, startup entry-file selection, and environment-variable creation/import. Environment-variable values are encrypted at rest and are not returned by ordinary configuration reads. Configuration changes are staged rather than silently restarting a running workload.
+
+Current documented runtime selections:
+
+- Node.js: 18, 20, 22 and 24
+- Python: 3.10, 3.11, 3.12 and 3.13
+
+File operations include creating, editing, renaming, uploading, downloading and deleting files/folders, subject to protected-path rules. The terminal is authenticated, rate-limited and cancellable; it must not fall back to an unrestricted host shell.
+
+### Git deployments
+
+Git deployment settings are scoped to each server. The repository includes support for:
+
+- Configuring the repository folder and Git deployment preferences
+- Manual deployments and webhook-triggered deployments
+- Deployment history, commit metadata and deployment status
+- Restart-after-deploy and start-if-offline preferences
+- Commit-aware deployment and rollback records
+- Webhook delivery tracking and duplicate-delivery protection
+- A database-enforced limit of one in-flight Git deployment per server
+
+Actual GitHub access, webhook secrets and public webhook reachability still depend on the environment's configuration. Do not treat a configured setting as proof that an external webhook is reachable.
+
+### Billing, subscriptions and account balance
+
+NEXHOST has a per-server Premium catalogue and billing foundation backed by PostgreSQL.
+
+**Free allowance**
+
+- Up to 2 servers per account
+- 1 running server at a time
+- 0.25 vCPU, 256 MB RAM and 1 GB storage per free server
+
+**Premium server products**
+
+The current catalogue defines three per-server levels:
+
+| Product | CPU | RAM | Included storage |
+|---|---:|---:|---:|
+| Standard | 0.5 vCPU | 512 MB | 2 GB |
+| Plus | 1.25 vCPU | 1.25 GB | 5 GB |
+| Ultra | 2.5 vCPU | 2.5 GB | 10 GB |
+
+Product prices and regional payment prices are database-managed. The migrations include Cameroon XAF pricing for MTN Mobile Money and Orange Money. Do not assume a displayed regional price is universally available: it depends on the selected country, currency, payment method and active catalogue configuration.
+
+Implemented billing capabilities include:
+
+- Per-server purchase orders and subscriptions
+- Monthly/yearly billing intervals, renewals and upgrade orders
+- Scheduled downgrades applied at renewal
+- Per-server auto-renew preference and cancellation-at-period-end
+- Server storage add-on order support
+- Receipts and refund-request workflows
+- Account balances in supported currencies, with a ledger for top-ups, debits and refunds
+- Paying eligible orders from account balance
+- Administrator balance/refund review and auditable refund notes
+- Administrator payment reconciliation and staff observation records
+- Quota enforcement based on the applicable entitlement
+- Renewal reminders, lapse grace period, suspension and retention lifecycle
+
+**Payment status and safety**
+
+- Bank-transfer references and cryptocurrency transaction hashes can be submitted by customers and reviewed by administrators. An administrator confirmation must be based on independent verification; a receipt, screenshot or user-entered reference alone is not proof of settlement.
+- MTN Mobile Money and Orange Money have adapter preparation and safety gates, but live provider checkout is not enabled. Do not advertise mobile-money checkout as operational.
+- A pending order is not a successful payment. A subscription/server entitlement is activated only through the trusted settlement path.
+- Account-balance top-ups require verified funding. Refunds and financial records are auditable and are not silently discarded when an account is deleted.
+
+Read [Payments and billing](docs/PAYMENTS_AND_BILLING.md) before changing payment behavior. Provider credentials, official provider API details, live callbacks, and end-to-end production settlement checks must be completed before enabling live provider payments.
+
+### PWA and browser experience
+
+- Web app manifest with standalone display mode and app icons
+- Service worker with versioned caching for approved static assets
+- Offline fallback page for navigation when the network is unavailable
+- API/authenticated application data is deliberately not cached by the service worker
+- Responsive dashboard and light/dark theme styling
+
+Installability and offline fallback do not make NEXHOST a native Android application, and offline mode does not provide offline access to authenticated server data.
+
+### Administration and operations
+
+- Administrator billing catalogue and regional pricing management
+- Payment reconciliation, balance and refund review
+- Server and account administration
+- PostgreSQL migrations and readiness diagnostics
+- SQLite-to-PostgreSQL import/recovery tooling
+- Persistent-storage transfer tooling
+- PostgreSQL backup and isolated restore-rehearsal tooling
+- Deployment smoke-check script
+- Automated Node.js test suite and GitHub Actions CI
 
 ## Technology
 
@@ -67,12 +163,12 @@ Repository implementation and deployment acceptance are separate. Passing CI or 
 - CommonJS JavaScript and Express 5
 - PostgreSQL via `pg`
 - Docker for managed workload isolation
-- HTML, CSS, and vanilla JavaScript
+- HTML, CSS and browser-side JavaScript
 - Helmet and express-rate-limit
 - Multer and yauzl
-- Nodemailer, IMAPFlow, and Mailparser
+- Nodemailer, IMAPFlow and Mailparser
 
-## Project layout
+## Repository layout
 
 ```text
 .
@@ -80,6 +176,7 @@ Repository implementation and deployment acceptance are separate. Passing CI or 
 ├── package.json
 ├── database/
 │   ├── migrations/
+│   ├── postgres-migrations.js
 │   ├── migrate-sqlite-to-postgres.js
 │   ├── postgres-cutover-readiness.js
 │   ├── transfer-persistent-storage.js
@@ -88,7 +185,11 @@ Repository implementation and deployment acceptance are separate. Passing CI or 
 ├── public/
 │   ├── index.html
 │   ├── css/
-│   └── js/
+│   ├── js/
+│   ├── legal/
+│   ├── icons/
+│   ├── manifest.webmanifest
+│   └── service-worker.js
 ├── server/
 │   ├── index.js
 │   ├── app.js
@@ -123,7 +224,7 @@ Create a local environment file:
 cp .env.example .env
 ```
 
-Configure at least the following values for a local PostgreSQL instance:
+Configure the required values for your local PostgreSQL instance and persistent directories. For example:
 
 ```dotenv
 NODE_ENV=development
@@ -141,7 +242,7 @@ For a deliberately new, empty PostgreSQL database only, set:
 NEXHOST_ALLOW_EMPTY_DATABASE=true
 ```
 
-Do not set that option to bypass importing an existing installation. For hosted PostgreSQL requiring TLS, set `DATABASE_SSL=true` and retain certificate validation.
+Do not use that option to bypass importing an existing installation. For hosted PostgreSQL that requires TLS, set `DATABASE_SSL=true` and retain certificate validation.
 
 Start the application:
 
@@ -155,40 +256,39 @@ Development mode:
 npm run dev
 ```
 
-The application listens on port `3000` by default. Local process execution is intended for development and is rejected in production. Termux or another development device is not a production hosting environment.
+The application listens on port `3000` by default. Local process execution is for development and is rejected in production. Keep the environment file, credentials, encryption keys, customer data and runtime directories out of source control.
 
 ## Configuration and secrets
 
-Configure credentials through a private environment file or the hosting provider's secret manager. Never commit real credentials.
-
-Common configuration includes:
+Use a private environment file or the hosting provider's secret manager. Common settings include:
 
 - `DATABASE_URL` and `DATABASE_SSL`
 - `NEXHOST_STORAGE_DIR` — durable storage outside the repository
 - `NEXHOST_BACKUP_DIR` — separate backup directory outside the repository
 - `NEXHOST_CONFIG_ENCRYPTION_KEY` — durable Base64-encoded 32-byte key when required to preserve encrypted workload configuration
 - `NEXHOST_PUBLIC_URL` — public HTTPS origin when public links or OAuth are enabled
-- SMTP, IMAP, and OAuth settings when those integrations are enabled
+- SMTP, IMAP and OAuth settings when those integrations are enabled
+- Docker/runtime settings appropriate to the host
 
-Do not replace or lose the encryption key for an installation containing encrypted environment variables. Keep database credentials, OAuth secrets, mail credentials, backup files, and runtime data out of source control.
+Do not replace or lose the encryption key for an installation containing encrypted environment variables or encrypted GitHub credentials. Keep database credentials, OAuth secrets, mail credentials, provider credentials, backup files and runtime data out of source control.
 
 ## Database and operations commands
 
 | Command | Purpose |
 |---|---|
 | `npm run db:check` | Check PostgreSQL connectivity and schema |
-| `npm run db:postgres:readiness` | Diagnose database, migration, storage, and backup prerequisites |
-| `npm run db:migrate:sqlite` | Inspect a SQLite migration source; dry-run by default |
+| `npm run db:postgres:readiness` | Diagnose database, migration, storage and backup prerequisites |
+| `npm run db:migrate:sqlite` | Inspect/import a SQLite migration source; dry-run by default |
 | `npm run db:storage-transfer` | Plan persistent-storage transfer; dry-run by default |
 | `npm run db:postgres:backup` | Plan or create a PostgreSQL backup |
 | `npm run db:postgres:restore-rehearsal -- --file=/path/to/backup.dump` | Validate or rehearse a restore against a separate target |
 | `npm run smoke:deployment` | Check a deployed NEXHOST URL |
 
-Review the command output and relevant documentation before using any `--apply` operation. Use a disposable, isolated database for restore rehearsals. Never point a restore rehearsal at the source database.
+Review command output and the relevant documentation before using any `--apply` operation. Use a disposable, isolated database for restore rehearsals. Never point a restore rehearsal at the source database.
 
 ## Tests and CI
 
-Run the local test suite:
+Run the test suite:
 
 ```bash
 npm test
@@ -200,52 +300,63 @@ Check JavaScript syntax:
 find server database tests public/js -type f -name '*.js' -print0 | xargs -0 -n1 node --check
 ```
 
-The Node.js checks workflow installs dependencies, runs syntax checks, and executes the test suite with a PostgreSQL service. CI results validate the code exercised by that workflow; they do not validate a real production host, external email delivery, public HTTPS, Docker availability on a provider, or durable-volume behavior.
+The repository includes GitHub Actions CI for automated checks. Run the tests locally after changes and inspect the actual CI result for the commit being reviewed. A passing test suite or CI run does not prove that production hosting, external email delivery, public HTTPS, Docker availability on a provider, durable-volume behavior, live payment settlement or disaster recovery has been verified.
 
-## Implementation status and deployment verification
+## Production deployment: requirements and outstanding verification
 
-The repository-side implementation for PostgreSQL persistence and migration, persistent-storage transfer, PostgreSQL backups, isolated restore rehearsals, deployment health checks, and CI is complete and covered by the project's tests and documented workflows. These tools are implemented; that does not by itself prove they have been executed successfully against a particular production host.
+NEXHOST is not production-ready merely because it starts locally or passes CI. A production environment must provide:
 
-Production deployment acceptance is environment-specific. Verify the actual host before describing the service as production-ready: PostgreSQL connectivity and TLS, all migrations and the import marker, durable-volume persistence across restart/redeploy, off-host backups and a successful isolated restore, HTTPS where publicly exposed, and application-level lifecycle and rollback checks. Record actual results in [the PostgreSQL migration progress document](docs/POSTGRESQL_MIGRATION_PROGRESS.md). Do not mark external checks complete based only on repository code, CI, or dry-runs.
+- Linux host with Docker Engine and appropriate application-service permissions
+- PostgreSQL with correctly configured connectivity and TLS where required
+- Durable storage visible to Docker for workload source, snapshots, logs, quarantine and encryption configuration
+- A separate backup destination and scheduled off-host backup process
+- HTTPS and a stable public origin when publicly exposed or when OAuth requires it
+- Verified runtime, authentication, deployment, backup/restore and rollback behavior
 
-A paid VPS or custom domain is not hard-coded as a requirement. Any free or low-cost provider must still meet the Docker, PostgreSQL, durable-storage, networking, and HTTPS requirements applicable to the intended deployment. Ephemeral-only storage or a platform without the required Docker access is not suitable for the current production workload design.
+A paid VPS or custom domain is not hard-coded as a requirement. A free or low-cost provider is acceptable only if it meets the actual Docker, PostgreSQL, durable-storage, networking and security requirements. Ephemeral-only storage or a platform without the required Docker access is not suitable for the current production workload design.
 
-See:
+Repository tooling exists for migration, storage transfer, backups, restore rehearsals, readiness diagnostics and deployment smoke checks. The actual production host, external credentials, TLS, durable-volume persistence, off-host backup artifacts, successful restore and rollback rehearsal remain environment-specific and must be evidenced before claiming completion.
+
+See the operational guides:
+
 - [Production infrastructure checklist](docs/PRODUCTION_INFRASTRUCTURE.md)
 - [PostgreSQL conversion and durable storage](docs/postgresql-cutover-and-storage.md)
 - [PostgreSQL migration progress](docs/POSTGRESQL_MIGRATION_PROGRESS.md)
+- [Server provisioning](docs/SERVER_PROVISIONING.md)
+- [Payments and billing](docs/PAYMENTS_AND_BILLING.md)
+- [Legal pages and acceptance](docs/LEGAL_PAGES.md)
 
 ## API outline
 
-The authenticated API includes account/authentication, server, workload, file-management, configuration, terminal, support, and health routes.
+The authenticated API covers authentication/account, servers, workload lifecycle, source import, files, configuration, Git deployments, terminal, billing, support and health.
 
-Representative endpoints:
+Representative endpoints include:
 
+- `GET /api/health`
 - `GET /api/auth/me`
-- `POST /api/servers`
 - `GET /api/servers`
-- `GET /api/servers/:id/installation`
+- `POST /api/servers`
 - `POST /api/servers/:id/source/github`
 - `POST /api/servers/:id/source`
 - `POST /api/servers/:id/start`
 - `POST /api/servers/:id/stop`
 - `POST /api/servers/:id/restart`
-- `GET /api/bots/:id/config`
-- `PUT /api/bots/:id/config`
-- `GET /api/bots/:id/logs`
-- `GET /api/health`
+- `GET /api/billing/server-products`
+- `POST /api/billing/server-orders`
+- `GET /api/billing/server-subscriptions`
+- `GET /api/billing/balance`
 
-The bot endpoints remain part of the internal workload-management API while the dashboard presents the broader server-hosting workflow.
+See the route modules under `server/routes/` for the current endpoint definitions and middleware.
 
 ## Contributing
 
-1. Create a focused branch from `main`.
-2. Follow the existing CommonJS and Express conventions.
-3. Keep secrets, generated runtime state, and customer data out of commits.
-4. Add or update tests for behavior changes.
-5. Run `npm test` and relevant database checks.
-6. Update this README and operator documentation when behavior or operational requirements change.
+1. Make a focused change and follow the existing CommonJS and Express conventions.
+2. Keep secrets, generated runtime state and customer data out of commits.
+3. Add or update tests for behavior changes.
+4. Run `npm test` and relevant database checks.
+5. Update this README and operator documentation when behavior or operational requirements change.
+6. Do not describe a provider integration or production check as complete without verifying it in the target environment.
 
 ## License
 
-The project is licensed under the **ISC License**. The repository includes the full license text in [`LICENSE`](LICENSE), with copyright © 2026 whisperergenzy. `package.json` declares the matching `ISC` SPDX identifier.
+The project is licensed under the **ISC License**. See [`LICENSE`](LICENSE) for the full text. The package metadata declares the matching `ISC` SPDX identifier.
