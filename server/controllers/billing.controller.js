@@ -173,6 +173,17 @@ async function confirmBankTransfer(req, res) {
     }
 }
 
+async function payOrderWithBalance(req, res) {
+    try {
+        await billing.payOrderWithBalance({ ownerId: req.user.id, orderId: req.params.orderId });
+        return res.status(200).json({ success: true, message: "Paid from your balance." });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status === 500) console.error("[BALANCE PAYMENT]", error.message);
+        return res.status(status).json({ success: false, message: status === 500 ? "Unable to pay from the balance." : error.message });
+    }
+}
+
 async function createOrder(req, res) {
     try {
         const { planId, paymentMethod, idempotencyKey } = req.body || {};
@@ -641,4 +652,4 @@ async function startMobileMoneyCheckout(req, res) {
     } catch (error) { return sendBillingError(res, error, "[MOBILE MONEY CHECKOUT]"); }
 }
 
-module.exports = { createBalanceTopup, getBalance, listAdminBalances, creditAdminRefund, submitBankTransferReference, confirmBankTransfer, submitCryptoTransactionHash, confirmCryptoTransaction, listAdminServerOverview, listAdminRefunds, startMobileMoneyCheckout, createServerRenewalOrder, createServerUpgradeOrder, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };
+module.exports = { payOrderWithBalance, createBalanceTopup, getBalance, listAdminBalances, creditAdminRefund, submitBankTransferReference, confirmBankTransfer, submitCryptoTransactionHash, confirmCryptoTransaction, listAdminServerOverview, listAdminRefunds, startMobileMoneyCheckout, createServerRenewalOrder, createServerUpgradeOrder, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };

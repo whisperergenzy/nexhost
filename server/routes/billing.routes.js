@@ -29,6 +29,7 @@ router.post("/orders/:orderId/bank-transfer-reference", controller.submitBankTra
 router.post("/admin/orders/:orderId/bank-transfer-confirmation", controller.confirmBankTransfer);
 router.post("/orders/:orderId/crypto-transaction-hash", controller.submitCryptoTransactionHash);
 router.post("/admin/orders/:orderId/crypto-transaction-confirmation", controller.confirmCryptoTransaction);
+router.post("/orders/:orderId/pay-with-balance", controller.payOrderWithBalance);
 router.get("/orders", controller.listOrders);
 router.get("/balance", controller.getBalance);
 router.post("/balance/topups", controller.createBalanceTopup);

@@ -198,3 +198,65 @@ test("restart waits for the runtime, adopts running workloads and leaves stopped
     assert.equal(result.failed, 0);
     assert.ok(!started.includes(stopped.botId));
 });
+
+const fund = (ownerId, amount, currency = "USD") => q(
+    `INSERT INTO account_balances (owner_id, currency, balance_minor) VALUES ($1,$2,$3)
+     ON CONFLICT (owner_id, currency) DO UPDATE SET balance_minor = $3`, [ownerId, currency, amount]);
+
+test("automatic renewal applies a scheduled downgrade and charges the lower price", { skip }, async () => {
+    const fx = await paidServer({ periodEnd: "CURRENT_TIMESTAMP - INTERVAL '1 minute'" });
+    await q("UPDATE server_subscriptions SET product_id=$2, amount_minor=235, downgrade_product_id=$3 WHERE id=$1",
+        [fx.subscriptionId, PLUS, STANDARD]);
+    // Enough for the smaller plan only.
+    await fund(fx.userId, 150);
+    await lifecycle.runLifecyclePass({ backups: false });
+    const row = (await q("SELECT status, product_id, downgrade_product_id, amount_minor FROM server_subscriptions WHERE id=$1", [fx.subscriptionId])).rows[0];
+    assert.equal(row.status, "active");
+    assert.equal(row.product_id, STANDARD);
+    assert.equal(row.downgrade_product_id, null);
+    assert.equal(Number(row.amount_minor), 100);
+    assert.equal(await balance(fx.userId), 50);
+});
+
+test("the balance buys a new server once, and never without delivering it", { skip }, async () => {
+    const owner = await newUser();
+    const order = await purchase(owner, "From balance");
+    await fund(owner, Number(order.amount_minor) - 1);
+    await assert.rejects(() => billing.payOrderWithBalance({ ownerId: owner, orderId: order.id }), { statusCode: 409 });
+    assert.equal(await balance(owner), Number(order.amount_minor) - 1);
+    await fund(owner, Number(order.amount_minor) * 3);
+    const stranger = await newUser();
+    await assert.rejects(() => billing.payOrderWithBalance({ ownerId: stranger, orderId: order.id }), { statusCode: 404 });
+
+    const attempts = await Promise.allSettled([1, 2, 3].map(() => billing.payOrderWithBalance({ ownerId: owner, orderId: order.id })));
+    assert.equal(attempts.filter(a => a.status === "fulfilled").length, 1);
+    assert.equal(await balance(owner), Number(order.amount_minor) * 2);
+    assert.equal((await q("SELECT COUNT(*)::int AS n FROM servers WHERE owner_id=$1 AND name='From balance'", [owner])).rows[0].n, 1);
+
+    // A bank transfer that arrives for the same order is kept as balance.
+    assert.equal((await settle(order)).creditedToBalance, true);
+    assert.equal(await balance(owner), Number(order.amount_minor) * 3);
+});
+
+test("a balance payment that cannot be delivered is rolled back", { skip }, async () => {
+    const fx = await paidServer();
+    const upgrade = (await billing.createServerUpgradeOrder({ ownerId: fx.userId, serverId: fx.botId, targetProductId: PLUS, idempotencyKey: key(), ...base })).order;
+    await settle(await renewal(fx));
+    await fund(fx.userId, 1000);
+    await assert.rejects(() => billing.payOrderWithBalance({ ownerId: fx.userId, orderId: upgrade.id }), { statusCode: 409 });
+    assert.equal(await balance(fx.userId), 1000);
+    assert.equal((await q("SELECT status FROM payment_orders WHERE id=$1", [upgrade.id])).rows[0].status, "pending");
+    await assert.rejects(() => billing.applyVerifiedProviderPayment({ verified: true, provider: "account_balance" }), { statusCode: 400 });
+});
+
+test("an upgrade after an early renewal is charged for all the time left", { skip }, async () => {
+    const fx = await paidServer({ periodEnd: "CURRENT_TIMESTAMP + INTERVAL '15 days'" });
+    const upgrade = async () => Number((await billing.createServerUpgradeOrder({
+        ownerId: fx.userId, serverId: fx.botId, targetProductId: PLUS, idempotencyKey: key(), ...base })).order.amount_minor);
+    const before = await upgrade();
+    await settle(await renewal(fx));
+    const after = await upgrade();
+    // About half a month left before, a month and a half after: price difference is 135.
+    assert.ok(before >= 64 && before <= 73, `before ${before}`);
+    assert.ok(after >= 195 && after <= 210, `after ${after}`);
+});

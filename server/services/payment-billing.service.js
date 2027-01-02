@@ -375,9 +375,12 @@ async function createServerUpgradeOrder({ ownerId, serverId, targetProductId, pa
             Number(target.amount_minor) <= Number(current.amount_minor)) {
             throw billingError(400, "That plan is not an upgrade. Use the downgrade option instead.");
         }
-        const start = new Date(subscription.current_period_start).getTime();
-        const end = new Date(subscription.current_period_end).getTime();
-        const remaining = Math.max(0, Math.min(1, (end - Date.now()) / Math.max(1, end - start)));
+        // Measured against one billing period, not against the stored start and end: after
+        // an early renewal more than one period can be left, and all of it is upgraded.
+        const end = new Date(subscription.current_period_end);
+        const periodStart = new Date(end);
+        periodStart.setUTCMonth(periodStart.getUTCMonth() - (interval === "yearly" ? 12 : 1));
+        const remaining = Math.max(0, (end - Date.now()) / (end - periodStart));
         const difference = periodAmount(target.amount_minor, interval) - periodAmount(current.amount_minor, interval);
         const amountMinor = Math.max(1, Math.ceil(difference * remaining));
         return insertFollowUpOrder(client, {
@@ -390,7 +393,7 @@ async function createServerUpgradeOrder({ ownerId, serverId, targetProductId, pa
 
 async function listOrders(ownerId) {
     const result = await query(
-        `SELECT payment_orders.id, plan_name, amount_minor, currency, payment_method,
+        `SELECT payment_orders.id, order_type, plan_name, amount_minor, currency, payment_method,
                 status, expires_at, paid_at, payment_orders.created_at,
                 submitted.external_reference AS submitted_reference,
                 submitted.created_at AS submitted_at
@@ -557,6 +560,13 @@ async function getCurrentSubscription(ownerId) {
  */
 
 async function applyVerifiedProviderPayment(verification) {
+    // "account_balance" is reserved for payOrderWithBalance, which debits the money itself.
+    if (verification?.provider === "account_balance") throw billingError(400, "Verified settlement details are invalid.");
+    const settlement = checkSettlement(verification);
+    return withTransaction(client => settleWithClient(client, settlement), { isolationLevel: "SERIALIZABLE" });
+}
+
+function checkSettlement(verification) {
     if (!verification || verification.verified !== true) throw billingError(403, "A verified provider settlement is required.");
     const { orderId, provider, providerEventId, providerReference, amountMinor, currency, paymentMethod, safeMetadata = {} } = verification;
     if (typeof orderId !== "string" || !orderId ||
@@ -571,255 +581,262 @@ async function applyVerifiedProviderPayment(verification) {
     }
     const safeJson = JSON.stringify(safeMetadata);
     if (safeJson.length > 4000) throw billingError(400, "Payment metadata exceeds the allowed size.");
-    return withTransaction(async client => {
-        const orderResult = await client.query(
-            `SELECT o.*, lp.billing_interval AS legacy_billing_interval,
-                    sp.billing_interval AS product_billing_interval
-             FROM payment_orders o
-             LEFT JOIN payment_plans lp ON lp.id = o.plan_id
-             LEFT JOIN server_products sp ON sp.id = o.product_id
-             WHERE o.id = $1 FOR UPDATE OF o`,
+    return { orderId, provider, providerEventId, providerReference, amountMinor, currency, paymentMethod, safeJson };
+}
+
+async function settleWithClient(client, { orderId, provider, providerEventId, providerReference, amountMinor, currency, paymentMethod, safeJson }) {
+    const orderResult = await client.query(
+        `SELECT o.*, lp.billing_interval AS legacy_billing_interval,
+                sp.billing_interval AS product_billing_interval
+         FROM payment_orders o
+         LEFT JOIN payment_plans lp ON lp.id = o.plan_id
+         LEFT JOIN server_products sp ON sp.id = o.product_id
+         WHERE o.id = $1 FOR UPDATE OF o`,
+        [orderId]
+    );
+    const order = orderResult.rows[0];
+    if (!order) throw billingError(404, "Payment order not found.");
+    if (String(order.amount_minor) !== String(amountMinor) || String(order.currency).trim() !== currency ||
+        order.payment_method !== paymentMethod) {
+        throw billingError(409, "Verified payment does not match the order amount, currency or payment method.");
+    }
+    const existingEvent = await client.query(
+        `SELECT order_id, amount_minor, currency FROM payment_transactions
+         WHERE provider = $1 AND provider_event_id = $2 LIMIT 1`,
+        [provider, providerEventId]
+    );
+    if (existingEvent.rowCount) {
+        const event = existingEvent.rows[0];
+        if (event.order_id !== orderId || String(event.amount_minor) !== String(amountMinor) ||
+            String(event.currency).trim() !== currency) throw billingError(409, "Provider event has already been used for a different payment.");
+        return { duplicate: true, subscriptionId: order.subscription_id || null, serverId: order.server_id || null };
+    }
+    // Order expiry limits when a payment can be started, not whether money that has
+    // already been verified counts: manual and late confirmations must not be lost.
+    // A second mobile money payment for a paid order goes to the customer's balance.
+    const paidTwice = order.status === "paid" && (["mtn_momo", "orange_money"].includes(paymentMethod) ||
+        (await client.query(
+            "SELECT 1 FROM payment_transactions WHERE order_id = $1 AND provider = 'account_balance' LIMIT 1",
             [orderId]
-        );
-        const order = orderResult.rows[0];
-        if (!order) throw billingError(404, "Payment order not found.");
-        if (String(order.amount_minor) !== String(amountMinor) || String(order.currency).trim() !== currency ||
-            order.payment_method !== paymentMethod) {
-            throw billingError(409, "Verified payment does not match the order amount, currency or payment method.");
-        }
-        const existingEvent = await client.query(
+        )).rowCount > 0);
+    if (order.status !== "pending" && !paidTwice) {
+        throw billingError(409, "This order is no longer payable.");
+    }
+    if (!["legacy_plan", "server_purchase", "renewal", "server_upgrade", "balance_topup"].includes(order.order_type)) {
+        throw billingError(409, "This order type is not yet supported for payment settlement.");
+    }
+    const billingInterval = order.order_type === "legacy_plan" ? order.legacy_billing_interval : order.product_billing_interval;
+    if (order.order_type !== "balance_topup" && (!billingInterval || billingInterval === "free")) {
+        throw billingError(409, "This order cannot be activated through payment settlement.");
+    }
+    const cleanReference = providerReference.trim().slice(0, 180);
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1), 723)", [`${provider}:${cleanReference.toLowerCase()}`]);
+    const reusedReference = await client.query(
+        `SELECT 1 FROM payment_transactions
+         WHERE provider = $1 AND status = 'succeeded' AND lower(provider_reference) = lower($2)
+           AND order_id <> $3 LIMIT 1`,
+        [provider, cleanReference, orderId]
+    );
+    if (reusedReference.rowCount) {
+        throw billingError(409, "This payment reference has already paid for another order.");
+    }
+    const transactionId = crypto.randomUUID();
+    const transactionInsert = await client.query(
+        `INSERT INTO payment_transactions
+            (id, order_id, provider, payment_method, amount_minor, currency, status,
+             provider_reference, provider_event_id, safe_metadata, verified_at)
+         VALUES ($1,$2,$3,$4,$5,$6,'succeeded',$7,$8,$9::jsonb,CURRENT_TIMESTAMP)
+         ON CONFLICT (provider, provider_event_id)
+         WHERE provider_event_id IS NOT NULL DO NOTHING RETURNING id`,
+        [transactionId, orderId, provider, paymentMethod, amountMinor, currency,
+            cleanReference, providerEventId, safeJson]
+    );
+    if (!transactionInsert.rowCount) {
+        const collision = await client.query(
             `SELECT order_id, amount_minor, currency FROM payment_transactions
-             WHERE provider = $1 AND provider_event_id = $2 LIMIT 1`,
+             WHERE provider = $1 AND provider_event_id = $2`,
             [provider, providerEventId]
         );
-        if (existingEvent.rowCount) {
-            const event = existingEvent.rows[0];
-            if (event.order_id !== orderId || String(event.amount_minor) !== String(amountMinor) ||
-                String(event.currency).trim() !== currency) throw billingError(409, "Provider event has already been used for a different payment.");
-            return { duplicate: true, subscriptionId: order.subscription_id || null, serverId: order.server_id || null };
-        }
-        // Order expiry limits when a payment can be started, not whether money that has
-        // already been verified counts: manual and late confirmations must not be lost.
-        // A second mobile money payment for a paid order goes to the customer's balance.
-        const paidTwice = order.status === "paid" && ["mtn_momo", "orange_money"].includes(paymentMethod);
-        if (order.status !== "pending" && !paidTwice) {
-            throw billingError(409, "This order is no longer payable.");
-        }
-        if (!["legacy_plan", "server_purchase", "renewal", "server_upgrade", "balance_topup"].includes(order.order_type)) {
-            throw billingError(409, "This order type is not yet supported for payment settlement.");
-        }
-        const billingInterval = order.order_type === "legacy_plan" ? order.legacy_billing_interval : order.product_billing_interval;
-        if (order.order_type !== "balance_topup" && (!billingInterval || billingInterval === "free")) {
-            throw billingError(409, "This order cannot be activated through payment settlement.");
-        }
-        const cleanReference = providerReference.trim().slice(0, 180);
-        await client.query("SELECT pg_advisory_xact_lock(hashtext($1), 723)", [`${provider}:${cleanReference.toLowerCase()}`]);
-        const reusedReference = await client.query(
-            `SELECT 1 FROM payment_transactions
-             WHERE provider = $1 AND status = 'succeeded' AND lower(provider_reference) = lower($2)
-               AND order_id <> $3 LIMIT 1`,
-            [provider, cleanReference, orderId]
-        );
-        if (reusedReference.rowCount) {
-            throw billingError(409, "This payment reference has already paid for another order.");
-        }
-        const transactionId = crypto.randomUUID();
-        const transactionInsert = await client.query(
-            `INSERT INTO payment_transactions
-                (id, order_id, provider, payment_method, amount_minor, currency, status,
-                 provider_reference, provider_event_id, safe_metadata, verified_at)
-             VALUES ($1,$2,$3,$4,$5,$6,'succeeded',$7,$8,$9::jsonb,CURRENT_TIMESTAMP)
-             ON CONFLICT (provider, provider_event_id)
-             WHERE provider_event_id IS NOT NULL DO NOTHING RETURNING id`,
-            [transactionId, orderId, provider, paymentMethod, amountMinor, currency,
-                cleanReference, providerEventId, safeJson]
-        );
-        if (!transactionInsert.rowCount) {
-            const collision = await client.query(
-                `SELECT order_id, amount_minor, currency FROM payment_transactions
-                 WHERE provider = $1 AND provider_event_id = $2`,
-                [provider, providerEventId]
-            );
-            const event = collision.rows[0];
-            if (event && event.order_id === orderId && String(event.amount_minor) === String(amountMinor) &&
-                String(event.currency).trim() === currency) return { duplicate: true, subscriptionId: order.subscription_id || null, serverId: order.server_id || null };
-            throw billingError(409, "Provider event has already been used for a different payment.");
-        }
+        const event = collision.rows[0];
+        if (event && event.order_id === orderId && String(event.amount_minor) === String(amountMinor) &&
+            String(event.currency).trim() === currency) return { duplicate: true, subscriptionId: order.subscription_id || null, serverId: order.server_id || null };
+        throw billingError(409, "Provider event has already been used for a different payment.");
+    }
 
-        // Decide whether the order can still be delivered. If not, the money is kept
-        // for the customer as account balance.
-        let sub = null;
-        let unfulfilled = paidTwice ? "The order had already been paid." : null;
-        if (!unfulfilled && (order.order_type === "renewal" || order.order_type === "server_upgrade")) {
-            sub = (await client.query(
-                `SELECT ss.id, ss.product_id, ss.status, ss.billing_interval, ss.current_period_start,
-                        ss.current_period_end,
-                        ss.current_period_end = $3::timestamptz AS same_period
-                 FROM server_subscriptions ss
-                 JOIN servers s ON s.id = ss.server_id AND s.owner_id = ss.user_id
-                 WHERE ss.user_id=$1 AND ss.server_id=$2 FOR UPDATE OF ss`,
-                [order.owner_id, order.server_id, order.server_config?.periodEnd || null]
-            )).rows[0];
-            if (!sub || !["active", "past_due", "grace_period", "suspended", "cancelled"].includes(sub.status)) {
-                unfulfilled = "The server no longer exists.";
-            } else if (order.order_type === "renewal" && order.server_config?.fromProductId &&
-                sub.product_id !== order.server_config.fromProductId) {
-                unfulfilled = "The server's plan changed after the renewal order was created.";
-            } else if (order.order_type === "server_upgrade" &&
-                (sub.status !== "active" || sub.same_period !== true ||
-                    sub.product_id !== order.server_config?.fromProductId ||
-                    new Date(sub.current_period_end) <= new Date())) {
-                unfulfilled = "The server changed after the upgrade order was created.";
-            }
+    // Decide whether the order can still be delivered. If not, the money is kept
+    // for the customer as account balance.
+    let sub = null;
+    let unfulfilled = paidTwice ? "The order had already been paid." : null;
+    if (!unfulfilled && (order.order_type === "renewal" || order.order_type === "server_upgrade")) {
+        sub = (await client.query(
+            `SELECT ss.id, ss.product_id, ss.status, ss.billing_interval, ss.current_period_start,
+                    ss.current_period_end,
+                    ss.current_period_end = $3::timestamptz AS same_period
+             FROM server_subscriptions ss
+             JOIN servers s ON s.id = ss.server_id AND s.owner_id = ss.user_id
+             WHERE ss.user_id=$1 AND ss.server_id=$2 FOR UPDATE OF ss`,
+            [order.owner_id, order.server_id, order.server_config?.periodEnd || null]
+        )).rows[0];
+        if (!sub || !["active", "past_due", "grace_period", "suspended", "cancelled"].includes(sub.status)) {
+            unfulfilled = "The server no longer exists.";
+        } else if (order.order_type === "renewal" && order.server_config?.fromProductId &&
+            sub.product_id !== order.server_config.fromProductId) {
+            unfulfilled = "The server's plan changed after the renewal order was created.";
+        } else if (order.order_type === "server_upgrade" &&
+            (sub.status !== "active" || sub.same_period !== true ||
+                sub.product_id !== order.server_config?.fromProductId ||
+                new Date(sub.current_period_end) <= new Date())) {
+            unfulfilled = "The server changed after the upgrade order was created.";
         }
+    }
 
-        let activated = {};
-        if (unfulfilled) {
-            const referenceId = "unfulfilled:" + transactionId;
-            await creditBalance(client, { ownerId: order.owner_id, currency, amountMinor, referenceId, kind: "topup" });
-            await client.query(
-                "UPDATE account_balance_ledger SET note = $2 WHERE reference_id = $1",
-                [referenceId, unfulfilled]
-            );
-            await client.query(
-                `INSERT INTO billing_audit_events (actor_user_id, event_type, entity_type, entity_id, details)
-                 VALUES ($1,'payment_credited_to_balance','payment_order',$2,$3::jsonb)`,
-                [order.owner_id, orderId, JSON.stringify({ reason: unfulfilled, amountMinor, currency })]
-            );
-            activated = { creditedToBalance: true, reason: unfulfilled };
-        } else if (order.order_type === "server_purchase") {
-            const config = order.server_config;
-            if (!config || typeof config !== "object" || Array.isArray(config) ||
-                typeof config.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9 _-]{2,47}$/.test(config.name) ||
-                !["bot", "web", "api", "other"].includes(config.applicationType) ||
-                !["node", "python"].includes(config.runtime) ||
-                config.entryFile !== (config.runtime === "python" ? "main.py" : "index.js") ||
-                typeof order.server_id !== "string" || !order.product_id) {
-                throw billingError(409, "The stored server configuration is invalid. Payment has not been activated.");
-            }
-            const accountResult = await client.query("SELECT deletion_pending, banned_at FROM users WHERE id = $1 FOR UPDATE", [order.owner_id]);
-            const account = accountResult.rows[0];
-            if (!account || account.deletion_pending || account.banned_at) throw billingError(409, "This account cannot provision a server. Contact NEXHOST support.");
-            await client.query("SELECT pg_advisory_xact_lock(hashtext($1), 722)", [String(order.owner_id)]);
-            config.name = await availableServerName(client, order.owner_id, config.name);
-            await client.query(
-                `INSERT INTO bots (id, owner_id, name, runtime, entry_file) VALUES ($1,$2,$3,$4,$5)`,
-                [order.server_id, order.owner_id, config.name, config.runtime, config.entryFile]
-            );
-            await client.query(
-                `INSERT INTO servers (id, bot_id, owner_id, name, application_type, runtime, entry_file,
-                    source_type, status, progress, status_message)
-                 VALUES ($1,$1,$2,$3,$4,$5,$6,'none','queued',0,'Preparing your server workspace')`,
-                [order.server_id, order.owner_id, config.name, config.applicationType, config.runtime, config.entryFile]
-            );
-            const jobId = crypto.randomUUID();
-            await client.query(
-                `INSERT INTO server_provisioning_jobs (id, server_id, owner_id, job_type)
-                 VALUES ($1,$2,$3,'server_install')`,
-                [jobId, order.server_id, order.owner_id]
-            );
-            await client.query(
-                `INSERT INTO server_installation_events (server_id, job_id, phase, message, progress)
-                 VALUES ($1,$2,'queued','Server installation queued after verified payment',0)`,
-                [order.server_id, jobId]
-            );
-            const subscriptionId = crypto.randomUUID();
-            const subscription = await client.query(
-                `INSERT INTO server_subscriptions
-                    (id, user_id, server_id, product_id, status, currency, amount_minor,
-                     auto_renew, current_period_start, current_period_end, billing_interval)
-                 VALUES ($1,$2,$3,$4,'active',$5,$6,$7,CURRENT_TIMESTAMP,
-                    CURRENT_TIMESTAMP + CASE WHEN $8='yearly' THEN INTERVAL '1 year' ELSE INTERVAL '1 month' END,$8)
-                 RETURNING id, server_id, product_id, status, currency, amount_minor, auto_renew,
-                           current_period_start, current_period_end`,
-                [subscriptionId, order.owner_id, order.server_id, order.product_id, currency, amountMinor, order.auto_renew, config.interval === "yearly" ? "yearly" : "monthly"]
-            );
-            await client.query(
-                `INSERT INTO billing_audit_events (actor_user_id, event_type, entity_type, entity_id, details)
-                 VALUES ($1,'server_subscription_activated','server_subscription',$2,$3::jsonb)`,
-                [order.owner_id, subscriptionId, JSON.stringify({ orderId, serverId: order.server_id, productId: order.product_id })]
-            );
-            activated = { serverId: order.server_id, serverSubscription: subscription.rows[0] };
-        } else if (order.order_type === "renewal" || order.order_type === "server_upgrade") {
-            let updated;
-            if (order.order_type === "renewal") {
-                const interval = order.server_config?.interval === "yearly" ? "yearly" : "monthly";
-                const stillPaid = sub.status === "active" && sub.current_period_end && new Date(sub.current_period_end) > new Date();
-                updated = await client.query(
-                    `UPDATE server_subscriptions SET
-                        product_id=$3, downgrade_product_id=NULL, status='active', billing_interval=$4,
-                        amount_minor=$5, currency=$6,
-                        current_period_start=CASE WHEN $7 THEN current_period_start ELSE CURRENT_TIMESTAMP END,
-                        current_period_end=(CASE WHEN $7 THEN current_period_end ELSE CURRENT_TIMESTAMP END)
-                            + CASE WHEN $4='yearly' THEN INTERVAL '1 year' ELSE INTERVAL '1 month' END,
-                        grace_period_end=NULL, purge_after=NULL, cancel_at_period_end=FALSE,
-                        updated_at=CURRENT_TIMESTAMP
-                     WHERE id=$1 AND user_id=$2
-                     RETURNING id, server_id, product_id, status, billing_interval, current_period_start, current_period_end`,
-                    [sub.id, order.owner_id, order.product_id, interval, amountMinor, currency, stillPaid]
-                );
-            } else {
-                const full = await client.query(
-                    `SELECT COALESCE(r.amount_minor, p.base_amount_minor) AS amount_minor
-                     FROM server_products p
-                     LEFT JOIN regional_server_prices r ON r.product_id=p.id AND r.country_code=$2
-                      AND r.currency=$3 AND r.payment_method=$4 AND r.is_active=TRUE
-                     WHERE p.id=$1`,
-                    [order.product_id, order.country_code, currency, paymentMethod]
-                );
-                const newPeriodAmount = periodAmount(full.rows[0]?.amount_minor ?? amountMinor, sub.billing_interval);
-                updated = await client.query(
-                    `UPDATE server_subscriptions SET product_id=$3, amount_minor=$4, downgrade_product_id=NULL,
-                        updated_at=CURRENT_TIMESTAMP
-                     WHERE id=$1 AND user_id=$2
-                     RETURNING id, server_id, product_id, status, billing_interval, current_period_start, current_period_end`,
-                    [sub.id, order.owner_id, order.product_id, newPeriodAmount]
-                );
-            }
-            await client.query(
-                `INSERT INTO billing_audit_events (actor_user_id, event_type, entity_type, entity_id, details)
-                 VALUES ($1,$2,'server_subscription',$3,$4::jsonb)`,
-                [order.owner_id, order.order_type === "renewal" ? "server_subscription_renewed" : "server_subscription_upgraded",
-                    sub.id, JSON.stringify({ orderId, serverId: order.server_id, productId: order.product_id })]
-            );
-            activated = { serverId: order.server_id, serverSubscription: updated.rows[0] };
-        } else if (order.order_type !== "balance_topup") {
-            await client.query(
-                `UPDATE subscriptions SET status='expired', ends_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
-                 WHERE owner_id=$1 AND status IN ('trialing','active','past_due')
-                   AND (ends_at IS NULL OR ends_at > CURRENT_TIMESTAMP)`,
-                [order.owner_id]
-            );
-            const subscriptionId = crypto.randomUUID();
-            const subscription = await client.query(
-                `INSERT INTO subscriptions (id, owner_id, plan_id, order_id, status, starts_at, ends_at)
-                 VALUES ($1,$2,$3,$4,'active',CURRENT_TIMESTAMP,
-                    CASE WHEN $5='monthly' THEN CURRENT_TIMESTAMP + INTERVAL '1 month'
-                         WHEN $5='yearly' THEN CURRENT_TIMESTAMP + INTERVAL '1 year' ELSE NULL END)
-                 RETURNING id, status, starts_at, ends_at`,
-                [subscriptionId, order.owner_id, order.plan_id, order.id, billingInterval]
-            );
-            await client.query("UPDATE payment_orders SET subscription_id=$2 WHERE id=$1", [orderId, subscriptionId]);
-            activated = { subscription: subscription.rows[0] };
-        }
-        if (order.order_type === "balance_topup" && !unfulfilled) {
-            await creditBalance(client, { ownerId: order.owner_id, currency, amountMinor, referenceId: orderId, kind: "topup" });
-        }
-        await client.query("UPDATE payment_orders SET status='paid', paid_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=$1", [orderId]);
-        const receiptNumber = `NEX-${new Date().toISOString().slice(0,10).replace(/-/g,"")}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
-        const receiptData = {
-            receiptNumber, orderId, transactionId, ownerId: order.owner_id, planName: order.plan_name,
-            amountMinor, currency, paymentMethod, providerReference: providerReference.trim().slice(0,180),
-            paidAt: new Date().toISOString(), ...(activated.serverId ? { serverId: activated.serverId } : {})
-        };
+    let activated = {};
+    if (unfulfilled) {
+        const referenceId = "unfulfilled:" + transactionId;
+        await creditBalance(client, { ownerId: order.owner_id, currency, amountMinor, referenceId, kind: "topup" });
         await client.query(
-            `INSERT INTO payment_receipts (id, order_id, user_id, receipt_number, amount_minor, currency, receipt_data)
-             VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) ON CONFLICT (order_id) DO NOTHING`,
-            [crypto.randomUUID(), orderId, order.owner_id, receiptNumber, amountMinor, currency, JSON.stringify(receiptData)]
+            "UPDATE account_balance_ledger SET note = $2 WHERE reference_id = $1",
+            [referenceId, unfulfilled]
         );
-        return { duplicate: false, transactionId, ...activated };
-    }, { isolationLevel: "SERIALIZABLE" });
-}
+        await client.query(
+            `INSERT INTO billing_audit_events (actor_user_id, event_type, entity_type, entity_id, details)
+             VALUES ($1,'payment_credited_to_balance','payment_order',$2,$3::jsonb)`,
+            [order.owner_id, orderId, JSON.stringify({ reason: unfulfilled, amountMinor, currency })]
+        );
+        activated = { creditedToBalance: true, reason: unfulfilled };
+    } else if (order.order_type === "server_purchase") {
+        const config = order.server_config;
+        if (!config || typeof config !== "object" || Array.isArray(config) ||
+            typeof config.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9 _-]{2,47}$/.test(config.name) ||
+            !["bot", "web", "api", "other"].includes(config.applicationType) ||
+            !["node", "python"].includes(config.runtime) ||
+            config.entryFile !== (config.runtime === "python" ? "main.py" : "index.js") ||
+            typeof order.server_id !== "string" || !order.product_id) {
+            throw billingError(409, "The stored server configuration is invalid. Payment has not been activated.");
+        }
+        const accountResult = await client.query("SELECT deletion_pending, banned_at FROM users WHERE id = $1 FOR UPDATE", [order.owner_id]);
+        const account = accountResult.rows[0];
+        if (!account || account.deletion_pending || account.banned_at) throw billingError(409, "This account cannot provision a server. Contact NEXHOST support.");
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1), 722)", [String(order.owner_id)]);
+        config.name = await availableServerName(client, order.owner_id, config.name);
+        await client.query(
+            `INSERT INTO bots (id, owner_id, name, runtime, entry_file) VALUES ($1,$2,$3,$4,$5)`,
+            [order.server_id, order.owner_id, config.name, config.runtime, config.entryFile]
+        );
+        await client.query(
+            `INSERT INTO servers (id, bot_id, owner_id, name, application_type, runtime, entry_file,
+                source_type, status, progress, status_message)
+             VALUES ($1,$1,$2,$3,$4,$5,$6,'none','queued',0,'Preparing your server workspace')`,
+            [order.server_id, order.owner_id, config.name, config.applicationType, config.runtime, config.entryFile]
+        );
+        const jobId = crypto.randomUUID();
+        await client.query(
+            `INSERT INTO server_provisioning_jobs (id, server_id, owner_id, job_type)
+             VALUES ($1,$2,$3,'server_install')`,
+            [jobId, order.server_id, order.owner_id]
+        );
+        await client.query(
+            `INSERT INTO server_installation_events (server_id, job_id, phase, message, progress)
+             VALUES ($1,$2,'queued','Server installation queued after verified payment',0)`,
+            [order.server_id, jobId]
+        );
+        const subscriptionId = crypto.randomUUID();
+        const subscription = await client.query(
+            `INSERT INTO server_subscriptions
+                (id, user_id, server_id, product_id, status, currency, amount_minor,
+                 auto_renew, current_period_start, current_period_end, billing_interval)
+             VALUES ($1,$2,$3,$4,'active',$5,$6,$7,CURRENT_TIMESTAMP,
+                CURRENT_TIMESTAMP + CASE WHEN $8='yearly' THEN INTERVAL '1 year' ELSE INTERVAL '1 month' END,$8)
+             RETURNING id, server_id, product_id, status, currency, amount_minor, auto_renew,
+                       current_period_start, current_period_end`,
+            [subscriptionId, order.owner_id, order.server_id, order.product_id, currency, amountMinor, order.auto_renew, config.interval === "yearly" ? "yearly" : "monthly"]
+        );
+        await client.query(
+            `INSERT INTO billing_audit_events (actor_user_id, event_type, entity_type, entity_id, details)
+             VALUES ($1,'server_subscription_activated','server_subscription',$2,$3::jsonb)`,
+            [order.owner_id, subscriptionId, JSON.stringify({ orderId, serverId: order.server_id, productId: order.product_id })]
+        );
+        activated = { serverId: order.server_id, serverSubscription: subscription.rows[0] };
+    } else if (order.order_type === "renewal" || order.order_type === "server_upgrade") {
+        let updated;
+        if (order.order_type === "renewal") {
+            const interval = order.server_config?.interval === "yearly" ? "yearly" : "monthly";
+            const stillPaid = sub.status === "active" && sub.current_period_end && new Date(sub.current_period_end) > new Date();
+            updated = await client.query(
+                `UPDATE server_subscriptions SET
+                    product_id=$3, status='active', billing_interval=$4,
+                        downgrade_product_id=CASE WHEN downgrade_product_id=$3 THEN NULL ELSE downgrade_product_id END,
+                    amount_minor=$5, currency=$6,
+                    current_period_start=CASE WHEN $7 THEN current_period_start ELSE CURRENT_TIMESTAMP END,
+                    current_period_end=(CASE WHEN $7 THEN current_period_end ELSE CURRENT_TIMESTAMP END)
+                        + CASE WHEN $4='yearly' THEN INTERVAL '1 year' ELSE INTERVAL '1 month' END,
+                    grace_period_end=NULL, purge_after=NULL, cancel_at_period_end=FALSE,
+                    updated_at=CURRENT_TIMESTAMP
+                 WHERE id=$1 AND user_id=$2
+                 RETURNING id, server_id, product_id, status, billing_interval, current_period_start, current_period_end`,
+                [sub.id, order.owner_id, order.product_id, interval, amountMinor, currency, stillPaid]
+            );
+        } else {
+            const full = await client.query(
+                `SELECT COALESCE(r.amount_minor, p.base_amount_minor) AS amount_minor
+                 FROM server_products p
+                 LEFT JOIN regional_server_prices r ON r.product_id=p.id AND r.country_code=$2
+                  AND r.currency=$3 AND r.payment_method=$4 AND r.is_active=TRUE
+                 WHERE p.id=$1`,
+                [order.product_id, order.country_code, currency, paymentMethod]
+            );
+            const newPeriodAmount = periodAmount(full.rows[0]?.amount_minor ?? amountMinor, sub.billing_interval);
+            updated = await client.query(
+                `UPDATE server_subscriptions SET product_id=$3, amount_minor=$4, downgrade_product_id=NULL,
+                    updated_at=CURRENT_TIMESTAMP
+                 WHERE id=$1 AND user_id=$2
+                 RETURNING id, server_id, product_id, status, billing_interval, current_period_start, current_period_end`,
+                [sub.id, order.owner_id, order.product_id, newPeriodAmount]
+            );
+        }
+        await client.query(
+            `INSERT INTO billing_audit_events (actor_user_id, event_type, entity_type, entity_id, details)
+             VALUES ($1,$2,'server_subscription',$3,$4::jsonb)`,
+            [order.owner_id, order.order_type === "renewal" ? "server_subscription_renewed" : "server_subscription_upgraded",
+                sub.id, JSON.stringify({ orderId, serverId: order.server_id, productId: order.product_id })]
+        );
+        activated = { serverId: order.server_id, serverSubscription: updated.rows[0] };
+    } else if (order.order_type !== "balance_topup") {
+        await client.query(
+            `UPDATE subscriptions SET status='expired', ends_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
+             WHERE owner_id=$1 AND status IN ('trialing','active','past_due')
+               AND (ends_at IS NULL OR ends_at > CURRENT_TIMESTAMP)`,
+            [order.owner_id]
+        );
+        const subscriptionId = crypto.randomUUID();
+        const subscription = await client.query(
+            `INSERT INTO subscriptions (id, owner_id, plan_id, order_id, status, starts_at, ends_at)
+             VALUES ($1,$2,$3,$4,'active',CURRENT_TIMESTAMP,
+                CASE WHEN $5='monthly' THEN CURRENT_TIMESTAMP + INTERVAL '1 month'
+                     WHEN $5='yearly' THEN CURRENT_TIMESTAMP + INTERVAL '1 year' ELSE NULL END)
+             RETURNING id, status, starts_at, ends_at`,
+            [subscriptionId, order.owner_id, order.plan_id, order.id, billingInterval]
+        );
+        await client.query("UPDATE payment_orders SET subscription_id=$2 WHERE id=$1", [orderId, subscriptionId]);
+        activated = { subscription: subscription.rows[0] };
+    }
+    if (order.order_type === "balance_topup" && !unfulfilled) {
+        await creditBalance(client, { ownerId: order.owner_id, currency, amountMinor, referenceId: orderId, kind: "topup" });
+    }
+    await client.query("UPDATE payment_orders SET status='paid', paid_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=$1", [orderId]);
+    const receiptNumber = `NEX-${new Date().toISOString().slice(0,10).replace(/-/g,"")}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+    const receiptData = {
+        receiptNumber, orderId, transactionId, ownerId: order.owner_id, planName: order.plan_name,
+        amountMinor, currency, paymentMethod, providerReference: providerReference.trim().slice(0,180),
+        paidAt: new Date().toISOString(), ...(activated.serverId ? { serverId: activated.serverId } : {})
+    };
+    await client.query(
+        `INSERT INTO payment_receipts (id, order_id, user_id, receipt_number, amount_minor, currency, receipt_data)
+         VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) ON CONFLICT (order_id) DO NOTHING`,
+        [crypto.randomUUID(), orderId, order.owner_id, receiptNumber, amountMinor, currency, JSON.stringify(receiptData)]
+    );
+    return { duplicate: false, transactionId, ...activated };
+    }
 
 
 async function createServerProduct({ id, name, description, cpuCores, memoryMb, includedStorageBytes, amountMinor, sortOrder = 0 }) {
@@ -903,6 +920,64 @@ async function creditBalance(client, { ownerId, currency, amountMinor, reference
         [ownerId, currency, amountMinor]
     );
     return { credited: true };
+}
+
+const BALANCE_PAYABLE = Object.freeze(["server_purchase", "renewal", "server_upgrade"]);
+
+// Pays a pending order from the account balance. The debit and the delivery happen in
+// one transaction, so neither can happen without the other.
+async function payOrderWithBalance({ ownerId, orderId }) {
+    if (typeof orderId !== "string" || !orderId || orderId.length > 100) throw billingError(400, "Invalid order.");
+    return withTransaction(async client => {
+        const found = await client.query(
+            `SELECT id, order_type, amount_minor, currency, payment_method, status, expires_at
+             FROM payment_orders WHERE id = $1 AND owner_id = $2 FOR UPDATE`,
+            [orderId, ownerId]
+        );
+        const order = found.rows[0];
+        if (!order) throw billingError(404, "Order not found.");
+        if (!BALANCE_PAYABLE.includes(order.order_type)) throw billingError(400, "This order cannot be paid from the balance.");
+        if (order.status !== "pending") throw billingError(409, "This order is no longer waiting for payment.");
+        if (order.expires_at && new Date(order.expires_at) <= new Date()) {
+            throw billingError(409, "This order has expired. Create a new order.");
+        }
+        const amountMinor = Number(order.amount_minor);
+        const currency = String(order.currency).trim();
+        const debit = await client.query(
+            `UPDATE account_balances SET balance_minor = balance_minor - $3, updated_at = CURRENT_TIMESTAMP
+             WHERE owner_id = $1 AND currency = $2 AND balance_minor >= $3 RETURNING balance_minor`,
+            [ownerId, currency, amountMinor]
+        );
+        if (!debit.rowCount) throw billingError(409, `Your ${currency} balance does not cover this order.`);
+        await client.query(
+            `INSERT INTO account_balance_ledger (id, owner_id, currency, amount_minor, kind, reference_id)
+             VALUES ($1,$2,$3,$4,'debit',$5)`,
+            [crypto.randomUUID(), ownerId, currency, -amountMinor, "order:" + orderId]
+        );
+        const result = await settleWithClient(client, checkSettlement({
+            verified: true, orderId, provider: "account_balance", providerEventId: "balance-" + orderId,
+            providerReference: "balance-" + orderId, amountMinor, currency, paymentMethod: order.payment_method
+        }));
+        // Nothing to deliver: roll the debit back and say why.
+        if (result.creditedToBalance) throw billingError(409, `${result.reason} Your balance was not charged.`);
+        return result;
+    }, { isolationLevel: "SERIALIZABLE" });
+}
+
+// The per-period price of a scheduled downgrade, in the subscription's currency and in
+// the region the server was bought in. Returns null if the plan cannot be priced.
+async function priceScheduledDowngrade(client, { productId, serverId, ownerId, currency, interval }) {
+    const bought = (await client.query(
+        `SELECT country_code, payment_method FROM payment_orders
+         WHERE owner_id = $1 AND server_id = $2 AND status = 'paid' AND currency = $3
+         ORDER BY paid_at DESC NULLS LAST LIMIT 1`,
+        [ownerId, serverId, currency]
+    )).rows[0];
+    const cameroon = String(currency).trim() === "XAF";
+    const price = await lookupProductPrice(client, productId,
+        bought?.country_code || (cameroon ? "CM" : "US"), String(currency).trim(),
+        bought?.payment_method || (cameroon ? "mtn_momo" : "bank"));
+    return price ? periodAmount(price.amount_minor, interval) : null;
 }
 
 const TOPUP_LIMITS = Object.freeze({
@@ -1221,7 +1296,9 @@ async function listAdminPaymentRefunds({ status = "all", limit = 100 } = {}) {
                 o.plan_name, r.amount_minor, o.currency, r.reason, r.status,
                 r.reviewed_by, reviewer.email AS reviewer_email,
                 r.review_note, r.provider_refund_reference,
-                r.created_at, r.updated_at
+                r.created_at, r.updated_at,
+                EXISTS (SELECT 1 FROM payment_transactions t
+                        WHERE t.order_id = r.order_id AND t.provider = 'account_balance') AS paid_from_balance
          FROM payment_refund_requests r
          JOIN users u ON u.id = r.user_id
          JOIN payment_orders o ON o.id = r.order_id
@@ -1282,6 +1359,8 @@ async function requestPaymentRefund({ ownerId, orderId, reason }) {
 }
 
 module.exports = {
+    payOrderWithBalance,
+    priceScheduledDowngrade,
     listAdminServerOverview,
     listAdminPaymentRefunds,
     PAYMENT_METHODS,

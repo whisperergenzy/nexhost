@@ -1,6 +1,7 @@
 const crypto = require("node:crypto");
 const { query, withTransaction } = require("../../database/postgres");
 const notifications = require("./notification.service");
+const botLifecycleLock = require("../middleware/bot-lifecycle-lock");
 const manager = require("./process-manager");
 
 // Rules (agreed with the owner):
@@ -47,16 +48,49 @@ const BASE = `
 
 // Renews a server from the account balance. Returns false when the balance cannot cover it,
 // so the caller falls back to the grace period. Each period is debited at most once.
-async function tryBalanceRenewal(row) {
+// `applied` is filled in with what happened to a scheduled downgrade.
+async function tryBalanceRenewal(row, applied = {}) {
     const periodEnd = new Date(row.current_period_end).toISOString();
     const referenceId = "renewal:" + row.id + ":" + periodEnd;
     try {
         await withTransaction(async client => {
+            // Lock the balance first, in the same order as a payment from balance.
+            await client.query(
+                "SELECT 1 FROM account_balances WHERE owner_id = $1 AND currency = $2 FOR UPDATE",
+                [row.user_id, row.currency]
+            );
+            // Read the plan under a lock, so a downgrade scheduled a moment ago counts.
+            const current = (await client.query(
+                `SELECT server_id, product_id, downgrade_product_id, amount_minor, currency, billing_interval
+                 FROM server_subscriptions
+                 WHERE id = $1 AND status = 'active' AND current_period_end = $2::timestamptz FOR UPDATE`,
+                // The database keeps microseconds, which a JavaScript Date would drop.
+                [row.id, row.period_key || row.current_period_end]
+            )).rows[0];
+            if (!current) throw new Error("PERIOD_CHANGED");
+
+            let productId = current.product_id;
+            let amount = Number(current.amount_minor);
+            const outcome = { downgraded: false, downgradeUnavailable: false };
+            if (current.downgrade_product_id) {
+                const price = await require("./payment-billing.service").priceScheduledDowngrade(client, {
+                    productId: current.downgrade_product_id, serverId: current.server_id, ownerId: row.user_id,
+                    currency: current.currency, interval: current.billing_interval
+                });
+                if (price === null) {
+                    outcome.downgradeUnavailable = true;
+                } else {
+                    productId = current.downgrade_product_id;
+                    amount = price;
+                    outcome.downgraded = true;
+                }
+            }
+
             const debit = await client.query(
                 `UPDATE account_balances SET balance_minor = balance_minor - $3, updated_at = CURRENT_TIMESTAMP
                  WHERE owner_id = $1 AND currency = $2 AND balance_minor >= $3
                  RETURNING balance_minor`,
-                [row.user_id, row.currency, row.amount_minor]
+                [row.user_id, current.currency, amount]
             );
             if (!debit.rowCount) throw new Error("INSUFFICIENT_BALANCE");
             const ledger = await client.query(
@@ -64,21 +98,21 @@ async function tryBalanceRenewal(row) {
                  VALUES ($1,$2,$3,$4,'debit',$5)
                  ON CONFLICT (reference_id, kind) WHERE reference_id IS NOT NULL DO NOTHING
                  RETURNING id`,
-                [crypto.randomUUID(), row.user_id, row.currency, -Number(row.amount_minor), referenceId]
+                [crypto.randomUUID(), row.user_id, current.currency, -amount, referenceId]
             );
             if (!ledger.rowCount) throw new Error("PERIOD_ALREADY_DEBITED");
-            const extended = await client.query(
+            await client.query(
                 `UPDATE server_subscriptions SET
+                    product_id = $2, amount_minor = $3,
+                    downgrade_product_id = CASE WHEN $4 THEN NULL ELSE downgrade_product_id END,
                     current_period_start = current_period_end,
                     current_period_end = current_period_end + (CASE WHEN billing_interval = 'yearly'
                         THEN INTERVAL '1 year' ELSE INTERVAL '1 month' END),
                     updated_at = CURRENT_TIMESTAMP
-                 WHERE id = $1 AND status = 'active' AND current_period_end = $2::timestamptz
-                 RETURNING id`,
-                // The database keeps microseconds, which a JavaScript Date would drop.
-                [row.id, row.period_key || row.current_period_end]
+                 WHERE id = $1`,
+                [row.id, productId, amount, outcome.downgraded]
             );
-            if (!extended.rowCount) throw new Error("PERIOD_CHANGED");
+            Object.assign(applied, outcome);
         });
         return true;
     } catch (error) {
@@ -89,15 +123,50 @@ async function tryBalanceRenewal(row) {
     }
 }
 
+// Runtime limits are read at start, so a running server is restarted to take its new size.
+async function applyNewSize(row) {
+    const release = botLifecycleLock.acquire(row.server_id);
+    if (!release) return false;
+    try {
+        if ((await manager.getBotStatus(row.server_id, row.user_id)).status !== "running") return true;
+        await manager.stopBot(row.server_id, row.user_id);
+        try {
+            await manager.startBot(row.server_id, row.user_id);
+        } catch (error) {
+            // Try again at the next panel restart, and tell the owner now.
+            await query("UPDATE bots SET keep_running = TRUE WHERE id = $1", [row.server_id]);
+            await query("UPDATE servers SET status = 'stopped', status_message = 'Restart after downgrade failed. Press Start to try again.' WHERE bot_id = $1", [row.server_id]);
+            throw error;
+        }
+        return true;
+    } catch (error) {
+        console.error("[LIFECYCLE] Restart after downgrade failed:", error.code || error.message);
+        return false;
+    } finally {
+        release();
+    }
+}
+
 async function expireEndedPeriods(summary) {
     const ended = await query(
         `${BASE} WHERE ss.status = 'active' AND ss.current_period_end <= CURRENT_TIMESTAMP LIMIT 100`
     );
     for (const row of ended.rows) {
         const cancelled = row.cancel_at_period_end === true;
-        if (!cancelled && row.auto_renew === true && await tryBalanceRenewal(row)) {
+        const applied = {};
+        if (!cancelled && row.auto_renew === true && await tryBalanceRenewal(row, applied)) {
             summary.renewed += 1;
-            await notify(row, "Server renewed", `${row.server_name} was renewed from your account balance.`, "info");
+            let sizeNote = "";
+            if (applied.downgraded) {
+                sizeNote = await applyNewSize(row)
+                    ? " Your downgrade has been applied."
+                    : " Your downgrade is now billed. Restart the server to apply the new size.";
+            }
+            await notify(row, "Server renewed", `${row.server_name} was renewed from your account balance.${sizeNote}`, "info");
+            if (applied.downgradeUnavailable) {
+                await notify(row, "Downgrade not applied",
+                    `${row.server_name} was renewed on its current plan because the smaller plan is no longer available.`);
+            }
             continue;
         }
         const moved = await query(
