@@ -645,7 +645,7 @@ async function logout(sendRequest = true) {
 }
 
 const DEFAULT_SETTINGS = {
-    theme: "dark",
+    theme: "system",
     resources: true,
     hostingHealth: true,
     resourceHistory: true,
@@ -670,7 +670,7 @@ function loadSavedSettings() {
             const parsed = JSON.parse(stored);
 
             savedSettings = {
-                theme: ["light", "system"].includes(parsed.theme) ? parsed.theme : "dark",
+                theme: ["dark", "light", "system"].includes(parsed.theme) ? parsed.theme : "system",
                 resources: parsed.resources !== false,
                 hostingHealth: parsed.hostingHealth !== false,
                 resourceHistory: parsed.resourceHistory !== false,
