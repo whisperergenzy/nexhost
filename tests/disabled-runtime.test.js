@@ -5,10 +5,10 @@ const path = require("node:path");
 
 const runtimeEntry = path.join(__dirname, "..", "server", "runtimes");
 
-test("development defaults to the local runtime so trusted bots can run", () => {
+test("an unset driver means the isolated Docker runtime, even outside production", () => {
     const script = `
         const runtime = require(${JSON.stringify(runtimeEntry)});
-        if (runtime.driver !== "local") process.exit(2);
+        if (runtime.driver !== "docker") process.exit(2);
         if (typeof runtime.startBot !== "function") process.exit(3);
         if (typeof runtime.stopBot !== "function") process.exit(4);
     `;

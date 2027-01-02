@@ -1386,6 +1386,18 @@ const MIGRATIONS = [
             `);
         }
     },
+
+    {
+        version: 46,
+        name: "remember which workloads should be running",
+        async up(client) {
+            await client.query(`
+                ALTER TABLE bots ADD COLUMN IF NOT EXISTS keep_running BOOLEAN NOT NULL DEFAULT FALSE;
+                -- Only what is really running now; older server statuses can be stale.
+                UPDATE bots SET keep_running = TRUE WHERE status = 'running';
+            `);
+        }
+    },
 ];
 
 async function runPostgresMigrations(database) {

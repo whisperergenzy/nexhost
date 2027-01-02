@@ -130,6 +130,20 @@ function createAccountDeletionService({
             // RESTRICT so they survive for audit. Refuse before any hosted
             // resource is removed, rather than failing at the final DELETE
             // after bots have already been destroyed.
+            const openPayment = await client.query(
+                `SELECT 1 FROM payment_transactions t JOIN payment_orders o ON o.id = t.order_id
+                 WHERE o.owner_id = $1 AND o.status = 'pending'
+                   AND t.provider IN ('mtn_momo','orange_money') AND t.status IN ('pending','failed')
+                   AND t.created_at > CURRENT_TIMESTAMP - INTERVAL '24 hours' LIMIT 1`,
+                [userId]
+            );
+            if (openPayment.rowCount) {
+                throw accountError(
+                    "ACCOUNT_DELETE_PAYMENT_PENDING",
+                    "A mobile money payment is still being processed. Try again in 24 hours."
+                );
+            }
+
             const billing = await client.query(
                 `SELECT (
                     EXISTS (SELECT 1 FROM payment_receipts WHERE user_id = $1)

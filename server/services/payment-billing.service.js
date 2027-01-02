@@ -1,4 +1,5 @@
 const crypto = require("node:crypto");
+const { isDeepStrictEqual } = require("node:util");
 const { query, withTransaction } = require("../../database/postgres");
 
 const PAYMENT_METHODS = Object.freeze([
@@ -193,6 +194,9 @@ async function createServerOrder({ ownerId, productId, serverName, applicationTy
             [productId, country, selectedCurrency, paymentMethod]
         );
         if (!productResult.rowCount) throw billingError(404, "The selected server product or regional price is unavailable.");
+        if (await serverNameTaken(client, ownerId, cleanName)) {
+            throw billingError(409, "You already have a server with this name. Choose another name.");
+        }
         const product = productResult.rows[0], serverId = crypto.randomUUID();
         const inserted = await client.query(
             `INSERT INTO payment_orders
@@ -222,6 +226,25 @@ async function createServerOrder({ ownerId, productId, serverName, applicationTy
         }
         return { order, reused: true };
     }, { isolationLevel: "SERIALIZABLE" });
+}
+
+async function serverNameTaken(client, ownerId, name) {
+    const result = await client.query(
+        `SELECT 1 FROM bots WHERE owner_id = $1 AND name = $2
+         UNION ALL SELECT 1 FROM servers WHERE owner_id = $1 AND name = $2 LIMIT 1`,
+        [ownerId, name]
+    );
+    return result.rowCount > 0;
+}
+
+// A name can be taken between ordering and payment. Paid orders get a numbered name
+// instead of failing.
+async function availableServerName(client, ownerId, name) {
+    let candidate = name;
+    for (let n = 2; await serverNameTaken(client, ownerId, candidate); n += 1) {
+        candidate = `${name.slice(0, 43).trim()} ${n}`;
+    }
+    return candidate;
 }
 
 const YEARLY_DISCOUNT = 0.10;
@@ -271,7 +294,7 @@ async function insertFollowUpOrder(client, { ownerId, orderType, product, amount
     if (existing.rowCount) {
         const order = existing.rows[0];
         if (order.order_type !== orderType || order.server_id !== serverId || order.product_id !== product.id ||
-            order.payment_method !== paymentMethod || JSON.stringify(order.server_config) !== JSON.stringify(config)) {
+            order.payment_method !== paymentMethod || !isDeepStrictEqual(order.server_config, config)) {
             throw billingError(409, "The idempotency key has already been used for a different order.");
         }
         return { order, reused: true };
@@ -294,7 +317,8 @@ async function insertFollowUpOrder(client, { ownerId, orderType, product, amount
 async function loadOwnedSubscription(client, ownerId, serverId) {
     const result = await client.query(
         `SELECT ss.id, ss.product_id, ss.status, ss.currency, ss.auto_renew, ss.billing_interval,
-                ss.current_period_start, ss.current_period_end, ss.downgrade_product_id
+                ss.current_period_start, ss.current_period_end, ss.downgrade_product_id,
+                ss.current_period_end::text AS period_key
          FROM server_subscriptions ss
          JOIN servers s ON s.id = ss.server_id AND s.owner_id = ss.user_id
          WHERE ss.user_id = $1 AND ss.server_id = $2 FOR UPDATE OF ss`,
@@ -320,7 +344,7 @@ async function createServerRenewalOrder({ ownerId, serverId, interval = "monthly
         return insertFollowUpOrder(client, {
             ownerId, orderType: "renewal", product, amountMinor, currency: product.currency,
             paymentMethod, idempotencyKey, serverId, country, autoRenew: subscription.auto_renew,
-            config: { interval }
+            config: { interval, fromProductId: subscription.product_id }
         });
     }, { isolationLevel: "SERIALIZABLE" });
 }
@@ -359,7 +383,7 @@ async function createServerUpgradeOrder({ ownerId, serverId, targetProductId, pa
         return insertFollowUpOrder(client, {
             ownerId, orderType: "server_upgrade", product: target, amountMinor, currency: target.currency,
             paymentMethod, idempotencyKey, serverId, country, autoRenew: subscription.auto_renew,
-            config: { fromProductId: subscription.product_id, toProductId: targetProductId }
+            config: { fromProductId: subscription.product_id, toProductId: targetProductId, periodEnd: subscription.period_key }
         });
     }, { isolationLevel: "SERIALIZABLE" });
 }
@@ -574,7 +598,11 @@ async function applyVerifiedProviderPayment(verification) {
                 String(event.currency).trim() !== currency) throw billingError(409, "Provider event has already been used for a different payment.");
             return { duplicate: true, subscriptionId: order.subscription_id || null, serverId: order.server_id || null };
         }
-        if (order.status !== "pending" || (order.expires_at && new Date(order.expires_at) <= new Date())) {
+        // Order expiry limits when a payment can be started, not whether money that has
+        // already been verified counts: manual and late confirmations must not be lost.
+        // A second mobile money payment for a paid order goes to the customer's balance.
+        const paidTwice = order.status === "paid" && ["mtn_momo", "orange_money"].includes(paymentMethod);
+        if (order.status !== "pending" && !paidTwice) {
             throw billingError(409, "This order is no longer payable.");
         }
         if (!["legacy_plan", "server_purchase", "renewal", "server_upgrade", "balance_topup"].includes(order.order_type)) {
@@ -583,6 +611,17 @@ async function applyVerifiedProviderPayment(verification) {
         const billingInterval = order.order_type === "legacy_plan" ? order.legacy_billing_interval : order.product_billing_interval;
         if (order.order_type !== "balance_topup" && (!billingInterval || billingInterval === "free")) {
             throw billingError(409, "This order cannot be activated through payment settlement.");
+        }
+        const cleanReference = providerReference.trim().slice(0, 180);
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1), 723)", [`${provider}:${cleanReference.toLowerCase()}`]);
+        const reusedReference = await client.query(
+            `SELECT 1 FROM payment_transactions
+             WHERE provider = $1 AND status = 'succeeded' AND lower(provider_reference) = lower($2)
+               AND order_id <> $3 LIMIT 1`,
+            [provider, cleanReference, orderId]
+        );
+        if (reusedReference.rowCount) {
+            throw billingError(409, "This payment reference has already paid for another order.");
         }
         const transactionId = crypto.randomUUID();
         const transactionInsert = await client.query(
@@ -593,7 +632,7 @@ async function applyVerifiedProviderPayment(verification) {
              ON CONFLICT (provider, provider_event_id)
              WHERE provider_event_id IS NOT NULL DO NOTHING RETURNING id`,
             [transactionId, orderId, provider, paymentMethod, amountMinor, currency,
-                providerReference.trim().slice(0, 180), providerEventId, safeJson]
+                cleanReference, providerEventId, safeJson]
         );
         if (!transactionInsert.rowCount) {
             const collision = await client.query(
@@ -607,8 +646,48 @@ async function applyVerifiedProviderPayment(verification) {
             throw billingError(409, "Provider event has already been used for a different payment.");
         }
 
+        // Decide whether the order can still be delivered. If not, the money is kept
+        // for the customer as account balance.
+        let sub = null;
+        let unfulfilled = paidTwice ? "The order had already been paid." : null;
+        if (!unfulfilled && (order.order_type === "renewal" || order.order_type === "server_upgrade")) {
+            sub = (await client.query(
+                `SELECT ss.id, ss.product_id, ss.status, ss.billing_interval, ss.current_period_start,
+                        ss.current_period_end,
+                        ss.current_period_end = $3::timestamptz AS same_period
+                 FROM server_subscriptions ss
+                 JOIN servers s ON s.id = ss.server_id AND s.owner_id = ss.user_id
+                 WHERE ss.user_id=$1 AND ss.server_id=$2 FOR UPDATE OF ss`,
+                [order.owner_id, order.server_id, order.server_config?.periodEnd || null]
+            )).rows[0];
+            if (!sub || !["active", "past_due", "grace_period", "suspended", "cancelled"].includes(sub.status)) {
+                unfulfilled = "The server no longer exists.";
+            } else if (order.order_type === "renewal" && order.server_config?.fromProductId &&
+                sub.product_id !== order.server_config.fromProductId) {
+                unfulfilled = "The server's plan changed after the renewal order was created.";
+            } else if (order.order_type === "server_upgrade" &&
+                (sub.status !== "active" || sub.same_period !== true ||
+                    sub.product_id !== order.server_config?.fromProductId ||
+                    new Date(sub.current_period_end) <= new Date())) {
+                unfulfilled = "The server changed after the upgrade order was created.";
+            }
+        }
+
         let activated = {};
-        if (order.order_type === "server_purchase") {
+        if (unfulfilled) {
+            const referenceId = "unfulfilled:" + transactionId;
+            await creditBalance(client, { ownerId: order.owner_id, currency, amountMinor, referenceId, kind: "topup" });
+            await client.query(
+                "UPDATE account_balance_ledger SET note = $2 WHERE reference_id = $1",
+                [referenceId, unfulfilled]
+            );
+            await client.query(
+                `INSERT INTO billing_audit_events (actor_user_id, event_type, entity_type, entity_id, details)
+                 VALUES ($1,'payment_credited_to_balance','payment_order',$2,$3::jsonb)`,
+                [order.owner_id, orderId, JSON.stringify({ reason: unfulfilled, amountMinor, currency })]
+            );
+            activated = { creditedToBalance: true, reason: unfulfilled };
+        } else if (order.order_type === "server_purchase") {
             const config = order.server_config;
             if (!config || typeof config !== "object" || Array.isArray(config) ||
                 typeof config.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9 _-]{2,47}$/.test(config.name) ||
@@ -622,6 +701,7 @@ async function applyVerifiedProviderPayment(verification) {
             const account = accountResult.rows[0];
             if (!account || account.deletion_pending || account.banned_at) throw billingError(409, "This account cannot provision a server. Contact NEXHOST support.");
             await client.query("SELECT pg_advisory_xact_lock(hashtext($1), 722)", [String(order.owner_id)]);
+            config.name = await availableServerName(client, order.owner_id, config.name);
             await client.query(
                 `INSERT INTO bots (id, owner_id, name, runtime, entry_file) VALUES ($1,$2,$3,$4,$5)`,
                 [order.server_id, order.owner_id, config.name, config.runtime, config.entryFile]
@@ -661,12 +741,6 @@ async function applyVerifiedProviderPayment(verification) {
             );
             activated = { serverId: order.server_id, serverSubscription: subscription.rows[0] };
         } else if (order.order_type === "renewal" || order.order_type === "server_upgrade") {
-            const sub = (await client.query(
-                `SELECT id, product_id, status, billing_interval, current_period_start, current_period_end
-                 FROM server_subscriptions WHERE user_id=$1 AND server_id=$2 FOR UPDATE`,
-                [order.owner_id, order.server_id]
-            )).rows[0];
-            if (!sub) throw billingError(409, "The server subscription for this order no longer exists. Payment has not been activated.");
             let updated;
             if (order.order_type === "renewal") {
                 const interval = order.server_config?.interval === "yearly" ? "yearly" : "monthly";
@@ -685,10 +759,6 @@ async function applyVerifiedProviderPayment(verification) {
                     [sub.id, order.owner_id, order.product_id, interval, amountMinor, currency, stillPaid]
                 );
             } else {
-                if (sub.status !== "active" || sub.product_id !== order.server_config?.fromProductId ||
-                    !sub.current_period_end || new Date(sub.current_period_end) <= new Date()) {
-                    throw billingError(409, "This server changed after the upgrade order was created. Payment has not been activated.");
-                }
                 const full = await client.query(
                     `SELECT COALESCE(r.amount_minor, p.base_amount_minor) AS amount_minor
                      FROM server_products p
@@ -732,7 +802,7 @@ async function applyVerifiedProviderPayment(verification) {
             await client.query("UPDATE payment_orders SET subscription_id=$2 WHERE id=$1", [orderId, subscriptionId]);
             activated = { subscription: subscription.rows[0] };
         }
-        if (order.order_type === "balance_topup") {
+        if (order.order_type === "balance_topup" && !unfulfilled) {
             await creditBalance(client, { ownerId: order.owner_id, currency, amountMinor, referenceId: orderId, kind: "topup" });
         }
         await client.query("UPDATE payment_orders SET status='paid', paid_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=$1", [orderId]);
@@ -1183,6 +1253,8 @@ async function requestPaymentRefund({ ownerId, orderId, reason }) {
         const payment=await client.query(
             `SELECT o.id,o.status,t.amount_minor FROM payment_orders o
              JOIN payment_transactions t ON t.order_id=o.id AND t.status='succeeded'
+              -- Money already returned as account balance cannot be refunded again.
+              AND NOT EXISTS (SELECT 1 FROM account_balance_ledger l WHERE l.reference_id='unfulfilled:'||t.id)
              WHERE o.id=$1 AND o.owner_id=$2
              ORDER BY t.verified_at DESC NULLS LAST LIMIT 1 FOR UPDATE OF o`,
             [orderId,ownerId]

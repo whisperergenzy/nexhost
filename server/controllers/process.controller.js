@@ -1,3 +1,4 @@
+const botLifecycleLock = require("../middleware/bot-lifecycle-lock");
 const manager = require("../services/process-manager");
 const dependencyInstaller = require("../services/dependency-installer.service");
 const path = require("node:path");
@@ -106,6 +107,7 @@ async function queueLifecycleOperation(req, res, action) {
 
     const record = { status: transitionalStatus, cancelRequested: false, promise: null };
     lifecycleOperations.set(botId, record);
+    botLifecycleLock.markBackground(botId);
     const throwIfCancelled = () => {
         if (!record.cancelRequested) return;
         const error = new Error("Start cancelled by user.");
@@ -179,6 +181,7 @@ async function queueLifecycleOperation(req, res, action) {
             }
         } finally {
             lifecycleOperations.delete(botId);
+            botLifecycleLock.clearBackground(botId);
         }
     }, { maxWaitMs: 5 * 60 * 1000 });
 

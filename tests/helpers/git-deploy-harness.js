@@ -25,6 +25,8 @@ async function setupEnvironment() {
     process.env.DATABASE_URL = url.toString();
     process.env.NEXHOST_STORAGE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "nexhost-git-"));
     process.env.NEXHOST_PUBLIC_URL = "https://nexhost.test";
+    // Tests have no Docker daemon, so the local runtime is chosen explicitly.
+    process.env.BOT_RUNTIME_DRIVER = process.env.BOT_RUNTIME_DRIVER || "local";
 
     const postgres = require("../../database/postgres");
     const { MIGRATIONS, runPostgresMigrations } = require("../../database/postgres-migrations");

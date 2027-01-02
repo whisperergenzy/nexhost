@@ -112,7 +112,9 @@ async function confirmCryptoTransaction(req, res) {
         });
         return res.status(200).json({
             success: true,
-            message: result.duplicate ? "This payment was already confirmed." : "Crypto payment confirmed and the order was activated.",
+            message: result.duplicate ? "This payment was already confirmed." : result.creditedToBalance
+                ? `Payment confirmed and added to the customer's balance. ${result.reason}`
+                : "Crypto payment confirmed and the order was activated.",
             duplicate: result.duplicate
         });
     } catch (error) {
@@ -159,7 +161,9 @@ async function confirmBankTransfer(req, res) {
         });
         return res.status(200).json({
             success: true,
-            message: result.duplicate ? "This transfer was already confirmed." : "Bank transfer confirmed and the order was activated.",
+            message: result.duplicate ? "This transfer was already confirmed." : result.creditedToBalance
+                ? `Payment confirmed and added to the customer's balance. ${result.reason}`
+                : "Bank transfer confirmed and the order was activated.",
             duplicate: result.duplicate
         });
     } catch (error) {

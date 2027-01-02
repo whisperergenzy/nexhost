@@ -36,4 +36,11 @@ function botLifecycleLock(req, res, next) {
 
 botLifecycleLock.acquire = acquireBotLock;
 
+// Operations that carry on after their HTTP response. Requests are still let through,
+// so a stop can cancel a start, but background jobs must wait.
+const background = new Set();
+botLifecycleLock.markBackground = id => background.add(id);
+botLifecycleLock.clearBackground = id => background.delete(id);
+botLifecycleLock.isBusy = id => background.has(id) || activeBots.has(id);
+
 module.exports = botLifecycleLock;

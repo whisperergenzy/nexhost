@@ -344,7 +344,10 @@ async function startServer(req, res) {
     try {
         const server = await provisioning.getServer(req.params.id, req.user.id);
         if (!server) return res.status(404).json({ success: false, message: "Server not found." });
-        if (!["stopped", "ready"].includes(server.status) || server.source_type === "none") {
+        // A crash or panel restart can leave the server marked running with no process.
+        const stale = server.status === "running" &&
+            (await runtimeManager.getBotStatus(server.id, req.user.id)).status !== "running";
+        if (!(stale || ["stopped", "ready"].includes(server.status)) || server.source_type === "none") {
             return res.status(409).json({ success: false, message: "Connect and import your application source before starting this server." });
         }
         await query("UPDATE servers SET status = 'starting', status_message = 'Installing application dependencies before startup', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [server.id]);

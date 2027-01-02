@@ -41,7 +41,7 @@ async function stopServer(row) {
 const BASE = `
     SELECT ss.id, ss.user_id, ss.server_id, ss.status, ss.current_period_end, ss.grace_period_end,
            ss.purge_after, ss.cancel_at_period_end, ss.auto_renew, ss.amount_minor, ss.currency,
-           ss.billing_interval, s.name AS server_name
+           ss.billing_interval, s.name AS server_name, ss.current_period_end::text AS period_key
     FROM server_subscriptions ss
     JOIN servers s ON s.id = ss.server_id AND s.owner_id = ss.user_id`;
 
@@ -73,9 +73,10 @@ async function tryBalanceRenewal(row) {
                     current_period_end = current_period_end + (CASE WHEN billing_interval = 'yearly'
                         THEN INTERVAL '1 year' ELSE INTERVAL '1 month' END),
                     updated_at = CURRENT_TIMESTAMP
-                 WHERE id = $1 AND status = 'active' AND current_period_end = $2
+                 WHERE id = $1 AND status = 'active' AND current_period_end = $2::timestamptz
                  RETURNING id`,
-                [row.id, row.current_period_end]
+                // The database keeps microseconds, which a JavaScript Date would drop.
+                [row.id, row.period_key || row.current_period_end]
             );
             if (!extended.rowCount) throw new Error("PERIOD_CHANGED");
         });
@@ -147,16 +148,20 @@ async function suspendEndedGrace(summary) {
 
 async function purgeExpired(summary) {
     const due = await query(
-        `${BASE} WHERE ss.status IN ('suspended','cancelled') AND ss.purge_after IS NOT NULL
+        `${BASE} WHERE ss.status IN ('suspended','cancelled','expired') AND ss.purge_after IS NOT NULL
                 AND ss.purge_after <= CURRENT_TIMESTAMP LIMIT 20`
     );
     for (const row of due.rows) {
         try {
-            await require("./bot-deletion.service").deleteBot(row.server_id, row.user_id);
-            await query(
+            // Claim the server first, so a renewal paid during deletion is credited to
+            // the balance. A failed deletion is retried on the next pass.
+            const claimed = await query(
                 `UPDATE server_subscriptions SET status='expired', updated_at=CURRENT_TIMESTAMP
-                 WHERE id=$1`, [row.id]
+                 WHERE id=$1 AND status IN ('suspended','cancelled','expired')
+                   AND purge_after <= CURRENT_TIMESTAMP RETURNING id`, [row.id]
             );
+            if (!claimed.rowCount) continue;
+            await require("./bot-deletion.service").deleteBot(row.server_id, row.user_id);
             summary.purged += 1;
             await notify({ ...row, server_id: null }, "Server deleted", `${row.server_name} was deleted because it was not renewed within ${RETENTION_DAYS} days.`, "error");
         } catch (error) {
