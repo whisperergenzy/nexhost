@@ -12,7 +12,7 @@
     <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/icon-192.svg">
     <title>NEXHOST — Application hosting</title>
-    <link rel="stylesheet" href="/css/style.css?v=20261231-solid-menus-2">
+    <link rel="stylesheet" href="/css/style.css?v=20270102-hybrid-dashboard-1">
     <script>
         // Keep the page recoverable if the main application bundle fails to load
         // or throws before its session-restoration routine can run.
@@ -40,7 +40,7 @@
     </script>
     <script src="/js/petals.js?v=20261231-billing-clarity" defer></script>
     <script src="/js/success-pop.js?v=20261231-billing-clarity" defer></script>
-    <script src="/js/app.js?v=20261231-billing-clarity" defer></script>
+    <script src="/js/app.js?v=20270102-hybrid-dashboard-1" defer></script>
     <script src="/js/git-deployments.js?v=20261231-billing-clarity" defer></script>
     <script>
         // Register the root-scoped PWA worker. The worker only caches public
@@ -181,6 +181,7 @@
                     <p class="muted">Manage your servers, deployments and runtime settings.</p>
                 </div>
                 <div class="topbar-actions">
+                    <button type="button" class="dashboard-customize-btn" data-view="settings" title="Customize dashboard" aria-label="Customize dashboard">Customize</button>
                     <button id="notification-center-btn" class="notification-bell" type="button" aria-label="Open notifications" title="Notifications">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
                         <span id="notification-unread-badge" class="notification-unread-badge hidden">0</span>
