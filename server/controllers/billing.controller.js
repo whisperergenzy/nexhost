@@ -112,7 +112,9 @@ async function confirmCryptoTransaction(req, res) {
         });
         return res.status(200).json({
             success: true,
-            message: result.duplicate ? "This payment was already confirmed." : "Crypto payment confirmed and the order was activated.",
+            message: result.duplicate ? "This payment was already confirmed." : result.creditedToBalance
+                ? `Payment confirmed and added to the customer's balance. ${result.reason}`
+                : "Crypto payment confirmed and the order was activated.",
             duplicate: result.duplicate
         });
     } catch (error) {
@@ -159,13 +161,26 @@ async function confirmBankTransfer(req, res) {
         });
         return res.status(200).json({
             success: true,
-            message: result.duplicate ? "This transfer was already confirmed." : "Bank transfer confirmed and the order was activated.",
+            message: result.duplicate ? "This transfer was already confirmed." : result.creditedToBalance
+                ? `Payment confirmed and added to the customer's balance. ${result.reason}`
+                : "Bank transfer confirmed and the order was activated.",
             duplicate: result.duplicate
         });
     } catch (error) {
         const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
         if (status === 500) console.error("[BANK TRANSFER CONFIRM]", error.message);
         return res.status(status).json({ success: false, message: status === 500 ? "Unable to confirm the bank transfer." : error.message });
+    }
+}
+
+async function payOrderWithBalance(req, res) {
+    try {
+        await billing.payOrderWithBalance({ ownerId: req.user.id, orderId: req.params.orderId });
+        return res.status(200).json({ success: true, message: "Paid from your balance." });
+    } catch (error) {
+        const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+        if (status === 500) console.error("[BALANCE PAYMENT]", error.message);
+        return res.status(status).json({ success: false, message: status === 500 ? "Unable to pay from the balance." : error.message });
     }
 }
 
@@ -637,4 +652,4 @@ async function startMobileMoneyCheckout(req, res) {
     } catch (error) { return sendBillingError(res, error, "[MOBILE MONEY CHECKOUT]"); }
 }
 
-module.exports = { createBalanceTopup, getBalance, listAdminBalances, creditAdminRefund, submitBankTransferReference, confirmBankTransfer, submitCryptoTransactionHash, confirmCryptoTransaction, listAdminServerOverview, listAdminRefunds, startMobileMoneyCheckout, createServerRenewalOrder, createServerUpgradeOrder, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };
+module.exports = { payOrderWithBalance, createBalanceTopup, getBalance, listAdminBalances, creditAdminRefund, submitBankTransferReference, confirmBankTransfer, submitCryptoTransactionHash, confirmCryptoTransaction, listAdminServerOverview, listAdminRefunds, startMobileMoneyCheckout, createServerRenewalOrder, createServerUpgradeOrder, listPlans, createPlan, setPlanActive, createOrder, createServerOrder, listOrders, listPaymentReconciliation, listReconciliationObservations, recordReconciliationObservation, getSubscription, listServerProducts, listServerSubscriptions, setServerAutoRenew, cancelServerSubscription, scheduleServerDowngrade, listReceipts, requestRefund, reviewRefund, createServerProduct, setRegionalServerPrice, setServerProductActive };

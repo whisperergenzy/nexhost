@@ -75,7 +75,7 @@ function createNotchPayAdapter(providerId, { env = process.env, fetchImpl = glob
 
         // Step 1 creates a payment reference for the order. Step 2 sends the
         // mobile money prompt to the customer's phone on the chosen channel.
-        async createCheckout({ orderId, amountMinor, currency, phone, description }) {
+        async createCheckout({ orderId, amountMinor, currency, phone, description, onReference }) {
             if (!/^\+237\d{9}$/.test(String(phone || ""))) {
                 throw adapterError("Enter a Cameroon phone number in the form +237XXXXXXXXX.", 400);
             }
@@ -90,6 +90,8 @@ function createNotchPayAdapter(providerId, { env = process.env, fetchImpl = glob
             if (typeof reference !== "string" || !reference) {
                 throw adapterError("Notch Pay did not return a payment reference.", 502);
             }
+            // Saved before the prompt is sent, so a timeout cannot lose a payment.
+            if (onReference) await onReference(reference);
             await call("POST", `/payments/${encodeURIComponent(reference)}`, {
                 channel,
                 data: { phone }

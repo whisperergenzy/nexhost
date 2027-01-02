@@ -26,6 +26,7 @@ const PORT = process.env.PORT || 3000;
 
 let server;
 let shuttingDown = false;
+let restoring = Promise.resolve();
 
 async function startServer() {
     await initializeDatabase();
@@ -49,6 +50,7 @@ async function startServer() {
     await serverProvisioningWorker.start();
     await serverUptimeMonitor.start();
     await serverLifecycle.start();
+    require("./services/mobile-money-checkout.service").startReconciliation();
     gitDeploy.startAutoDeployPolling();
     console.log("[NEXHOST] Server provisioning and uptime monitors started.");
 
@@ -69,6 +71,10 @@ async function startServer() {
         if (ingressService.isAppHost(req.headers.host)) ingressProxy.handleUpgrade(req, socket, head);
     });
     attachInteractiveTerminal(server);
+
+    restoring = require("./services/workload-restore.service").restoreWorkloads({ isStopping: () => shuttingDown })
+        .then(result => console.log(`[NEXHOST] Restarted ${result.restarted} workload(s), ${result.failed} failed.`))
+        .catch(error => console.error("[NEXHOST] Workload restore failed:", error.message));
 }
 
 async function shutdown(signal) {
@@ -96,6 +102,9 @@ async function shutdown(signal) {
     } catch (error) {
         console.error("[NEXHOST] Support email shutdown error:", error);
     }
+
+    // Let a start that is already under way finish, so stopAll() sees its container.
+    await restoring;
 
     try {
         const result = await manager.stopAll();

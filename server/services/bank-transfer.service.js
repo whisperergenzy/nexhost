@@ -101,7 +101,11 @@ async function confirmTransfer({ orderId, adminId, transferReference, observedAm
          VALUES ($1, $2, $3, 'bank', 'observed', $4, $5, $6, $7)`,
         [crypto.randomUUID(), orderId, adminId, reference, observedAmountMinor, currency, cleanNote]
     );
-    return { duplicate: Boolean(settlement && settlement.duplicate) };
+    return {
+        duplicate: Boolean(settlement && settlement.duplicate),
+        creditedToBalance: Boolean(settlement && settlement.creditedToBalance),
+        reason: settlement?.reason || null
+    };
 }
 
 module.exports = { instructions, submitTransferReference, confirmTransfer };

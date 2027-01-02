@@ -95,7 +95,11 @@ async function confirmTransaction({ orderId, adminId, transactionHash, observedA
          VALUES ($1, $2, $3, 'crypto', 'observed', $4, $5, 'USD', $6, $7)`,
         [crypto.randomUUID(), orderId, adminId, hash, observedAmountMinor, networkAsset, cleanNote]
     );
-    return { duplicate: Boolean(settlement && settlement.duplicate) };
+    return {
+        duplicate: Boolean(settlement && settlement.duplicate),
+        creditedToBalance: Boolean(settlement && settlement.creditedToBalance),
+        reason: settlement?.reason || null
+    };
 }
 
 module.exports = { instructions, submitTransactionHash, confirmTransaction };

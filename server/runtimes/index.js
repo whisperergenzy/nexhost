@@ -1,6 +1,28 @@
+// Records whether the owner's workload should be running. stopAll() stops runtimes
+// through their own stopBot, so a panel shutdown leaves the record in place.
+function rememberDesiredState(runtime) {
+    const { query } = require("../../database/postgres");
+    const remember = (botId, ownerId, keepRunning) => query(
+        "UPDATE bots SET keep_running = $3 WHERE id = $1 AND owner_id = $2",
+        [botId, ownerId, keepRunning]
+    );
+    return {
+        ...runtime,
+        async startBot(botId, ownerId) {
+            const result = await runtime.startBot(botId, ownerId);
+            await remember(botId, ownerId, true);
+            return result;
+        },
+        async stopBot(botId, ownerId) {
+            await remember(botId, ownerId, false);
+            return runtime.stopBot(botId, ownerId);
+        }
+    };
+}
+
 function createRuntime() {
     const requestedDriver = process.env.BOT_RUNTIME_DRIVER;
-    const driver = (requestedDriver || (process.env.NODE_ENV === "production" ? "docker" : "local")).trim().toLowerCase();
+    const driver = (requestedDriver || "docker").trim().toLowerCase();
     const isProduction = process.env.NODE_ENV === "production";
 
     if (isProduction && driver !== "docker") {
@@ -18,13 +40,13 @@ function createRuntime() {
     if (driver === "local") {
         const runtime = require("./local.runtime");
         runtime.driver = driver;
-        return runtime;
+        return rememberDesiredState(runtime);
     }
 
     if (driver === "docker") {
         const runtime = require("./docker.runtime");
         runtime.driver = driver;
-        return runtime;
+        return rememberDesiredState(runtime);
     }
 
     throw new Error(`Unsupported bot runtime driver: ${driver}`);

@@ -61,6 +61,10 @@ function fakeDatabase(initial = {}) {
                     return { rows: user ? [user] : [], rowCount: user ? 1 : 0 };
                 }
 
+                if (statement.startsWith("SELECT 1 FROM payment_transactions")) {
+                    return { rows: [], rowCount: 0 };
+                }
+
                 if (statement.startsWith("SELECT ( EXISTS (SELECT 1 FROM payment_receipts")) {
                     const has = (state.billingUserIds || []).includes(params[0]);
                     return { rows: [{ has_billing_records: has }], rowCount: 1 };

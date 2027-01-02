@@ -1882,18 +1882,47 @@ function renderBilling() {
                     : order.submitted_reference
                     ? '<span class="muted">Awaiting confirmation</span>'
                     : '<button type="button" class="secondary-btn small" data-resume-billing-order="' + escapeHTML(order.id) + '">Complete payment</button>';
+                const balanceAction = canPayFromBalance(order) && !order.submitted_reference
+                    ? ' <button type="button" class="primary-btn small" data-pay-from-balance="' + escapeHTML(order.id) + '">Pay from balance</button>'
+                    : "";
                 return "<tr><td>" + escapeHTML(order.plan_name) + "</td><td>" +
                     escapeHTML(billingMoney(order.amount_minor, order.currency)) + "</td><td>" +
                     escapeHTML(billingMethodLabel(order.payment_method)) + "</td><td><span class=\"billing-order-status " +
                     escapeHTML(order.status) + "\">" + escapeHTML(order.status) +
-                    "</span></td><td>" + escapeHTML(date) + "</td><td>" + action + "</td></tr>";
+                    "</span></td><td>" + escapeHTML(date) + "</td><td>" + action + balanceAction + "</td></tr>";
             }).join("");
         }
     }
     renderBillingInstructions(selectedBillingOrder);
 }
 
+let accountBalances = [];
+
+function canPayFromBalance(order) {
+    if (order.status !== "pending" || !["server_purchase", "renewal", "server_upgrade"].includes(order.order_type)) return false;
+    if (order.expires_at && new Date(order.expires_at) <= new Date()) return false;
+    return accountBalances.some(item => String(item.currency).trim() === String(order.currency).trim() &&
+        Number(item.balance_minor) >= Number(order.amount_minor));
+}
+
+async function payOrderFromBalance(button) {
+    const order = billingOrders.find(item => item.id === button.dataset.payFromBalance);
+    if (!order) return;
+    if (!window.confirm("Pay " + billingMoney(order.amount_minor, order.currency) + " from your balance?")) return;
+    button.disabled = true;
+    try {
+        const result = await api("/billing/orders/" + encodeURIComponent(order.id) + "/pay-with-balance", { method: "POST" });
+        notify(result.message || "Paid from your balance.", "success");
+        if (selectedBillingOrder?.id === order.id) selectedBillingOrder = null;
+        await loadBilling();
+    } catch (error) {
+        notify(error.message || "Unable to pay from the balance.", "error");
+        button.disabled = false;
+    }
+}
+
 function renderAccountBalance(data) {
+    accountBalances = Array.isArray(data?.balances) ? data.balances : [];
     const target = $("#account-balance-summary");
     if (!target) return;
     const balances = Array.isArray(data?.balances) ? data.balances : [];
@@ -1982,6 +2011,8 @@ document.addEventListener("click", async event => {
         }
         return;
     }
+    const balancePay = event.target.closest("[data-pay-from-balance]");
+    if (balancePay) { await payOrderFromBalance(balancePay); return; }
     const resumeOrder = event.target.closest("[data-resume-billing-order]");
     if (resumeOrder) {
         const order = billingOrders.find(item => item.id === resumeOrder.dataset.resumeBillingOrder);
@@ -5448,7 +5479,7 @@ async function loadAdminRefunds() {
             const requested = refund.created_at ? new Date(refund.created_at).toLocaleString() : "—";
             return `<tr>
                 <td><code>${escapeHTML(refund.id)}</code></td>
-                <td>${escapeHTML(refund.user_email || refund.user_id)}</td>
+                <td>${escapeHTML(refund.user_email || refund.user_id)}${refund.paid_from_balance ? "<br><strong>Paid from balance: refund to balance only</strong>" : ""}</td>
                 <td><code>${escapeHTML(refund.order_id)}</code><br>${escapeHTML(refund.plan_name || "—")}</td>
                 <td>${escapeHTML(billingMoney(refund.amount_minor, refund.currency))}</td>
                 <td>${escapeHTML(refund.reason || "—")}</td>

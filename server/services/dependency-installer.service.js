@@ -449,7 +449,7 @@ async function runDependencyInstall(directory, onOutputCallback = null) {
         }
     };
 
-    const runtimeDriver = (process.env.BOT_RUNTIME_DRIVER || (process.env.NODE_ENV === "production" ? "docker" : "local")).trim().toLowerCase();
+    const runtimeDriver = (process.env.BOT_RUNTIME_DRIVER || "docker").trim().toLowerCase();
 
     if (runtimeDriver === "local") {
         onOutput("[NEXHOST] Installing dependencies for the local development runtime. These packages will run under the NEXHOST OS account.\\n");
@@ -530,7 +530,7 @@ async function runDependencyInstall(directory, onOutputCallback = null) {
 const DEPENDENCY_STATE_DIR = path.join(storage.root, "dependency-state");
 
 function currentRuntimeDriver() {
-    return (process.env.BOT_RUNTIME_DRIVER || (process.env.NODE_ENV === "production" ? "docker" : "local")).trim().toLowerCase();
+    return (process.env.BOT_RUNTIME_DRIVER || "docker").trim().toLowerCase();
 }
 
 async function readManifest(file) {
